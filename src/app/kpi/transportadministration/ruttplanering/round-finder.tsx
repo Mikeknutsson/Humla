@@ -14,14 +14,15 @@ const time=(n:number)=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60)
 export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:string}){
  const key=useGoogleMapsKey();
  const [start,S]=useState('Pukavik'),[end,E]=useState('Pukavik'),[date,D]=useState(today),[days,Y]=useState(2),[nights,N]=useState(1),[sunday,U]=useState(false),[departure,T]=useState('06:00'),[equipment,Q]=useState('LVX'),[reg,G]=useState(''),[rate,R]=useState(125.15),[nightCost,C]=useState(0),[mode,M]=useState('empty'),[busy,B]=useState(false),[notice,A]=useState(''),[rounds,F]=useState<Round[]>([]),[resultDate,RD]=useState(today),[resultStart,RS]=useState(''),[resultEnd,RE]=useState('');
+ const [firstLimit,setFirstLimit]=useState(5),[linkLimit,setLinkLimit]=useState(5),[homeLimit,setHomeLimit]=useState(10),[emptyLimit,setEmptyLimit]=useState(25);
  const [margin,setMargin]=useState(6),[quotes,setQuotes]=useState<Record<string,{tons:number;price:number}>>({});
  async function find(){
   F([]);A('');if(!key||!start.trim()||!end.trim()||!date||!departure){A('Ange platser, datum och kontrollera Google Maps.');return;}
   B(true);RD(date);RS(start);RE(end);
   try{
    const rules:Rules={days,nights:Math.min(nights,days-1),sunday,startWeekday:new Date(date+'T12:00:00Z').getUTCDay(),arrival:930,opening:420,closing:960,service:30};
-   const pool=jobs.filter(j=>j.date>=date&&j.date<=dateAdd(date,days-1)&&!['cancelled','reserved'].includes(j.status)&&(!j.vehicle||j.vehicle.toUpperCase()===reg.trim().toUpperCase())&&(!equipment||j.equipment.toUpperCase()===equipment.trim().toUpperCase()||j.equipment==='Ej angivet'||!j.equipment));
-   const candidates=pool.slice(0,80);
+   const pool=jobs.filter(j=>(j.source==='flexible'||(j.date>=date&&j.date<=dateAdd(date,days-1)))&&!['cancelled','reserved'].includes(j.status)&&(!j.vehicle||j.vehicle.toUpperCase()===reg.trim().toUpperCase())&&(!equipment||j.equipment.toUpperCase()===equipment.trim().toUpperCase()||j.equipment==='Ej angivet'||!j.equipment));
+   const candidates=pool.filter((j,i)=>j.source!=='flexible'||pool.findIndex(x=>x.source==='flexible'&&(x.reference||x.id)===(j.reference||j.id))===i);
    const cache=new Map<string,Leg|null>();
    async function matrix(from:string,targets:string[]){
     const unique=[...new Set(targets)].filter(to=>!cache.has(JSON.stringify([from,to])));
@@ -34,14 +35,17 @@ export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:
    function leg(from:string,to:string){return from.trim().toLowerCase()===to.trim().toLowerCase()?{miles:0,minutes:0}:cache.get(JSON.stringify([from,to]))??null;}
    let beam:Round[]=[{legs:[],jobs:[],clock:initialClock(minute(departure)??360),stops:[{day:0,minute:minute(departure)??360,label:'Start '+start}],empty:0,loaded:0,driving:0,place:start}];
    const complete:Round[]=[];
-   const rank=(a:Round)=>mode==='empty'?a.empty/Math.max(1,a.empty+a.loaded):-(a.loaded/(Math.max(1,a.loaded+a.empty)))-a.jobs.length*0.08;
+   const rank=(a:Round,partial=false)=>{const back=partial?(leg(a.place,end)?.miles??homeLimit):0;const empty=a.empty+back;const ratio=empty/Math.max(1,empty+a.loaded);const first=a.legs[0]?.empty??0;return mode==='empty'?ratio+0.012*first+0.004*empty:ratio+0.012*first+0.004*empty-a.jobs.length*0.08;};
+   let rejectedFirst=0,rejectedLink=0,rejectedReturn=0,rejectedRatio=0;
    for(let depth=0;depth<4&&beam.length;depth++){
     const next:Round[]=[];
     for(const state of beam){
      const used=new Set(state.jobs.map(j=>j.source==='flexible'?j.reference:j.id));
      const options=candidates.filter(j=>!used.has(j.source==='flexible'?j.reference:j.id));
      await matrix(state.place,options.map(j=>j.origin));
-     const nearest=options.filter(j=>leg(state.place,j.origin)).sort((a,b)=>leg(state.place,a.origin)!.miles-leg(state.place,b.origin)!.miles).slice(0,10);
+     const limit=depth===0?firstLimit:linkLimit;
+     const nearby=options.filter(j=>{const l=leg(state.place,j.origin);if(!l)return false;if(l.miles>limit){if(depth===0)rejectedFirst++;else rejectedLink++;return false;}return true;}).sort((a,b)=>leg(state.place,a.origin)!.miles-leg(state.place,b.origin)!.miles||Number(b.source==='flexible'||b.source==='fixed')-Number(a.source==='flexible'||a.source==='fixed'));
+     const lanes=new Map<string,number>();const nearest=nearby.filter(j=>{const k=j.origin.toLowerCase()+'|'+j.destination.toLowerCase();const n=lanes.get(k)??0;lanes.set(k,n+1);return n<2;}).slice(0,18);
      for(const j of nearest){
       await matrix(j.origin,[j.destination]);await matrix(j.destination,[end]);
       const a=leg(state.place,j.origin),b=leg(j.origin,j.destination),home=leg(j.destination,end);if(!a||!b||!home)continue;
@@ -50,13 +54,15 @@ export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:
       const unload=scheduleStep(load.clock,b,rules,true,'Lossa '+j.destination,j.source==='flexible'?undefined:{day,latest:minute(j.timeEnd)});if(!unload)continue;
       const n:Round={legs:[...state.legs,{empty:a.miles,loaded:b.miles,minutes:a.minutes+b.minutes+60}],jobs:[...state.jobs,j],clock:unload.clock,stops:[...state.stops,...load.stops,...unload.stops],empty:state.empty+a.miles,loaded:state.loaded+b.miles,driving:state.driving+a.minutes+b.minutes,place:j.destination};
       next.push(n);
+      if(home.miles>homeLimit){rejectedReturn++;continue;}
+      if((n.empty+home.miles)/Math.max(0.001,n.empty+home.miles+n.loaded)*100>emptyLimit){rejectedRatio++;continue;}
       const finish=scheduleStep(n.clock,home,rules,false,'Ankomst '+end);if(finish)complete.push({...n,clock:finish.clock,stops:[...n.stops,...finish.stops],empty:n.empty+home.miles,driving:n.driving+home.minutes,place:end});
      }
     }
-    beam=next.sort((a,b)=>rank(a)-rank(b)).slice(0,5);
+    const diversity=new Map<string,number>();beam=next.sort((a,b)=>rank(a,true)-rank(b,true)).filter(n=>{const k=n.place.toLowerCase();const count=diversity.get(k)??0;diversity.set(k,count+1);return count<3;}).slice(0,8);
    }
    const seen=new Set<string>();F(complete.sort((a,b)=>rank(a)-rank(b)).filter(r=>{const id=r.jobs.map(j=>j.source==='flexible'?j.reference:j.id).join('|');if(seen.has(id))return false;seen.add(id);return true;}).slice(0,5));
-   A('Undersökta uppdrag: '+candidates.length+' av '+pool.length+'. '+(complete.length?'Preliminära alternativ – kontrollera förarhistorik, lastkapacitet och bokning.':'Inga rundor ryms i valda begränsningar.'));
+   A('Kandidater: '+candidates.length+'. Bortvalda försök – första tomsträckan: '+rejectedFirst+', mellan lass: '+rejectedLink+', retur: '+rejectedReturn+', tomandel: '+rejectedRatio+'. '+(complete.length?'Preliminära alternativ – kontrollera förarhistorik, lastkapacitet och bokning.':'Inga rundor ryms i valda gränser. Lägg till närliggande utgående lass eller justera gränserna medvetet.'));
   }catch{A('Ruttberäkningen misslyckades. Kontrollera Google Maps och försök igen.');}finally{B(false);}
  }
  return <section className={styles.formCard}><h2>Hitta en runda</h2><p>Automatisk sökning bland Stena-anbud, stående lass, fasta och övriga körningar. Utan valt startlass. Kalkylgrund: BK1, minst 34 ton per lass, kalkylsnitt 65 km/h, max 80 km/h. Google Maps verifierar inte BK1-farbarhet.</p><div className={styles.formGrid}>
@@ -66,6 +72,10 @@ export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:
  <label>Max nätter borta<select value={nights} onChange={e=>N(Number(e.target.value))}>{[0,1,2,3,4,5].map(n=><option key={n}>{n}</option>)}</select></label>
  <label>Lastbärartyp (tomt = alla)<input value={equipment} onChange={e=>Q(e.target.value)}/></label><label>Registreringsnummer (valfritt)<input value={reg} onChange={e=>G(e.target.value)}/></label>
  <label>Delkostnad kr/mil (Stena mars–aug 2026)<input type="number" min="0" value={rate} onChange={e=>R(Number(e.target.value))}/></label><label>Merkostnad kr/natt<input type="number" min="0" value={nightCost} onChange={e=>C(Number(e.target.value))}/></label>
+ <label>Max tommil till första lass<input type="number" min="0" max="100" step="1" value={firstLimit} onChange={e=>setFirstLimit(Math.max(0,Number(e.target.value)))}/></label>
+ <label>Max tommil mellan lass<input type="number" min="0" max="100" step="1" value={linkLimit} onChange={e=>setLinkLimit(Math.max(0,Number(e.target.value)))}/></label>
+ <label>Max tommil hem<input type="number" min="0" max="100" step="1" value={homeLimit} onChange={e=>setHomeLimit(Math.max(0,Number(e.target.value)))}/></label>
+ <label>Max tomkörningsandel %<input type="number" min="0" max="100" value={emptyLimit} onChange={e=>setEmptyLimit(Math.min(100,Math.max(0,Number(e.target.value))))}/></label>
  <label>Marginalmål %<input type="number" min="0" max="95" value={margin} onChange={e=>setMargin(Math.min(95,Math.max(0,Number(e.target.value))))}/></label><label>Prioritering<select value={mode} onChange={e=>M(e.target.value)}><option value="loaded">Hög lastandel och fler uppdrag</option><option value="empty">Lägsta tomkörningsandel</option></select></label>
  <label><input type="checkbox" checked={sunday} onChange={e=>U(e.target.checked)}/> Tillåt söndagskörning (veckovila måste verifieras)</label>
  </div><p>Standard: vardagar 07–16, senast 15.30, 30 min per hantering. 9 h körtid/dygn, 45 min rast, 11 h dygnsvila. Lastbil max 80 km/h även på motorväg. Körtid per delsträcka = högsta av Google personbilstid +15 % och sträckan vid 65 km/h. Uppskattning, inte lastbilsspecifik vägprofil. Ingen färdskrivarkontroll.</p>
@@ -74,7 +84,7 @@ export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:
  const totalMiles=r.loaded+r.empty, totalCost=totalMiles*rate+r.clock.nights*nightCost;
  const rows=r.jobs.map((j,k)=>{const l=r.legs[k],direct=(l.empty+l.loaded)*rate;const share=totalMiles>0?(l.empty+l.loaded)/Math.max(0.001,r.legs.reduce((s,x)=>s+x.empty+x.loaded,0)):1/r.jobs.length;const common=totalCost-r.legs.reduce((s,x)=>s+(x.empty+x.loaded)*rate,0);const cost=direct+common*share;const entered=quotes[j.id]??{tons:34,price:j.targetPricePerTon??0};const q={...entered,tons:Math.max(34,entered.tons)};return {j,l,cost,q,revenue:q.tons*q.price};});
  const allPriced=rows.every(x=>x.q.tons>0&&x.q.price>0);const revenue=rows.reduce((s,x)=>s+x.revenue,0);
- return <article key={i} className={styles.routeCard}><h3>Runda {i+1} · {r.jobs.length} uppdrag</h3><p><strong>{fmt(r.loaded+r.empty)} mil</strong> totalt · {fmt(r.empty)} mil tomt · {fmt(r.driving/60)} h körning · {r.clock.nights} nätter</p><p>{rate>0?'Schablonkostnad '+fmt((r.loaded+r.empty)*rate+r.clock.nights*nightCost)+' kr':'Ange kostnad per mil för kalkyl.'} Intäkter och budpris ej verifierade.</p><p>Tomkörningsandel {fmt(r.empty/Math.max(0.001,totalMiles)*100)} % · Avslutande tommil {fmt(r.empty-r.legs.reduce((s,x)=>s+x.empty,0))}</p>
+ return <article key={i} className={styles.routeCard}><h3>Runda {i+1} · {r.jobs.length} uppdrag</h3><p><strong>{fmt(r.loaded+r.empty)} mil</strong> totalt · {fmt(r.empty)} mil tomt · {fmt(r.driving/60)} h körning · {r.clock.nights} nätter</p><p>{rate>0?'Schablonkostnad '+fmt((r.loaded+r.empty)*rate+r.clock.nights*nightCost)+' kr':'Ange kostnad per mil för kalkyl.'} Intäkter och budpris ej verifierade.</p><p>Tomkörningsandel {fmt(r.empty/Math.max(0.001,totalMiles)*100)} % · Första tomsträckan {fmt(r.legs[0]?.empty??0)} mil · Avslutande tommil {fmt(r.empty-r.legs.reduce((s,x)=>s+x.empty,0))}</p>
  <div className={styles.tableScroll}><table className={styles.table}><thead><tr><th>Lass</th><th>Lastat / tomt mil</th><th>Delkostnad inkl gemensamt</th><th>Kalkylton (min 34)</th><th>Bud kr/ton</th><th>Intäkt</th><th>Resultat</th><th>Bud vid marginalmål</th></tr></thead><tbody>{rows.map(({j,l,cost,q,revenue:income})=><tr key={j.id}><td>{j.origin} → {j.destination}<small>{j.title} · Målpris {j.targetPricePerTon??'saknas'}</small></td><td>{fmt(l.loaded)} / {fmt(l.empty)}</td><td>{fmt(cost)} kr</td><td><input aria-label="Kalkylton (minst 34)" type="number" min="34" value={quotes[j.id]?.tons??34} onChange={e=>setQuotes(v=>({...v,[j.id]:{...q,tons:Math.max(0,Number(e.target.value))}}))}/></td><td><input aria-label="Bud kr per ton" type="number" min="0" value={q.price||''} onChange={e=>setQuotes(v=>({...v,[j.id]:{...q,price:Math.max(0,Number(e.target.value))}}))}/></td><td>{q.tons>0&&q.price>0?fmt(income)+' kr':'–'}</td><td>{q.tons>0&&q.price>0?fmt(income-cost)+' kr':'–'}</td><td>{q.tons>0?fmt(cost/(1-margin/100)/q.tons)+' kr/ton':'–'}{q.tons>0&&rows.filter(x=>x.j.id!==j.id).every(x=>x.q.tons>0&&x.q.price>0)&&<small>Villkorat rundbud: {fmt(Math.max(0,totalCost/(1-margin/100)-(revenue-income))/q.tons)} kr/ton</small>}</td></tr>)}</tbody></table></div>
  <p><strong>Hela rundan:</strong> delkostnad {fmt(totalCost)} kr · {allPriced?'Intäkt '+fmt(revenue)+' kr · Resultat '+fmt(revenue-totalCost)+' kr · Marginal '+fmt((revenue-totalCost)/revenue*100)+' %':'Komplettera pris på samtliga lass för resultat.'} · Intäktskrav {fmt(totalCost/(1-margin/100))} kr.</p><p>Delkostnad från sju fordons projektkostnader, ej verifierad full självkostnad. Villkorat rundbud förutsätter alla övriga lass. Gemensam retur och nattkostnad fördelas proportionellt efter mil. Kalkylen räknar minst 34 ton per lass; BK1 är obligatorisk kalkylgrund; kontrollera faktisk tillåten lastvikt och debiterbar mängd.</p><ol>{r.stops.map((s,k)=><li key={k}>{dateAdd(resultDate,s.day)} {time(s.minute)} – {s.label}</li>)}</ol><a target="_blank" rel="noreferrer" href={'https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',travelmode:'driving',origin:location(resultStart),destination:location(resultEnd),waypoints:r.jobs.flatMap(j=>[location(j.origin),location(j.destination)]).join('|')})}>Visa runda i Google Maps</a><p>Stena-anbud är inte bokade. Endast BK1 som kalkylgrund. Kontrollera faktisk BK1-farbarhet, axeltryck, bruttovikt, parkering, veckovila och övrig arbetstid innan tilldelning.</p></article>})}
  </section>;
