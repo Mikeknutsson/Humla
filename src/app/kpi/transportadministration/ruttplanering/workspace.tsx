@@ -43,6 +43,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
  const [dateFrom,setDateFrom]=useState(today);
  const [dateTo,setDateTo]=useState(nextDay(today,21));
  const [anchorId,setAnchorId]=useState('');
+ const [chain,setChain]=useState<RouteOpportunity[]>([]);
  const [matches,setMatches]=useState<Match[]>([]);
  const [evaluated,setEvaluated]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -67,7 +68,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
    humla:all.filter(j=>j.source==='humla').length,
  };
  function choose(job:RouteOpportunity){
-   setAnchorId(job.id);setMatches([]);setEvaluated(false);
+   setAnchorId(job.id);setChain([job]);setMatches([]);setEvaluated(false);
    setNotice('Vald utgångskörning: '+job.origin+' – '+job.destination+'. Välj "Hitta anslutande lass".');
  }
  async function calculate(){
@@ -76,7 +77,8 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
    if(!mapsKey){setNotice('Google Maps måste vara anslutet under Integrationer / Google för att beräkna vägsträckor.');return;}
    // Stena's delivery date is not a guaranteed loading time. Search only plausible neighboring dates.
    const lastDate=nextDay(anchor.date,2);
-   const options=all.filter(j=>j.id!==anchor.id&&j.date>=anchor.date&&j.date<=lastDate
+   const used=new Set(chain.map(j=>j.id));
+   const options=all.filter(j=>!used.has(j.id)&&j.date>=anchor.date&&j.date<=lastDate
      &&j.status!=='cancelled'&&j.origin.trim()&&j.destination.trim()).slice(0,50);
    if(options.length===0){setEvaluated(true);setNotice('Inga uppdrag inom tre kalenderdagar efter den valda körningen.');return;}
    setBusy(true);
@@ -101,6 +103,19 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
    }catch {
      setNotice('Google kunde inte beräkna vägrutterna. Kontrollera Maps-anslutningen och orterna.');
    }finally {setBusy(false);}
+ }
+ function appendToChain(job:RouteOpportunity){
+   if(!anchor||chain.length>=4)return;
+   setChain(previous=>[...(previous.length?previous:[anchor]),job]);
+   setAnchorId(job.id);setMatches([]);setEvaluated(false);
+   setNotice('Lasset är tillagt i körkedjan. Sök från nästa lossningsort för att bygga vidare.');
+ }
+ function chainUrl(){
+   const points=chain.flatMap(job=>[countryPlace(job.origin),countryPlace(job.destination)]);
+   if(points.length<2)return '';
+   const query=new URLSearchParams({api:'1',travelmode:'driving',origin:points[0],destination:points[points.length-1]});
+   if(points.length>2)query.set('waypoints',points.slice(1,-1).join('|'));
+   return 'https://www.google.com/maps/dir/?'+query.toString();
  }
  function edit(job:SavedRouteJob){
    setForm({
@@ -226,6 +241,16 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
    </section>
 
    <section className={styles.routeCard}>
+     {chain.length>0&&<div className={styles.chain}>
+       <div className={styles.head}><h3>Vald körkedja · {chain.length} körning{chain.length===1?'':'ar'}</h3>
+         <a href={chainUrl()} target="_blank" rel="noreferrer">Visa hela körkedjan i Google Maps</a>
+       </div>
+       <ol>{chain.map((job,index)=><li key={job.id}>
+         <span>{index+1}</span><div><strong>{job.origin} → {job.destination}</strong>
+         <small>{dateLabel(job.date)} · {labels[job.source]} · {getStatus(job)}</small></div>
+       </li>)}</ol>
+       {chain.length>=4&&<p>Max fyra körningar per förslag. Starta en ny körkedja för fler.</p>}
+     </div>}
      <div className={styles.head}><div><h3>Hitta nästa lass eller returkörning</h3>
        <p>{anchor?anchor.origin+' → '+anchor.destination+' · '+dateLabel(anchor.date):'Välj först en körning i listan ovan.'}</p>
        </div>
@@ -249,7 +274,10 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
          </div>
          <div className={styles.distance}><strong>{item.miles==null?'Ej beräknad':item.miles.toLocaleString('sv-SE',{maximumFractionDigits:1})+' mil'}</strong>
            <small>{item.minutes==null?'':Math.round(item.minutes)+' min'} tomkörning</small></div>
-         <a href={routeMapUrl(anchor!,item.job)} target="_blank" rel="noreferrer">Visa rutt i Google Maps</a>
+         <div className={styles.matchActions}>
+           <button type="button" disabled={chain.length>=4} onClick={()=>appendToChain(item.job)}>Lägg i körkedja</button>
+           <a href={routeMapUrl(anchor!,item.job)} target="_blank" rel="noreferrer">Visa Google-rutt</a>
+         </div>
        </article>)}
      </div>}
      <p className={styles.disclaimer}>
