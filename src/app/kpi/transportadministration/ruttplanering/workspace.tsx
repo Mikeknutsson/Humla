@@ -8,6 +8,7 @@ import {routeMapUrl,type RouteOpportunity,type SavedRouteJob} from '@/lib/hub/ro
 import type {RoutePlannerData} from '@/lib/hub/route-planner-server';
 import {saveRouteJob,type RouteJobInput} from './actions';
 import styles from './workspace.module.css';
+import RoundFinder from './round-finder';
 
 const dateLabel=(date:string)=>new Intl.DateTimeFormat('sv-SE',{day:'numeric',month:'short',weekday:'short',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z'));
 const stamp=(date:string)=>new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Stockholm'}).format(new Date(date));
@@ -38,6 +39,7 @@ function getStatus(job:RouteOpportunity){return statusLabels[job.status]??job.st
 export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerData;today:string}){
  const router=useRouter();
  const mapsKey=useGoogleMapsKey();
+ const [tab,setTab]=useState<'round'|'bank'>('round');
  const [query,setQuery]=useState('');
  const [sourceFilter,setSourceFilter]=useState<KindFilter>('all');
  const [dateFrom,setDateFrom]=useState(today);
@@ -141,6 +143,8 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
  const controls=(name:keyof RouteJobInput,value:string)=>
    setForm(prev=>({...prev,[name]:value}));
  return <div className={'content '+styles.workspace}>
+   <div className={styles.formActions}><button type="button" className={tab==='round'?'':'secondary'} onClick={()=>setTab('round')}>Hitta en runda</button><button type="button" className={tab==='bank'?'':'secondary'} onClick={()=>setTab('bank')}>Körningsbank / register</button></div>
+   {tab==='round'?<RoundFinder jobs={all} today={today}/>:<>
    <section className={styles.hero}>
      <div><h2>Gemensam körningsbank</h2><p>Matcha Stenas dagliga anbud med fasta körningar, kända lass och verifierade planerade Humla-ordrar.</p></div>
      <button type="button" onClick={()=>{setForm(startingForm(today));setFormOpen(v=>!v);}}>
@@ -286,5 +290,6 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
        Priser eller besparingar visas inte utan verifierade underlag.
      </p>
    </section>
+ </>}
  </div>;
 }
