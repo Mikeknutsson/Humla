@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx/xlsx.mjs';
 
-export type RouteSource = 'stena' | 'known' | 'fixed' | 'humla';
+export type RouteSource = 'stena' | 'known' | 'fixed' | 'humla' | 'flexible';
 export type RouteOpportunity = {
   id:string; source:RouteSource; title:string; origin:string; destination:string;
   date:string; customer:string; equipment:string; quantity:number|null;
@@ -9,7 +9,7 @@ export type RouteOpportunity = {
   lastSeenAt:string|null; loadStatus:string|null;
 };
 export type SavedRouteJob = {
-  object_id:string; kind:'known'|'fixed'; title:string; customer:string|null;
+  object_id:string; kind:'known'|'fixed'|'flexible'; title:string; customer:string|null;
   origin:string; destination:string; first_date:string; last_date:string;
   weekdays:number[]; start_time:string|null; end_time:string|null; equipment:string|null;
   vehicle:string|null; quantity:number|null; notes:string|null; status:string;
