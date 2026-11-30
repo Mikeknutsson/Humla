@@ -1,0 +1,21 @@
+name: Route Planner Validate
+on:
+  pull_request:
+    paths:
+      - 'src/app/kpi/transportadministration/ruttplanering/**'
+      - 'src/lib/hub/route-*.ts'
+      - 'src/app/_components/kpi-transport-administration-nav.tsx'
+      - 'supabase/migrations/20261130*'
+      - '.github/workflows/route-planner-validate.yml'
+jobs:
+  types-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
