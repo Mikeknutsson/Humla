@@ -81,7 +81,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
    if(options.length===0){setEvaluated(true);setNotice('Inga uppdrag inom tre kalenderdagar efter den valda körningen.');return;}
    setBusy(true);
    try {
-     const estimates:({miles:string|number;driveMinutes:string|number}|null)[]=[];
+     const estimates:({miles:string;driveMinutes:string}|undefined)[]=[];
      for(let i=0;i<options.length;i+=10){
        const slice=options.slice(i,i+10);
        const result=await googleReturnRouteMatrix(mapsKey,
