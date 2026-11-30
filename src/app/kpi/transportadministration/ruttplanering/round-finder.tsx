@@ -66,10 +66,16 @@ export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:
   }catch{A('Ruttberäkningen misslyckades. Kontrollera Google Maps och försök igen.');}finally{B(false);}
  }
  return <section className={styles.formCard}><h2>Hitta en runda</h2><p>Automatisk sökning bland Stena-anbud, stående lass, fasta och övriga körningar. Utan valt startlass. Kalkylgrund: BK1, minst 34 ton per lass, kalkylsnitt 65 km/h, max 80 km/h. Google Maps verifierar inte BK1-farbarhet.</p><div className={styles.formGrid}>
+ <label>Startdatum<input type="date" value={date} onChange={e=>D(e.target.value)}/></label>
+ <label>Rundans längd<select value={days} onChange={e=>{const d=Number(e.target.value);Y(d);N(d-1);}}>{[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n===1?'Endagsrunda':n===2?'1–2 dagar':'Upp till '+n+' dagar'}</option>)}</select></label>
+ <label><input type="checkbox" checked={nights>0} disabled={days===1} onChange={e=>N(e.target.checked?days-1:0)}/> Tillåt övernattning</label>
+ <label><input type="checkbox" checked={sunday} onChange={e=>U(e.target.checked)}/> Tillåt söndagskörning</label>
+ </div><p><strong>{start} → {end}</strong> · {equipment||'Alla fordonstyper'} · Minsta möjliga tomkörning med justerbara gränser · Alla tillgängliga källor</p>
+ <details><summary>Avancerade inställningar – ändra endast vid behov</summary><div className={styles.formGrid}>
  <label>Startplats<input value={start} onChange={e=>S(e.target.value)}/></label><label>Slutplats<input value={end} onChange={e=>E(e.target.value)}/></label>
- <label>Avresedatum<input type="date" value={date} onChange={e=>D(e.target.value)}/></label><label>Avresetid<input type="time" value={departure} onChange={e=>T(e.target.value)}/></label>
- <label>Max kalenderdagar<select value={days} onChange={e=>Y(Number(e.target.value))}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
- <label>Max nätter borta<select value={nights} onChange={e=>N(Number(e.target.value))}>{[0,1,2,3,4,5].map(n=><option key={n}>{n}</option>)}</select></label>
+ <label>Avresetid<input type="time" value={departure} onChange={e=>T(e.target.value)}/></label>
+ 
+ 
  <label>Lastbärartyp (tomt = alla)<input value={equipment} onChange={e=>Q(e.target.value)}/></label><label>Registreringsnummer (valfritt)<input value={reg} onChange={e=>G(e.target.value)}/></label>
  <label>Delkostnad kr/mil (Stena mars–aug 2026)<input type="number" min="0" value={rate} onChange={e=>R(Number(e.target.value))}/></label><label>Merkostnad kr/natt<input type="number" min="0" value={nightCost} onChange={e=>C(Number(e.target.value))}/></label>
  <label>Max tommil till första lass<input type="number" min="0" max="100" step="1" value={firstLimit} onChange={e=>setFirstLimit(Math.max(0,Number(e.target.value)))}/></label>
@@ -77,8 +83,8 @@ export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:
  <label>Max tommil hem<input type="number" min="0" max="100" step="1" value={homeLimit} onChange={e=>setHomeLimit(Math.max(0,Number(e.target.value)))}/></label>
  <label>Max tomkörningsandel %<input type="number" min="0" max="100" value={emptyLimit} onChange={e=>setEmptyLimit(Math.min(100,Math.max(0,Number(e.target.value))))}/></label>
  <label>Marginalmål %<input type="number" min="0" max="95" value={margin} onChange={e=>setMargin(Math.min(95,Math.max(0,Number(e.target.value))))}/></label><label>Prioritering<select value={mode} onChange={e=>M(e.target.value)}><option value="loaded">Hög lastandel och fler uppdrag</option><option value="empty">Lägsta tomkörningsandel</option></select></label>
- <label><input type="checkbox" checked={sunday} onChange={e=>U(e.target.checked)}/> Tillåt söndagskörning (veckovila måste verifieras)</label>
- </div><p>Standard: vardagar 07–16, senast 15.30, 30 min per hantering. 9 h körtid/dygn, 45 min rast, 11 h dygnsvila. Lastbil max 80 km/h även på motorväg. Körtid per delsträcka = högsta av Google personbilstid +15 % och sträckan vid 65 km/h. Uppskattning, inte lastbilsspecifik vägprofil. Ingen färdskrivarkontroll.</p>
+ 
+ </div><p>Max nätter borta: {Math.min(nights,days-1)}. Ordinarie inställningar används automatiskt.</p></details><p>Standard: vardagar 07–16, senast 15.30, 30 min per hantering. 9 h körtid/dygn, 45 min rast, 11 h dygnsvila. Lastbil max 80 km/h även på motorväg. Körtid per delsträcka = högsta av Google personbilstid +15 % och sträckan vid 65 km/h. Uppskattning, inte lastbilsspecifik vägprofil. Ingen färdskrivarkontroll.</p>
  <button type="button" disabled={busy} onClick={()=>void find()}>{busy?'Beräknar rundor…':'Hitta en runda'}</button><p role="status">{notice}</p>
  {rounds.map((r,i)=>{
  const totalMiles=r.loaded+r.empty, totalCost=totalMiles*rate+r.clock.nights*nightCost;
