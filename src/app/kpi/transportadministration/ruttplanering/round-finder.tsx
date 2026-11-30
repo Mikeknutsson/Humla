@@ -28,7 +28,7 @@ export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:
     for(let i=0;i<unique.length;i+=10){
      const chunk=unique.slice(i,i+10);
      const result=await googleReturnRouteMatrix(key!,{address:location(from)},chunk.map(to=>({address:location(to)})));
-     chunk.forEach((to,k)=>{const a=result[k];const miles=Number(a?.miles),minutes=Number(a?.driveMinutes);cache.set(JSON.stringify([from,to]),a&&Number.isFinite(miles)&&Number.isFinite(minutes)&&miles>=0&&minutes>=0?{miles,minutes:Math.ceil(minutes*1.15)}:null);});
+     chunk.forEach((to,k)=>{const a=result[k];const miles=Number(a?.miles),minutes=Number(a?.driveMinutes);cache.set(JSON.stringify([from,to]),a&&Number.isFinite(miles)&&Number.isFinite(minutes)&&miles>=0&&minutes>=0?{miles,minutes:Math.ceil(Math.max(minutes*1.15,miles*10/80*60))}:null);});
     }
    }
    function leg(from:string,to:string){return from.trim().toLowerCase()===to.trim().toLowerCase()?{miles:0,minutes:0}:cache.get(JSON.stringify([from,to]))??null;}
@@ -59,7 +59,7 @@ export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:
    A('Undersökta uppdrag: '+candidates.length+' av '+pool.length+'. '+(complete.length?'Preliminära alternativ – kontrollera förarhistorik, lastkapacitet och bokning.':'Inga rundor ryms i valda begränsningar.'));
   }catch{A('Ruttberäkningen misslyckades. Kontrollera Google Maps och försök igen.');}finally{B(false);}
  }
- return <section className={styles.formCard}><h2>Hitta en runda</h2><p>Automatisk sökning bland Stena-anbud, stående lass, fasta och övriga körningar. Utan valt startlass. Kalkylgrund: BK1, minst 34 ton per lass. Google Maps verifierar inte BK1-farbarhet.</p><div className={styles.formGrid}>
+ return <section className={styles.formCard}><h2>Hitta en runda</h2><p>Automatisk sökning bland Stena-anbud, stående lass, fasta och övriga körningar. Utan valt startlass. Kalkylgrund: BK1, minst 34 ton per lass, max 80 km/h. Google Maps verifierar inte BK1-farbarhet.</p><div className={styles.formGrid}>
  <label>Startplats<input value={start} onChange={e=>S(e.target.value)}/></label><label>Slutplats<input value={end} onChange={e=>E(e.target.value)}/></label>
  <label>Avresedatum<input type="date" value={date} onChange={e=>D(e.target.value)}/></label><label>Avresetid<input type="time" value={departure} onChange={e=>T(e.target.value)}/></label>
  <label>Max kalenderdagar<select value={days} onChange={e=>Y(Number(e.target.value))}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
@@ -68,7 +68,7 @@ export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:
  <label>Delkostnad kr/mil (Stena mars–aug 2026)<input type="number" min="0" value={rate} onChange={e=>R(Number(e.target.value))}/></label><label>Merkostnad kr/natt<input type="number" min="0" value={nightCost} onChange={e=>C(Number(e.target.value))}/></label>
  <label>Marginalmål %<input type="number" min="0" max="95" value={margin} onChange={e=>setMargin(Math.min(95,Math.max(0,Number(e.target.value))))}/></label><label>Prioritering<select value={mode} onChange={e=>M(e.target.value)}><option value="loaded">Hög lastandel och fler uppdrag</option><option value="empty">Lägsta tomkörningsandel</option></select></label>
  <label><input type="checkbox" checked={sunday} onChange={e=>U(e.target.checked)}/> Tillåt söndagskörning (veckovila måste verifieras)</label>
- </div><p>Standard: vardagar 07–16, senast 15.30, 30 min per hantering. 9 h körtid/dygn, 45 min rast, 11 h dygnsvila. Google personbilstid +15 % schablon. Ingen färdskrivarkontroll.</p>
+ </div><p>Standard: vardagar 07–16, senast 15.30, 30 min per hantering. 9 h körtid/dygn, 45 min rast, 11 h dygnsvila. Lastbil max 80 km/h även på motorväg. Körtid per delsträcka = högsta av Google personbilstid +15 % och sträckan vid 80 km/h. Uppskattning, inte lastbilsspecifik vägprofil. Ingen färdskrivarkontroll.</p>
  <button type="button" disabled={busy} onClick={()=>void find()}>{busy?'Beräknar rundor…':'Hitta en runda'}</button><p role="status">{notice}</p>
  {rounds.map((r,i)=>{
  const totalMiles=r.loaded+r.empty, totalCost=totalMiles*rate+r.clock.nights*nightCost;
