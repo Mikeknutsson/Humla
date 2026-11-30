@@ -1,0 +1,74 @@
+'use client';
+import {useState} from 'react';
+import {googleReturnRouteMatrix} from '@/app/_components/google-address-field';
+import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
+import type {RouteOpportunity} from '@/lib/hub/route-opportunities';
+import {initialClock,scheduleStep,type Clock,type Leg,type Stop,type Rules} from '@/lib/hub/round-schedule';
+import styles from './workspace.module.css';
+type Round={jobs:RouteOpportunity[];clock:Clock;stops:Stop[];empty:number;loaded:number;driving:number;place:string};
+const dateAdd=(d:string,n:number)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
+const minute=(t:string|null)=>t?Number(t.slice(0,2))*60+Number(t.slice(3,5)):undefined;
+const location=(p:string)=>/^(NO|DK)-/i.test(p)?p.slice(3)+', '+(p.startsWith('NO')?'Norge':'Danmark'):/,|\b(Sverige|Norge|Danmark)\b/i.test(p)?p:p+', Sverige';
+const fmt=(n:number)=>n.toLocaleString('sv-SE',{maximumFractionDigits:1});
+const time=(n:number)=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+export default function RoundFinder({jobs,today}:{jobs:RouteOpportunity[];today:string}){
+ const key=useGoogleMapsKey();
+ const [start,S]=useState('Pukavik'),[end,E]=useState('Pukavik'),[date,D]=useState(today),[days,Y]=useState(2),[nights,N]=useState(1),[sunday,U]=useState(false),[departure,T]=useState('06:00'),[equipment,Q]=useState('LVX'),[reg,G]=useState(''),[rate,R]=useState(0),[nightCost,C]=useState(0),[mode,M]=useState('loaded'),[busy,B]=useState(false),[notice,A]=useState(''),[rounds,F]=useState<Round[]>([]),[resultDate,RD]=useState(today),[resultStart,RS]=useState(''),[resultEnd,RE]=useState('');
+ async function find(){
+  F([]);A('');if(!key||!start.trim()||!end.trim()||!date||!departure){A('Ange platser, datum och kontrollera Google Maps.');return;}
+  B(true);RD(date);RS(start);RE(end);
+  try{
+   const rules:Rules={days,nights:Math.min(nights,days-1),sunday,startWeekday:new Date(date+'T12:00:00Z').getUTCDay(),arrival:930,opening:420,closing:960,service:30};
+   const pool=jobs.filter(j=>j.date>=date&&j.date<=dateAdd(date,days-1)&&!['cancelled','reserved'].includes(j.status)&&(!j.vehicle||j.vehicle.toUpperCase()===reg.trim().toUpperCase())&&(!equipment||j.equipment.toUpperCase()===equipment.trim().toUpperCase()||j.equipment==='Ej angivet'||!j.equipment));
+   const candidates=pool.slice(0,35);
+   const cache=new Map<string,Leg|null>();
+   async function matrix(from:string,targets:string[]){
+    const unique=[...new Set(targets)].filter(to=>!cache.has(JSON.stringify([from,to])));
+    for(let i=0;i<unique.length;i+=10){
+     const chunk=unique.slice(i,i+10);
+     const result=await googleReturnRouteMatrix(key!,{address:location(from)},chunk.map(to=>({address:location(to)})));
+     chunk.forEach((to,k)=>{const a=result[k];const miles=Number(a?.miles),minutes=Number(a?.driveMinutes);cache.set(JSON.stringify([from,to]),a&&Number.isFinite(miles)&&Number.isFinite(minutes)&&miles>=0&&minutes>=0?{miles,minutes:Math.ceil(minutes*1.15)}:null);});
+    }
+   }
+   function leg(from:string,to:string){return from.trim().toLowerCase()===to.trim().toLowerCase()?{miles:0,minutes:0}:cache.get(JSON.stringify([from,to]))??null;}
+   let beam:Round[]=[{jobs:[],clock:initialClock(minute(departure)??360),stops:[{day:0,minute:minute(departure)??360,label:'Start '+start}],empty:0,loaded:0,driving:0,place:start}];
+   const complete:Round[]=[];
+   const rank=(a:Round)=>mode==='empty'?a.empty/Math.max(1,a.empty+a.loaded):-(a.loaded/(Math.max(1,a.loaded+a.empty)))-a.jobs.length*0.08;
+   for(let depth=0;depth<4&&beam.length;depth++){
+    const next:Round[]=[];
+    for(const state of beam){
+     const used=new Set(state.jobs.map(j=>j.source==='flexible'?j.reference:j.id));
+     const options=candidates.filter(j=>!used.has(j.source==='flexible'?j.reference:j.id));
+     await matrix(state.place,options.map(j=>j.origin));
+     const nearest=options.filter(j=>leg(state.place,j.origin)).sort((a,b)=>leg(state.place,a.origin)!.miles-leg(state.place,b.origin)!.miles).slice(0,10);
+     for(const j of nearest){
+      await matrix(j.origin,[j.destination]);await matrix(j.destination,[end]);
+      const a=leg(state.place,j.origin),b=leg(j.origin,j.destination),home=leg(j.destination,end);if(!a||!b||!home)continue;
+      const day=Math.round((Date.parse(j.date)-Date.parse(date))/86400000);
+      const load=scheduleStep(state.clock,a,rules,true,'Lasta '+j.origin+' – '+j.title,j.source==='flexible'?undefined:{day,earliest:minute(j.timeStart)});if(!load)continue;
+      const unload=scheduleStep(load.clock,b,rules,true,'Lossa '+j.destination,j.source==='flexible'?undefined:{day,latest:minute(j.timeEnd)});if(!unload)continue;
+      const n:Round={jobs:[...state.jobs,j],clock:unload.clock,stops:[...state.stops,...load.stops,...unload.stops],empty:state.empty+a.miles,loaded:state.loaded+b.miles,driving:state.driving+a.minutes+b.minutes,place:j.destination};
+      next.push(n);
+      const finish=scheduleStep(n.clock,home,rules,false,'Ankomst '+end);if(finish)complete.push({...n,clock:finish.clock,stops:[...n.stops,...finish.stops],empty:n.empty+home.miles,driving:n.driving+home.minutes,place:end});
+     }
+    }
+    beam=next.sort((a,b)=>rank(a)-rank(b)).slice(0,5);
+   }
+   const seen=new Set<string>();F(complete.sort((a,b)=>rank(a)-rank(b)).filter(r=>{const id=r.jobs.map(j=>j.source==='flexible'?j.reference:j.id).join('|');if(seen.has(id))return false;seen.add(id);return true;}).slice(0,5));
+   A('Undersökta uppdrag: '+candidates.length+' av '+pool.length+'. '+(complete.length?'Preliminära alternativ – kontrollera förarhistorik, lastkapacitet och bokning.':'Inga rundor ryms i valda begränsningar.'));
+  }catch{A('Ruttberäkningen misslyckades. Kontrollera Google Maps och försök igen.');}finally{B(false);}
+ }
+ return <section className={styles.formCard}><h2>Hitta en runda</h2><p>Automatisk sökning bland Stena-anbud, stående lass, fasta och övriga körningar. Utan valt startlass.</p><div className={styles.formGrid}>
+ <label>Startplats<input value={start} onChange={e=>S(e.target.value)}/></label><label>Slutplats<input value={end} onChange={e=>E(e.target.value)}/></label>
+ <label>Avresedatum<input type="date" value={date} onChange={e=>D(e.target.value)}/></label><label>Avresetid<input type="time" value={departure} onChange={e=>T(e.target.value)}/></label>
+ <label>Max kalenderdagar<select value={days} onChange={e=>Y(Number(e.target.value))}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
+ <label>Max nätter borta<select value={nights} onChange={e=>N(Number(e.target.value))}>{[0,1,2,3,4,5].map(n=><option key={n}>{n}</option>)}</select></label>
+ <label>Lastbärartyp (tomt = alla)<input value={equipment} onChange={e=>Q(e.target.value)}/></label><label>Registreringsnummer (valfritt)<input value={reg} onChange={e=>G(e.target.value)}/></label>
+ <label>Kostnad kr/mil (egen kalkyl)<input type="number" min="0" value={rate} onChange={e=>R(Number(e.target.value))}/></label><label>Merkostnad kr/natt<input type="number" min="0" value={nightCost} onChange={e=>C(Number(e.target.value))}/></label>
+ <label>Prioritering<select value={mode} onChange={e=>M(e.target.value)}><option value="loaded">Hög lastandel och fler uppdrag</option><option value="empty">Lägsta tomkörningsandel</option></select></label>
+ <label><input type="checkbox" checked={sunday} onChange={e=>U(e.target.checked)}/> Tillåt söndagskörning (veckovila måste verifieras)</label>
+ </div><p>Standard: vardagar 07–16, senast 15.30, 30 min per hantering. 9 h körtid/dygn, 45 min rast, 11 h dygnsvila. Google personbilstid +15 % schablon. Ingen färdskrivarkontroll.</p>
+ <button type="button" disabled={busy} onClick={()=>void find()}>{busy?'Beräknar rundor…':'Hitta en runda'}</button><p role="status">{notice}</p>
+ {rounds.map((r,i)=><article key={i} className={styles.routeCard}><h3>Runda {i+1} · {r.jobs.length} uppdrag</h3><p><strong>{fmt(r.loaded+r.empty)} mil</strong> totalt · {fmt(r.empty)} mil tomt · {fmt(r.driving/60)} h körning · {r.clock.nights} nätter</p><p>{rate>0?'Schablonkostnad '+fmt((r.loaded+r.empty)*rate+r.clock.nights*nightCost)+' kr':'Ange kostnad per mil för kalkyl.'} Intäkter och budpris ej verifierade.</p><ol>{r.stops.map((s,k)=><li key={k}>{dateAdd(resultDate,s.day)} {time(s.minute)} – {s.label}</li>)}</ol><a target="_blank" rel="noreferrer" href={'https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',travelmode:'driving',origin:location(resultStart),destination:location(resultEnd),waypoints:r.jobs.flatMap(j=>[location(j.origin),location(j.destination)]).join('|')})}>Visa runda i Google Maps</a><p>Stena-anbud är inte bokade. Kontrollera BK1/BK4, parkering, veckovila och övrig arbetstid innan tilldelning.</p></article>)}
+ </section>;
+}
