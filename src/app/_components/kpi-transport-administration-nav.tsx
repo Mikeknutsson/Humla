@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {Calculator, ChevronRight, ClipboardCheck, Database, FileText, PackageCheck, Scale, Truck} from 'lucide-react';
+import {Calculator, ChevronRight, ClipboardCheck, Database, FileText, PackageCheck, Route, Scale, Truck} from 'lucide-react';
 import styles from './kpi-followup-nav.module.css';
 
 export const settlementPath = '/kpi/transportadministration/avrakningskontroll';
@@ -14,7 +14,9 @@ export const deliveryCheckPath = '/kpi/transportadministration/leveranskontroll'
 
 export const transportDocumentPath = '/kpi/transportadministration/transportdokument';
 
-export type TransportAdministrationPage = boolean | 'material' | 'ton-price' | 'price-bank' | 'delivery-check' | 'transport-document';
+export const routePlanningPath = '/kpi/transportadministration/ruttplanering';
+
+export type TransportAdministrationPage = boolean | 'material' | 'ton-price' | 'price-bank' | 'delivery-check' | 'transport-document' | 'route-planning';
 
 export function KpiTransportAdministrationNav({active = false, onNavigate}: {
   active?: TransportAdministrationPage;
@@ -23,6 +25,10 @@ export function KpiTransportAdministrationNav({active = false, onNavigate}: {
   return <details className={styles.followup} open={!!active}>
     <summary><Truck size={18}/>Transportledning<ChevronRight size={16} className={styles.chevron}/></summary>
     <div className={styles.links}>
+      <Link href={routePlanningPath} prefetch={false} className={active === 'route-planning' ? 'active' : undefined}
+        aria-current={active === 'route-planning' ? 'page' : undefined} onClick={onNavigate}>
+        <Route size={16}/>Ruttplanerare
+      </Link>
       <Link href={transportDocumentPath} prefetch={false} className={active === 'transport-document' ? 'active' : undefined}
         aria-current={active === 'transport-document' ? 'page' : undefined} onClick={onNavigate}>
         <FileText size={16}/>Transportdokument
