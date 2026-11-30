@@ -8,12 +8,13 @@ import {routeMapUrl,type RouteOpportunity,type SavedRouteJob} from '@/lib/hub/ro
 import type {RoutePlannerData} from '@/lib/hub/route-planner-server';
 import {saveRouteJob,type RouteJobInput} from './actions';
 import styles from './workspace.module.css';
+import RoundFinder from './round-finder';
 
 const dateLabel=(date:string)=>new Intl.DateTimeFormat('sv-SE',{day:'numeric',month:'short',weekday:'short',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z'));
 const stamp=(date:string)=>new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Stockholm'}).format(new Date(date));
 const weekdayNames=['Mån','Tis','Ons','Tor','Fre','Lör','Sön'];
 type Match={job:RouteOpportunity; miles:number|null; minutes:number|null; equipmentWarning:boolean};
-type KindFilter='all'|'stena'|'known'|'fixed'|'humla';
+type KindFilter='all'|'stena'|'known'|'fixed'|'humla'|'flexible';
 function countryPlace(place:string){
  if(/^NO-|\bNorge\b|\bNorway\b/i.test(place))return place.replace(/^NO-/i,'')+', Norge';
  if(/^DK-|\bDanmark\b/i.test(place))return place.replace(/^DK-/i,'')+', Danmark';
@@ -28,7 +29,7 @@ const startingForm=(today:string):RouteJobInput=>({
  equipment:'',vehicle:'',quantity:null,notes:'',status:'planned',
 });
 const labels:Record<RouteOpportunity['source'],string>={
- stena:'Stena anbud',known:'Känt lass',fixed:'Fast körning',humla:'Humla-order',
+ stena:'Stena anbud',known:'Känt lass',fixed:'Fast körning',humla:'Humla-order',flexible:'Stående lass',
 };
 const statusLabels:Record<string,string>={
  available:'Tillgänglig',planned:'Planerad',reserved:'Reserverad',cancelled:'Avslutad',
@@ -38,6 +39,7 @@ function getStatus(job:RouteOpportunity){return statusLabels[job.status]??job.st
 export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerData;today:string}){
  const router=useRouter();
  const mapsKey=useGoogleMapsKey();
+ const [tab,setTab]=useState<'round'|'bank'>('round');
  const [query,setQuery]=useState('');
  const [sourceFilter,setSourceFilter]=useState<KindFilter>('all');
  const [dateFrom,setDateFrom]=useState(today);
@@ -141,6 +143,8 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
  const controls=(name:keyof RouteJobInput,value:string)=>
    setForm(prev=>({...prev,[name]:value}));
  return <div className={'content '+styles.workspace}>
+   <div className={styles.formActions}><button type="button" className={tab==='round'?'':'secondary'} onClick={()=>setTab('round')}>Hitta en runda</button><button type="button" className={tab==='bank'?'':'secondary'} onClick={()=>setTab('bank')}>Körningsbank / register</button></div>
+   {tab==='round'?<RoundFinder jobs={all} today={today}/>:<>
    <section className={styles.hero}>
      <div><h2>Gemensam körningsbank</h2><p>Matcha Stenas dagliga anbud med fasta körningar, kända lass och verifierade planerade Humla-ordrar.</p></div>
      <button type="button" onClick={()=>{setForm(startingForm(today));setFormOpen(v=>!v);}}>
@@ -164,7 +168,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
      <form onSubmit={submit}>
        <div className={styles.formGrid}>
          <label>Typ<select value={form.kind} onChange={e=>setForm(v=>({...v,kind:e.target.value as RouteJobInput['kind'],lastDate:e.target.value==='known'?v.firstDate:v.lastDate}))}>
-           <option value="known">Enstaka känt lass</option><option value="fixed">Fast / återkommande körning</option>
+           <option value="known">Enstaka känt lass</option><option value="fixed">Fast / återkommande körning</option><option value="flexible">Stående lass – utan datum</option>
          </select></label>
          <label>Status<select value={form.status} onChange={e=>setForm(v=>({...v,status:e.target.value as RouteJobInput['status']}))}>
            <option value="available">Tillgänglig / möjlig</option><option value="planned">Redan planerad körning</option>
@@ -174,7 +178,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
          <label>Kund / uppdragsgivare<input value={form.customer} onChange={e=>controls('customer',e.target.value)}/></label>
          <label>Lastningsort<input required maxLength={160} value={form.origin} onChange={e=>controls('origin',e.target.value)}/></label>
          <label>Lossningsort<input required maxLength={160} value={form.destination} onChange={e=>controls('destination',e.target.value)}/></label>
-         <label>{form.kind==='fixed'?'Gäller från':'Datum'}<input type="date" required value={form.firstDate} onChange={e=>setForm(v=>({...v,firstDate:e.target.value,lastDate:v.kind==='known'?e.target.value:v.lastDate}))}/></label>
+         {form.kind!=='flexible'&&<label>{form.kind==='fixed'?'Gäller från':'Datum'}<input type="date" required value={form.firstDate} onChange={e=>setForm(v=>({...v,firstDate:e.target.value,lastDate:v.kind==='known'?e.target.value:v.lastDate}))}/></label>}
          {form.kind==='fixed'&&<label>Gäller till<input type="date" required value={form.lastDate} min={form.firstDate} onChange={e=>controls('lastDate',e.target.value)}/></label>}
          <label>Tidigast / avgångstid<input type="time" value={form.startTime} onChange={e=>controls('startTime',e.target.value)}/></label>
          <label>Senast / sluttid<input type="time" value={form.endTime} onChange={e=>controls('endTime',e.target.value)}/></label>
@@ -203,7 +207,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
    {data.saved.length>0&&<section className={styles.saved}>
      <h3>Mina registrerade körningsupplägg</h3>
      <div className={styles.savedRows}>{data.saved.slice(0,60).map(job=><div key={job.object_id}>
-       <span>{job.kind==='fixed'?'Fast körning':'Känt lass'} · {job.title} · {job.origin} – {job.destination}</span>
+       <span>{job.kind==='fixed'?'Fast körning':job.kind==='flexible'?'Stående lass':'Känt lass'} · {job.title} · {job.origin} – {job.destination}</span>
        <button className="secondary" type="button" onClick={()=>edit(job)}>Ändra</button>
      </div>)}</div>
    </section>}
@@ -217,7 +221,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
        <label>Källa<select value={sourceFilter} onChange={e=>setSourceFilter(e.target.value as KindFilter)}>
          <option value="all">Alla källor</option>
          <option value="stena">Stena anbud</option><option value="known">Kända lass</option>
-         <option value="fixed">Fasta körningar</option><option value="humla">Humla-ordrar</option>
+         <option value="fixed">Fasta körningar</option><option value="humla">Humla-ordrar</option><option value="flexible">Stående lass</option>
        </select></label>
        <label>Från<input type="date" value={dateFrom} onChange={e=>setDateFrom(e.target.value)}/></label>
        <label>Till<input type="date" value={dateTo} onChange={e=>setDateTo(e.target.value)}/></label>
@@ -227,7 +231,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
          <th>Datum</th><th>Källa</th><th>Från</th><th>Till</th><th>Last / uppdrag</th><th>Status</th><th></th>
        </tr></thead><tbody>
          {visible.slice(0,250).map(job=><tr key={job.id} className={anchorId===job.id?styles.selected:undefined}>
-           <td>{dateLabel(job.date)}{job.timeStart&&<small>Från {job.timeStart}</small>}</td>
+           <td>{job.source==='flexible'?'Flexibelt':dateLabel(job.date)}{job.timeStart&&<small>Från {job.timeStart}</small>}</td>
            <td><span className={styles.source}>{labels[job.source]}</span></td>
            <td><strong>{job.origin}</strong></td><td><strong>{job.destination}</strong></td>
            <td>{job.goods||job.title}<small>{job.equipment}{job.quantity?' · '+job.quantity+' st':''}{job.loadStatus?' · '+job.loadStatus:''}</small></td>
@@ -286,5 +290,6 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
        Priser eller besparingar visas inte utan verifierade underlag.
      </p>
    </section>
+ </>}
  </div>;
 }
