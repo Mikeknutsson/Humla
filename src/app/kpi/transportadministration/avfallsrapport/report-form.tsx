@@ -106,6 +106,14 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
     setMessage(undefined);
     try {
       const archive = !template && project?.receipts ? project : null;
+      if (archive?.receipts?.preliminary) {
+        const original = await downloadWasteReceipts(archive);
+        if (!original) throw new Error('Den preliminära rapporten kunde inte hämtas.');
+        const number = archive.fields.projectNumber.replace(/[^\p{L}\p{N}_-]+/gu,'-');
+        downloadPdf(original.bytes,`Avfallsrapport_${number}_preliminar.pdf`);
+        setMessage({error:false,text:'Den preliminära rapporten med kvitton har laddats ned.'});
+        return;
+      }
       const report = template ? null : buildWasteReport(fields,rows,archive?.rows);
       const [{renderWasteReport},receipts] = await Promise.all([
         import('@/lib/hub/waste-report/pdf'),
@@ -128,7 +136,8 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
 
   const locked = busy || searching;
   const complete = project && project.rows.length > 0 && project.missing === 0;
-  const canDownload = complete && Boolean(fields.author);
+  const preliminary = project?.receipts?.preliminary === true;
+  const canDownload = preliminary || (complete && Boolean(fields.author));
   const projectTotal = project?.rows.reduce((sum,row) => sum+(weightGrams(row.weight) ?? 0),0) ?? 0;
   const status = message && <p className={message.error ? layout.error : undefined} role={message.error ? 'alert' : 'status'}>{message.text}</p>;
 
@@ -157,17 +166,18 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
           {project.source === 'archive'
             ? <p>{project.rows.length} avfallsposter · {formatKg(projectTotal)} kg enligt rapportunderlaget från Rivningar.</p>
             : <p>{project.rows.length ? `${project.rows.length} projektkopplade vägningar hittades. ${project.missing ? `${project.missing} vägningar behöver kompletteras med avfallskod eller mottagningsuppgift.` : 'Kontrollera att alla mottagningsunderlag för projektet finns med.'}` : 'Projektet finns i Humla, men det saknas verifierade våg- eller mottagningsunderlag kopplade till projektnumret.'}</p>}
+          {preliminary && <p><strong>Preliminär rapport.</strong> {project.fields.note}</p>}
           {project.receipts
-            ? <p>{project.receipts.count} originalkvitton bifogas automatiskt i PDF:en.</p>
+            ? <p>{project.receipts.count} originalkvitton ingår i PDF:en.</p>
             : project.rows.length > 0 && <p>Originalkvitton finns inte bifogade i Humla för det här projektet.</p>}
           <div className={layout.buttons}>
             {canDownload && !editing && <button type="button" className="primary" disabled={locked} onClick={() => void generate()}>
-              <FileDown size={16}/>{project.receipts ? 'Skapa PDF med kvitton' : 'Skapa PDF'}
+              <FileDown size={16}/>{preliminary ? 'Ladda ned preliminär PDF med kvitton' : project.receipts ? 'Skapa PDF med kvitton' : 'Skapa PDF'}
             </button>}
-            {project.originalUrl && <a className="secondary" href={project.originalUrl} target="_blank" rel="noreferrer">
+            {project.originalUrl && !preliminary && <a className="secondary" href={project.originalUrl} target="_blank" rel="noreferrer">
               <FileDown size={16}/>Öppna tidigare rapport med originalbilagor
             </a>}
-            {!editing && <button type="button" className="secondary" disabled={locked} onClick={() => setEditing(true)}>
+            {!editing && !preliminary && <button type="button" className="secondary" disabled={locked} onClick={() => setEditing(true)}>
               {complete ? 'Granska och redigera' : 'Komplettera underlaget'}
             </button>}
           </div>
