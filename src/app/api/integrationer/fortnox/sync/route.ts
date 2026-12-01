@@ -1,13 +1,18 @@
 import {setTimeout} from 'node:timers/promises';
-import {errorResponse, FortnoxError, fortnoxRequest, fortnoxStore, owner, privateHeaders, sameOrigin, token} from '@/lib/fortnox/server';
+import {errorResponse, FortnoxApiError, FortnoxError, fortnoxRequest, fortnoxStore, owner, privateHeaders, sameOrigin, token} from '@/lib/fortnox/server';
+
+import {invoiceIdentifier, invoiceResources} from '@/lib/fortnox/invoice-page';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
 
-const resources = [['invoices','Invoices','DocumentNumber'], ['supplierinvoices','SupplierInvoices','GivenNumber']] as const;
 const pageSize = 100;
 const pagesPerResource = 10;
-type Row = {resource: typeof resources[number][0]; external_id: string; payload: Record<string, unknown>};
+type Row = {resource: typeof invoiceResources[number][0]; external_id: string; payload: Record<string, unknown>};
+
+function invoicePageError(error: string) {
+  return Response.json({error}, {status: 502, headers: privateHeaders});
+}
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return Response.json({error: 'Begäran måste komma från Humlas Fortnox-sida.'},
@@ -22,20 +27,45 @@ export async function POST(request: Request) {
     const counts: Record<string, number> = {};
     let limited = false;
     const deadline = Date.now() + 85000;
-    for (const [resource, root, id] of resources) {
+    for (const spec of invoiceResources) {
+      const [resource, root, , label] = spec;
       const rows = new Map<string, Row>();
       for (let page = 1; page <= pagesPerResource; page++) {
         if (Date.now() > deadline) throw new FortnoxError('provider');
-        const result = await fortnoxRequest(access, resource + '?page=' + page + '&limit=' + pageSize);
+        const path = resource + '?page=' + page + '&limit=' + pageSize;
+        let result;
+        try {
+          try {
+            result = await fortnoxRequest(access, path);
+          } catch (error) {
+            if (!(error instanceof FortnoxError) || (error.code !== 'rate' &&
+              (!(error instanceof FortnoxApiError) || error.httpStatus < 500))) throw error;
+            await setTimeout(error.code === 'rate' ? 5000 : 800);
+            result = await fortnoxRequest(access, path);
+          }
+        } catch (error) {
+          if (!(error instanceof FortnoxError) || error.code !== 'provider') throw error;
+          const detail = error instanceof FortnoxApiError
+            ? ` (HTTP ${error.httpStatus}${error.providerCode ? ', Fortnox ' + error.providerCode : ''})` : '';
+          console.warn('Fortnox invoice list failed', resource, page, detail);
+          return invoicePageError(`Fortnox kunde inte hämta ${label}, sida ${page}${detail}. Ingen fakturasynkning sparades.`);
+        }
         const items: unknown = result?.[root];
-        if (!Array.isArray(items)) throw new FortnoxError('provider');
+        const currentPage = Number(result?.MetaInformation?.['@CurrentPage']);
+        if (!Array.isArray(items) || (items.length && Number.isFinite(currentPage) && currentPage !== page)) {
+          console.warn('Fortnox invalid invoice page', resource, page);
+          return invoicePageError(`Fortnox returnerade ett oväntat svar för ${label}, sida ${page}. Ingen fakturasynkning sparades.`);
+        }
         for (const item of items as Record<string, unknown>[]) {
-          const key = item?.[id];
-          if (typeof key !== 'string' && typeof key !== 'number') throw new FortnoxError('provider');
-          rows.set(String(key), {resource, external_id: String(key), payload: item});
+          const key = invoiceIdentifier(item, spec);
+          if (!key) {
+            console.warn('Fortnox missing invoice ID', resource, page);
+            return invoicePageError(`En post bland ${label} på sida ${page} saknar faktura-id. Ingen fakturasynkning sparades.`);
+          }
+          rows.set(key, {resource, external_id: key, payload: item});
         }
         const totalPages = Number(result.MetaInformation?.['@TotalPages']);
-        if (items.length < pageSize || (Number.isFinite(totalPages) && page >= totalPages)) break;
+        if (!items.length || (Number.isFinite(totalPages) ? page >= totalPages : items.length < pageSize)) break;
         if (page === pagesPerResource) limited = true;
         await setTimeout(300);
       }
