@@ -52,14 +52,15 @@ function validDate(date: string) {
     new Date(date).toISOString().slice(0,10) === date;
 }
 
-export type ReportRow = WasteRow & {grams: number; appendix: number | null};
+export type ReportRow = WasteRow & {grams: number; appendix: number | null; archivedAppendix: number | null};
 export type WasteGroup = Pick<ReportRow,'fraction'|'code'|'receiver'|'grams'>;
 export type WasteReport = {
   fields: ReportFields; rows: ReportRow[]; groups: WasteGroup[];
   from: string; to: string; total: number; hazardous: number;
 };
 
-export function buildWasteReport(input: ReportFields, rows: WasteRow[]): WasteReport {
+export function buildWasteReport(input: ReportFields, rows: WasteRow[],
+  archivedRows: ReadonlyArray<Pick<WasteRow,'date'|'reference'>> = []): WasteReport {
   const trim = (value: string) => value.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[\u00ad\u200b]/gu,'');
   const fields: ReportFields = {
     projectNumber:trim(input.projectNumber), projectName:trim(input.projectName), customer:trim(input.customer),
@@ -90,13 +91,15 @@ export function buildWasteReport(input: ReportFields, rows: WasteRow[]): WasteRe
     const key = JSON.stringify([row.date,code,grams,fraction,receiver,registration,reference]).toLocaleLowerCase('sv-SE');
     if (seen.has(key)) throw new Error(`Rad ${number}: samma underlag och avfallspost finns redan i rapporten.`);
     seen.add(key);
-    return {...row, fraction, receiver, reference, registration, code, grams, appendix:null};
+    return {...row, fraction, receiver, reference, registration, code, grams, appendix:null, archivedAppendix:null};
   }).sort((a,b) => a.date.localeCompare(b.date));
 
   const groups = new Map<string,WasteGroup>();
   let total = 0;
   let hazardous = 0;
-  let appendix = 0;
+  const appendixKey = (row: Pick<WasteRow,'date'|'reference'>) => JSON.stringify([row.date,trim(row.reference)]);
+  const archived = new Map(archivedRows.map((row,index) => [appendixKey(row),index+1]));
+  let appendix = archivedRows.length;
   const resultRows: ReportRow[] = ordered.map(row => {
     const {fraction,code,receiver,grams} = row;
     const key = JSON.stringify([fraction,code,receiver]).toLocaleLowerCase('sv-SE');
@@ -105,7 +108,7 @@ export function buildWasteReport(input: ReportFields, rows: WasteRow[]): WasteRe
     else groups.set(key,{fraction,code,receiver,grams});
     total += grams;
     if (code.endsWith('*')) hazardous += grams;
-    return {...row, appendix:row.attachment ? ++appendix : null};
+    return {...row, archivedAppendix:archived.get(appendixKey(row)) ?? null, appendix:row.attachment ? ++appendix : null};
   });
   return {fields,rows:resultRows,groups:[...groups.values()],from:resultRows[0].date,to:resultRows[resultRows.length-1].date,total,hazardous};
 }

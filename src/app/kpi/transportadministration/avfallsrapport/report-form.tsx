@@ -2,7 +2,7 @@
 
 import {useRef, useState, type FormEvent} from 'react';
 import {Download, FileDown, Plus, Search, Trash2} from 'lucide-react';
-import {projectNumberPattern, wasteLookupPath, type WasteProject} from '@/lib/hub/waste-report/lookup';
+import {downloadWasteReceipts, projectNumberPattern, wasteLookupPath, type WasteProject} from '@/lib/hub/waste-report/lookup';
 import {wasteChoices} from '@/lib/hub/transport-document/waste-options';
 import {
   blankReport, blankRow, buildWasteReport, formatKg, weightGrams, type ReportFields, type WasteRow,
@@ -105,10 +105,14 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
     setBusy(true);
     setMessage(undefined);
     try {
-      const report = template ? null : buildWasteReport(fields,rows);
-      const {renderWasteReport} = await import('@/lib/hub/waste-report/pdf');
-      const project = report?.fields.projectNumber.replace(/[^\p{L}\p{N}_-]+/gu,'-');
-      downloadPdf(await renderWasteReport(report),project ? `Avfallsrapport_${project}.pdf` : 'Mall_Avfallsrapport_Elleholms.pdf');
+      const archive = !template && project?.receipts ? project : null;
+      const report = template ? null : buildWasteReport(fields,rows,archive?.rows);
+      const [{renderWasteReport},receipts] = await Promise.all([
+        import('@/lib/hub/waste-report/pdf'),
+        archive ? downloadWasteReceipts(archive) : null,
+      ]);
+      const fileNumber = report?.fields.projectNumber.replace(/[^\p{L}\p{N}_-]+/gu,'-');
+      downloadPdf(await renderWasteReport(report,receipts),fileNumber ? `Avfallsrapport_${fileNumber}.pdf` : 'Mall_Avfallsrapport_Elleholms.pdf');
       setMessage({error:false,text:template ? 'Den tomma PDF-mallen har laddats ned.' : 'Avfallsrapporten har laddats ned.'});
     } catch (error) {
       setMessage({error:true,text:error instanceof Error ? error.message : 'PDF-filen kunde inte skapas.'});
@@ -153,9 +157,12 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
           {project.source === 'archive'
             ? <p>{project.rows.length} avfallsposter · {formatKg(projectTotal)} kg enligt rapportunderlaget från Rivningar.</p>
             : <p>{project.rows.length ? `${project.rows.length} projektkopplade vägningar hittades. ${project.missing ? `${project.missing} vägningar behöver kompletteras med avfallskod eller mottagningsuppgift.` : 'Kontrollera att alla mottagningsunderlag för projektet finns med.'}` : 'Projektet finns i Humla, men det saknas verifierade våg- eller mottagningsunderlag kopplade till projektnumret.'}</p>}
+          {project.receipts
+            ? <p>{project.receipts.count} originalkvitton bifogas automatiskt i PDF:en.</p>
+            : project.rows.length > 0 && <p>Originalkvitton finns inte bifogade i Humla för det här projektet.</p>}
           <div className={layout.buttons}>
             {canDownload && !editing && <button type="button" className="primary" disabled={locked} onClick={() => void generate()}>
-              <FileDown size={16}/>Skapa PDF
+              <FileDown size={16}/>{project.receipts ? 'Skapa PDF med kvitton' : 'Skapa PDF'}
             </button>}
             {project.originalUrl && <a className="secondary" href={project.originalUrl} target="_blank" rel="noreferrer">
               <FileDown size={16}/>Öppna tidigare rapport med originalbilagor

@@ -12,15 +12,24 @@ export type ProjectSource = {
   rows: SourceRow[];
 };
 
+export type ReceiptBundle = {
+  sha256: string;
+  size: number;
+  batches: number;
+  pages: number;
+  count: number;
+};
+
 export type WasteProject = {
   source: ProjectSource['source'];
   originalUrl?: string;
+  receipts?: ReceiptBundle & {libraryId: string};
   fields: ProjectSource['fields'];
   rows: WasteRow[];
   missing: number;
 };
 
-export function prepareWasteProject(data: ProjectSource): WasteProject {
+export function prepareWasteProject(data: ProjectSource, bundle: ReceiptBundle | null = null): WasteProject {
   const rows = data.rows.map(source => {
     const row = blankRow();
     const date = source.date ?? '';
@@ -40,5 +49,32 @@ export function prepareWasteProject(data: ProjectSource): WasteProject {
   const originalUrl = data.source === 'archive' && data.libraryId && /^libfile[_-][a-f0-9]+$/.test(data.libraryId)
     ? `https://chatgpt.com/library?file_id=${data.libraryId}&account_id=personal` : undefined;
 
-  return {source:data.source, originalUrl, fields:data.fields, rows, missing};
+  const receipts = bundle && data.libraryId && bundle.count === rows.length
+    ? {...bundle,libraryId:data.libraryId} : undefined;
+
+  return {source:data.source, originalUrl, receipts, fields:data.fields, rows, missing};
+}
+
+export async function downloadWasteReceipts(project: WasteProject) {
+  const source = project.receipts;
+  if (!source) return null;
+
+  const bytes = new Uint8Array(source.size);
+  let offset = 0;
+  for (let part = 0; part < source.batches; part++) {
+    const params = new URLSearchParams({
+      projekt:project.fields.projectNumber, arkiv:source.libraryId, summa:source.sha256, del:String(part),
+    });
+    const response = await fetch(`${wasteLookupPath}?${params}`,{cache:'no-store'});
+    if (!response.ok) throw new Error('Kvittona kunde inte hämtas. Hämta projektet igen och försök på nytt.');
+    const chunk = new Uint8Array(await response.arrayBuffer());
+    if (!chunk.length || offset + chunk.length > bytes.length) throw new Error('Kvittofilen är ofullständig.');
+    bytes.set(chunk,offset);
+    offset += chunk.length;
+  }
+
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  const digest = Array.from(hash,b => b.toString(16).padStart(2,'0')).join('');
+  if (offset !== bytes.length || digest !== source.sha256) throw new Error('Kvittofilen är ofullständig.');
+  return {bytes,pages:source.pages};
 }

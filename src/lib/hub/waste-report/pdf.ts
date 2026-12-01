@@ -11,7 +11,7 @@ const stroke = rgb(.82,.84,.84);
 const yellow = rgb(.98,.77,.12);
 const margin = 36;
 
-export async function renderWasteReport(report: WasteReport | null) {
+export async function renderWasteReport(report: WasteReport | null, archivedReceipts?: {bytes: Uint8Array; pages: number} | null) {
   const doc = await PDFDocument.create();
   const [font, bold, logo] = await Promise.all([
     doc.embedFont(StandardFonts.Helvetica), doc.embedFont(StandardFonts.HelveticaBold),
@@ -179,10 +179,44 @@ export async function renderWasteReport(report: WasteReport | null) {
   }
   detailPage();
   const records = report?.rows.map(r=>[
-    r.appendix ? String(r.appendix) : '–',r.date,r.fraction,r.code,formatKg(r.grams),r.receiver,r.registration,r.reference,
+    [r.archivedAppendix,r.appendix].filter(Boolean).join(', ') || '–',r.date,r.fraction,r.code,formatKg(r.grams),r.receiver,r.registration,r.reference,
   ]) ?? Array.from({length:13},()=>['','','','','','','','']);
   for (const row of records) tableRow(row,detailWidths,527,detailPage);
-  if (report?.rows.some(row=>!row.attachment)) text('Streck i bilagekolumnen betyder att originalunderlaget inte bifogats i PDF:en.',margin,545,8,false,muted);
+  if (report?.rows.some(row=>!row.appendix && !row.archivedAppendix)) text('Streck i bilagekolumnen betyder att originalunderlaget inte bifogats i PDF:en.',margin,545,8,false,muted);
+
+  async function drawAttachmentPage(source: PDFPage, archive = false) {
+    const crop = source.getCropBox();
+    // Rivningar pages already have their own header and footer. Keep the receipt
+    // area at its original proportions and number the page in the new report.
+    const inset = archive && source.getRotation().angle === 0 && crop.height >= 830 && crop.width >= 590;
+    const embedded = await doc.embedPage(source,{
+      left:crop.x+(inset ? 34 : 0),bottom:crop.y+(inset ? 45 : 0),
+      right:crop.x+crop.width-(inset ? 34 : 0),top:crop.y+crop.height-(inset ? 151 : 0),
+    });
+    await embedded.embed();
+    const angle = ((-source.getRotation().angle % 360)+360)%360;
+    const sideways = angle === 90 || angle === 270;
+    const availableHeight = portrait[1]-top-55;
+    const scale = Math.min(width/(sideways?embedded.height:embedded.width), availableHeight/(sideways?embedded.width:embedded.height));
+    const size = embedded.scale(scale);
+    const x = margin + (width-(sideways?size.height:size.width))/2;
+    const y = portrait[1]-top-(sideways?size.width:size.height);
+    page.drawPage(embedded,{...size,x:x+(angle===90?size.height:angle===180?size.width:0),
+      y:y+(angle===180?size.height:angle===270?size.width:0),rotate:degrees(angle)});
+  }
+
+  if (archivedReceipts) {
+    try {
+      const original = await PDFDocument.load(archivedReceipts.bytes);
+      if (!original.getPageCount() || original.getPageCount() !== archivedReceipts.pages) throw new Error();
+      for (const source of original.getPages()) {
+        newPage('BILAGOR','Våg- och följesedlar');
+        await drawAttachmentPage(source,true);
+      }
+    } catch {
+      throw new Error('De arkiverade kvittona kunde inte läggas in i PDF:en.');
+    }
+  }
 
   for (const row of report?.rows ?? []) {
     if (!row.attachment || !row.appendix) continue;
@@ -199,20 +233,7 @@ export async function renderWasteReport(report: WasteReport | null) {
         if (!original.getPageCount()) throw new Error();
         for (const source of original.getPages()) {
           attachmentPage();
-          const crop = source.getCropBox();
-          const embedded = await doc.embedPage(source,{
-            left:crop.x,bottom:crop.y,right:crop.x+crop.width,top:crop.y+crop.height,
-          });
-          await embedded.embed();
-          const angle = ((-source.getRotation().angle % 360)+360)%360;
-          const sideways = angle === 90 || angle === 270;
-          const availableHeight = portrait[1]-top-55;
-          const scale = Math.min(width/(sideways?embedded.height:embedded.width), availableHeight/(sideways?embedded.width:embedded.height));
-          const size = embedded.scale(scale);
-          const x = margin + (width-(sideways?size.height:size.width))/2;
-          const y = portrait[1]-top-(sideways?size.width:size.height);
-          page.drawPage(embedded,{...size,x:x+(angle===90?size.height:angle===180?size.width:0),
-            y:y+(angle===180?size.height:angle===270?size.width:0),rotate:degrees(angle)});
+          await drawAttachmentPage(source);
         }
       } else {
         const png = file.type === 'image/png' || /\.png$/i.test(file.name);
