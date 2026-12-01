@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {configuration} from '@/lib/fortnox/server';
+import {owner, settingsPath} from '@/lib/fortnox/server';
 import {readSawControl} from '@/lib/fortnox/saw-control';
 import {sawArticles} from '@/lib/fortnox/saw-invoices';
 import type {createClient} from '@/lib/supabase/server';
@@ -12,13 +12,13 @@ const date = new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short
 export async function FortnoxSawControl({db,tenant,from,to,months}: {
   db: Awaited<ReturnType<typeof createClient>>; tenant: string; from: string; to: string; months: number[] | null;
 }) {
-  const configured = await configuration(tenant).catch(() => false);
+  const member = await owner();
   const [fortnox, workify] = await Promise.all([
-    configured ? readSawControl(tenant,from,to) : {connected:false,snapshot:null},
+    member?.tenant_id === tenant ? readSawControl(member,from,to).catch(() => null) : null,
     db.rpc('hub_workify_saw_control',{p_tenant:tenant,p_from:from,p_to:to,p_months:months}),
   ]);
   const workifyRows = (workify.data ?? []) as {article:string;workify_status:string;amount:number|null}[];
-  const snapshot = fortnox.snapshot;
+  const snapshot = fortnox?.snapshot;
   const rows = snapshot?.rows.filter(row => row.date >= from && row.date <= to &&
     (!months || months.includes(Number(row.date.slice(5,7))))) ?? [];
   const totals = sawArticles.map(article => {
@@ -35,8 +35,7 @@ export async function FortnoxSawControl({db,tenant,from,to,months}: {
   return <section className="panel">
     <h2>Fortnox-kontroll för sågning</h2>
     <p>Beloppen är exklusive moms och före fördelning till lastbil och sågning. Fortnox använder fakturadatum och Workify använder arbetsdatum.</p>
-    {!configured ? <p role="status">Fortnox-anslutningen behöver konfigureras.</p> : !fortnox.connected
-      ? <Link href="/api/integrationer/fortnox/connect" prefetch={false}>Anslut Fortnox</Link>
+    {!fortnox?.connected ? <p><Link href={settingsPath+'#fortnox'} prefetch={false}>Öppna Fortnox-inställningarna</Link></p>
       : <FortnoxSawSync key={from+'_'+to} from={from} to={to}/>}
     {snapshot ? <p>Hämtat från Fortnox {date.format(new Date(snapshot.fetchedAt))}. Bokförda kundfakturor och krediter ingår.</p>
       : <p role="status">Fortnox-underlag saknas för den valda perioden.</p>}

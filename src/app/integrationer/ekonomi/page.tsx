@@ -1,12 +1,18 @@
 import Link from 'next/link';
+import {callbackUrl, owner, readStatus} from '@/lib/fortnox/server';
 import FortnoxSettings from './fortnox-settings';
 import { NEXT_FINANCE_CONTRACT } from '@/lib/hub/next-finance';
 
-export default function Page() {
+export default async function Page({searchParams}: {searchParams: Promise<{fortnox?: string}>}) {
+  const [{fortnox}, member] = await Promise.all([searchParams, owner()]);
+  const initialStatus = member ? await readStatus(member).catch(() => null) : null;
+  const initialError = member
+    ? initialStatus ? '' : 'Fortnox-inställningarna kunde inte läsas i Humla Hub.'
+    : 'Logga in i Humla med ett ägarkonto för att konfigurera Fortnox.';
   return <>
     <Link href="/integrationer" className="backlink">← Alla integrationsområden</Link>
     <header className="topbar"><div><span className="eyebrow">INTEGRATIONER</span><h1>Ekonomi</h1><p>Ekonomiska transaktioner, kostnader, intäkter och projektdata.</p></div></header>
-    <FortnoxSettings/>
+    <FortnoxSettings redirectUri={callbackUrl()} result={fortnox} initialStatus={initialStatus} initialError={initialError}/>
     <section className="section">
       <span className="label">HUMLA HUB · NeXT API</span>
       <h2>Förberett — inte anslutet</h2>

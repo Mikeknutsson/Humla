@@ -1,4 +1,41 @@
-import {NextRequest,NextResponse} from "next/server";
-import {owner,configuration,exchange,callbackUrl,admin,encrypt} from "@/lib/fortnox/server";
-export const runtime="nodejs";
-export async function GET(request:NextRequest){const member=await owner();if(!member)return Response.json({error:"Behörighet saknas"},{status:403});const state=request.nextUrl.searchParams.get("state"),expected=request.cookies.get("fortnox_state")?.value,verifier=request.cookies.get("fortnox_verifier")?.value,code=request.nextUrl.searchParams.get("code");if(request.cookies.get('fortnox_tenant')?.value!==member.tenant_id||!await configuration(member.tenant_id)||!state||!expected||state!==expected||!verifier||!code)return Response.json({error:"Ogiltig eller utgången Fortnox-anslutning"},{status:400});try{const tokens=await exchange(member.tenant_id,new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:callbackUrl(),code_verifier:verifier}));const {error}=await admin().from("hub_fortnox_connections").upsert({tenant_id:member.tenant_id,access_token_ciphertext:encrypt(tokens.access_token),refresh_token_ciphertext:encrypt(tokens.refresh_token),expires_at:new Date(Date.now()+tokens.expires_in*1000).toISOString(),scopes:tokens.scope||"",updated_at:new Date().toISOString()});if(error)throw error;const response=NextResponse.redirect(new URL("/integrationer/ekonomi?fortnox=connected",request.url));response.cookies.delete("fortnox_state");response.cookies.delete("fortnox_verifier");return response;}catch{return Response.json({error:"Fortnox-anslutningen kunde inte sparas. Försök igen."},{status:502});}}
+import type {NextRequest} from 'next/server';
+import {callbackUrl, credentials, encryptedTokens, exchange, FortnoxError, verifyFortnoxCompany, fortnoxStore, owner} from '@/lib/fortnox/server';
+import {oauthCookie, oauthResult, settingsRedirect} from '@/lib/fortnox/oauth';
+
+export const runtime = 'nodejs';
+
+export async function GET(request: NextRequest) {
+  const done = (result: string) => settingsRedirect(result, true);
+  const member = await owner();
+  if (!member) return done('session');
+  const saved = request.cookies.get(oauthCookie)?.value;
+  const query = request.nextUrl.searchParams;
+  const state = query.get('state');
+  const code = query.get('code');
+  let flow;
+  try {
+    flow = saved && JSON.parse(Buffer.from(saved, 'base64url').toString('utf8'));
+  } catch {
+    return done('state');
+  }
+  if (!flow || !state || state !== flow.state || flow.tenant !== member.tenant_id ||
+      flow.user !== member.userId || !/^[A-Za-z0-9_-]{43}$/.test(flow.verifier ?? '')) return done('state');
+  if (query.has('error')) return done(query.get('error') === 'access_denied' ? 'cancelled' : 'oauth');
+  if (!code) return done('state');
+  try {
+    const client = await credentials(member);
+    if (!client || client.version !== flow.version) return done('conflict');
+    const tokens = await exchange(client, new URLSearchParams({
+      grant_type: 'authorization_code', code, redirect_uri: callbackUrl(), code_verifier: flow.verifier,
+    }));
+    await verifyFortnoxCompany(tokens.access_token);
+    const result = await fortnoxStore<{saved?: boolean; conflict?: boolean}>(member, 'connect', {
+      ...encryptedTokens(tokens), version: client.version,
+    });
+    if (result.conflict) throw new FortnoxError('conflict');
+    if (!result.saved) throw new FortnoxError('storage');
+    return done('connected');
+  } catch (error) {
+    return done(oauthResult(error));
+  }
+}
