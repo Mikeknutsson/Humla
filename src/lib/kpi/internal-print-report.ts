@@ -13,12 +13,12 @@ function summarize(rows: EconomyRow[]) {
   return {
     rows: rows.length,
     missing_rows: rows.length - priced.length,
-    total: rows.length === priced.length ? total(priced) : null,
+    total: total(priced),
     priced_amount: total(priced),
     debit_amount: debits.length ? total(debits) : null,
     discount_amount: total(rows.map(row => row.discount_amount ?? 0)),
     transport: categoryTotal('transport'),
-    material: rows.some(row => row.category === 'material' && row.amount === null) ? null : categoryTotal('material'),
+    material: categoryTotal('material'),
     tipp_deponi: categoryTotal('tipp_deponi', 'workshop'),
   };
 }
@@ -50,7 +50,8 @@ export async function internalPrintReport(economy: InternalEconomyReport, summar
   const cover = pdf.addPage([842, 595]);
   const pairs = sections.flatMap(section => section.pairs);
   const pairKeys = new Set(pairs.map(pair => [pair.fromCenter, pair.toCenter].sort().join('-')));
-  const showGross = pairKeys.size < pairs.length || pairs.some(pair => (pair.subtotals.total ?? 0) < 0);
+  const missingRows = pairs.reduce((sum, pair) => sum + pair.subtotals.missing_rows, 0);
+  const showGross = pairKeys.size < pairs.length || pairs.some(pair => pair.subtotals.total < 0);
   const gross = showGross ? pdf.addPage([842, 595]) : null;
   let summaryPage = cover;
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -81,17 +82,17 @@ export async function internalPrintReport(economy: InternalEconomyReport, summar
   summaryHeader('Överföringsunderlag - netto per kostnadsställe', 'Netto exkl. moms');
   const grossSections = sections.map(section => ({
     title: section.title,
-    rows: [] as { from: string; to: string; amount: number | null; page: number }[],
+    rows: [] as { from: string; to: string; amount: number; missing: number; page: number }[],
   }));
 
   let y = 468;
-  const allAmounts: (number | null)[] = [];
+  const allAmounts: number[] = [];
   for (const [index, section] of sections.entries()) {
     band(y - 6, 18, dark);
     text(section.title, 36, y, bold, white);
     const headerY = y;
-    const amounts: (number | null)[] = [];
-    const netPairs = new Map<string, { from: string; to: string; cents: number; missing: boolean; pages: number[] }>();
+    const amounts: number[] = [];
+    const netPairs = new Map<string, { from: string; to: string; cents: number; missing: number; pages: number[] }>();
     y -= 18;
     if (!section.pairs.length) {
       text('Inga överföringar i vald period', 36, y);
@@ -103,13 +104,13 @@ export async function internalPrintReport(economy: InternalEconomyReport, summar
       const forward = pair.fromCenter < pair.toCenter;
       const key = [pair.fromCenter, pair.toCenter].sort().join('-');
       const net = netPairs.get(key) ?? {
-        from: forward ? from : to, to: forward ? to : from, cents: 0, missing: false, pages: [],
+        from: forward ? from : to, to: forward ? to : from, cents: 0, missing: 0, pages: [],
       };
       net.cents += (forward ? 1 : -1) * Math.round((subtotals.total ?? 0) * 100);
-      net.missing ||= subtotals.total === null;
+      net.missing += subtotals.missing_rows;
       const detailPage = pdf.getPageCount() + 1;
       net.pages.push(detailPage);
-      grossSections[index].rows.push({ from, to, amount: subtotals.total, page: detailPage });
+      grossSections[index].rows.push({ from, to, amount: subtotals.total, missing: subtotals.missing_rows, page: detailPage });
       netPairs.set(key, net);
 
       const byProject = new Map<string, EconomyRow[]>();
@@ -133,35 +134,36 @@ export async function internalPrintReport(economy: InternalEconomyReport, summar
       for (const page of await pdf.copyPages(detail, detail.getPageIndices())) pdf.addPage(page);
     }
     for (const net of netPairs.values()) {
-      const amount = net.missing ? null : Math.abs(net.cents) / 100;
+      const amount = Math.abs(net.cents) / 100;
       amounts.push(amount);
       allAmounts.push(amount);
       band(y - 6, 18, gray);
-      if (amount === null || amount === 0) {
+      if (amount === 0) {
         text(net.from + ' / ' + net.to, 36, y);
       } else {
         text(net.cents > 0 ? net.from : net.to, 36, y);
         text(net.cents > 0 ? net.to : net.from, 300, y);
       }
-      right(amount === 0 ? 'Ingen överföring' : money(amount), 714, y);
+      right(amount === 0 && !net.missing ? 'Ingen överföring' : money(amount) + (net.missing ? ' *' : ''), 714, y);
       text((net.pages.length > 1 ? 'S. ' : 'Sida ') + net.pages.join(', '), 751, y);
       y -= 18;
     }
     if (section.id === 'workshop' && amounts.length) {
-      right(money(amounts.some(v => v === null) ? null : total(amounts as number[])), 714, headerY, white);
+      right(money(total(amounts)), 714, headerY, white);
     }
     y -= 6;
   }
   band(y - 7, 22, yellow);
-  text(showGross ? 'Totalt att överföra efter kvittning' : 'Totalt att överföra', 36, y, bold);
-  right(money(allAmounts.some(v => v === null) ? null : total(allAmounts as number[])), 714, y);
+  text(missingRows ? 'Prissatt delbelopp (ej slutligt)' : showGross ? 'Totalt att överföra efter kvittning' : 'Totalt att överföra', 36, y, bold);
+  right(money(total(allAmounts)), 714, y);
+  if (missingRows) { text(`* ${missingRows} rader saknar pris och ingår inte i delbeloppet. Se orderraderna i underlaget.`, 24, y - 16, bold, dark, 9); }
   text(showGross ? 'Se sida 2 för beloppen före kvittning.' : 'Inga överföringar har kvittats i det valda underlaget.', 24, y - 28, font, dark, 9);
   text('Elleholms Maskin AB | Underlag för ekonomi', 24, 22, font, dark, 8);
   if (gross) {
     summaryPage = gross;
     summaryHeader('Sammanställning före kvittning - brutto per riktning', 'Brutto exkl. moms');
     y = 468;
-    const grossAmounts: (number | null)[] = [];
+    const grossAmounts: number[] = [];
     for (const section of grossSections) {
       band(y - 6, 18, dark);
       text(section.title, 36, y, bold, white);
@@ -175,15 +177,16 @@ export async function internalPrintReport(economy: InternalEconomyReport, summar
         band(y - 6, 18, gray);
         text(row.from, 36, y);
         text(row.to, 300, y);
-        right(money(row.amount), 714, y);
+        right(money(row.amount) + (row.missing ? ' *' : ''), 714, y);
         text('Sida ' + row.page, 751, y);
         y -= 18;
       }
       y -= 6;
     }
     band(y - 7, 22, yellow);
-    text('Totalt före kvittning', 36, y, bold);
-    right(money(grossAmounts.some(v => v === null) ? null : total(grossAmounts as number[])), 714, y);
+    text(missingRows ? 'Prissatt delbelopp före kvittning' : 'Totalt före kvittning', 36, y, bold);
+    right(money(total(grossAmounts)), 714, y);
+    if (missingRows) text(`* ${missingRows} rader saknar pris och ingår inte i delbeloppet.`, 24, y - 16, bold, dark, 9);
     text('Se sida 1 för nettobeloppen som ska föras över.', 24, y - 28, font, dark, 9);
     text('Elleholms Maskin AB | Underlag för ekonomi', 24, 22, font, dark, 8);
   }
