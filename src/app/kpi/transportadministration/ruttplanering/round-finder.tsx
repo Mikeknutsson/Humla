@@ -15,7 +15,7 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
  const key=useGoogleMapsKey();
  const [start,S]=useState('Pukavik'),[end,E]=useState('Pukavik'),[date,D]=useState(today),[days,Y]=useState(2),[nights,N]=useState(1),[sunday,U]=useState(false),[departure,T]=useState('06:00'),[equipment,Q]=useState('LVX'),[reg,G]=useState(''),[rate,R]=useState(125.15),[nightCost,C]=useState(0),[mode,M]=useState('empty'),[busy,B]=useState(false),[notice,A]=useState(''),[rounds,F]=useState<Round[]>([]),[resultDate,RD]=useState(today),[resultStart,RS]=useState(''),[resultEnd,RE]=useState('');
  const [firstLimit,setFirstLimit]=useState(5),[linkLimit,setLinkLimit]=useState(5),[homeLimit,setHomeLimit]=useState(10),[emptyLimit,setEmptyLimit]=useState(25);
- const [dateFlex,setDateFlex]=useState(2);
+ const [dateFlex,setDateFlex]=useState(1);
  const [margin,setMargin]=useState(6),[quotes,setQuotes]=useState<Record<string,{tons:number;price:number}>>({});
  const [gaps,setGaps]=useState<{round:Round;home:number}[]>([]);const started=useRef(false);
  useEffect(()=>{if(automatic&&key&&!started.current){started.current=true;void find();} // One analysis per mounted overview; manual refresh remains available.
@@ -93,7 +93,7 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
  <label>Max tommil mellan lass<input type="number" min="0" max="100" step="1" value={linkLimit} onChange={e=>setLinkLimit(Math.max(0,Number(e.target.value)))}/></label>
  <label>Max tommil hem<input type="number" min="0" max="100" step="1" value={homeLimit} onChange={e=>setHomeLimit(Math.max(0,Number(e.target.value)))}/></label>
  <label>Max tomkörningsandel %<input type="number" min="0" max="100" value={emptyLimit} onChange={e=>setEmptyLimit(Math.min(100,Math.max(0,Number(e.target.value))))}/></label>
- <label>Datumflexibilitet Stena (± kalenderdagar)<input type="number" min="0" max="5" step="1" value={dateFlex} onChange={e=>setDateFlex(Math.min(5,Math.max(0,Math.floor(Number(e.target.value)))))}/></label>
+ <label>Datumflexibilitet Stena (± kalenderdagar)<input type="number" min="0" max="1" step="1" value={dateFlex} onChange={e=>setDateFlex(Math.min(1,Math.max(0,Math.floor(Number(e.target.value)))))}/></label>
  <label>Marginalmål %<input type="number" min="0" max="95" value={margin} onChange={e=>setMargin(Math.min(95,Math.max(0,Number(e.target.value))))}/></label><label>Prioritering<select value={mode} onChange={e=>M(e.target.value)}><option value="loaded">Hög lastandel och fler uppdrag</option><option value="empty">Lägsta tomkörningsandel</option></select></label>
  
  </div><p>Max nätter borta: {Math.min(nights,days-1)}. Ordinarie inställningar används automatiskt.</p></details><p>Standard: vardagar 07–16, senast 15.30, 30 min per hantering. 9 h körtid/dygn, 45 min rast, 11 h dygnsvila. Lastbil max 80 km/h även på motorväg. Körtid per delsträcka = högsta av Google personbilstid +15 % och sträckan vid 65 km/h. Uppskattning, inte lastbilsspecifik vägprofil. Ingen färdskrivarkontroll.</p>
