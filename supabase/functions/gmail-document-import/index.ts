@@ -177,6 +177,27 @@ Deno.serve(async req=>{
   const {data:{user},error}=await db.auth.getUser(bearer);
   if(error||!user)return reply({error:"Logga in i Humla."},401);
   const member=checked(await db.from("hub_tenant_members").select("tenant_id").eq("user_id",user.id).eq("role","owner").eq("status","active").maybeSingle());
+  if(body.action==="download") {
+   if(typeof body.id!=="string"||!/^[a-f0-9-]{36}$/i.test(body.id))return reply({error:"Ogiltig bilaga."},400);
+   const scoped=createClient(supabaseUrl,Deno.env.get("SUPABASE_ANON_KEY")!,{
+    auth:{persistSession:false},
+    global:{headers:{Authorization:"Bearer "+bearer}},
+   });
+   const workspace=member??checked(await scoped.from("hub_tenant_members").select("tenant_id")
+    .eq("user_id",user.id).eq("status","active").maybeSingle());
+   if(!workspace||(!member&&!checked(await scoped.rpc("hub_has_permission",{
+    p_tenant_id:workspace.tenant_id,p_permission:"transport.workspace.manage",
+   }))))return reply({error:"Behörighet saknas."},403);
+   // The user's RLS policies determine which attachments can be downloaded.
+   const file=checked(await scoped.from("hub_gmail_attachments").select("document_id,filename")
+    .eq("id",body.id).eq("tenant_id",workspace.tenant_id).eq("status","stored").maybeSingle());
+   if(!file?.document_id)return reply({error:"Bilagan kunde inte hittas."},404);
+   const doc=checked(await db.from("hub_documents").select("storage_reference,storage_provider")
+    .eq("id",file.document_id).eq("tenant_id",workspace.tenant_id).single());
+   if(doc.storage_provider!=="supabase")return reply({error:"Dokumentet behöver öppnas i sin källmodul."},400);
+   const signed=checked(await db.storage.from("hub-documents").createSignedUrl(doc.storage_reference,60,{download:file.filename}));
+   return reply({url:signed.signedUrl});
+  }
   if(!member)return reply({error:"Ägarbehörighet krävs."},403);
   const box=checked(await db.from("hub_gmail_mailboxes").select("*").eq("tenant_id",member.tenant_id).single());
   if(body.action==="connect") {
@@ -205,13 +226,6 @@ Deno.serve(async req=>{
    if(!(await credentials(box)).refresh_token)return reply({error:"Anslut Gmail först."},400);
    checked(await db.from("hub_gmail_mailboxes").update({enabled:true}).eq("connection_id",box.connection_id));
    return reply({ok:true});
-  }
-  if(body.action==="download") {
-   const file=checked(await db.from("hub_gmail_attachments").select("document_id,filename").eq("id",body.id).eq("tenant_id",member.tenant_id).single());
-   const doc=checked(await db.from("hub_documents").select("storage_reference,storage_provider").eq("id",file.document_id).eq("tenant_id",member.tenant_id).single());
-   if(doc.storage_provider!=="supabase")return reply({error:"Dokumentet behöver öppnas i sin källmodul."},400);
-   const signed=checked(await db.storage.from("hub-documents").createSignedUrl(doc.storage_reference,60,{download:file.filename}));
-   return reply({url:signed.signedUrl});
   }
   return reply({error:"Okänd åtgärd."},400);
  } catch {return reply({error:"Dokumentimporten kunde inte genomföras. Försök igen."},500);}

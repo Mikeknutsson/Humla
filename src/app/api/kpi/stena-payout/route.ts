@@ -10,7 +10,7 @@ export async function POST(request: Request) {
  const {data:{user}}=await db.auth.getUser();
  if(!user) return Response.json({error:'Logga in igen.'},{status:401});
  const {data:member}=await db.from('hub_tenant_members').select('tenant_id').eq('user_id',user.id).eq('status','active').maybeSingle();
- const {data:allowed}=member?await db.rpc('hub_has_permission',{p_tenant_id:member.tenant_id,p_permission:'kpi.manage'}):{data:false};
+ const {data:allowed}=member?await db.rpc('hub_can_manage_transport',{p_tenant_id:member.tenant_id}):{data:false};
  if(!member||!allowed)return Response.json({error:'Behörighet saknas.'},{status:403});
 
  try {
