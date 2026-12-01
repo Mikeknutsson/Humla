@@ -1,7 +1,8 @@
 'use client';
 
 import {useRef, useState, type FormEvent} from 'react';
-import {Download, FileDown, Plus, Trash2} from 'lucide-react';
+import {Download, FileDown, Plus, Search, Trash2} from 'lucide-react';
+import {projectNumberPattern, wasteLookupPath, type WasteProject} from '@/lib/hub/waste-report/lookup';
 import {wasteChoices} from '@/lib/hub/transport-document/waste-options';
 import {
   blankReport, blankRow, buildWasteReport, formatKg, weightGrams, type ReportFields, type WasteRow,
@@ -47,6 +48,11 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
   const [rows,setRows] = useState<InputRow[]>(() => [{...blankRow(),id:1}]);
   const nextId = useRef(2);
   const [busy,setBusy] = useState(false);
+  const [projectNumber,setProjectNumber] = useState('');
+  const [searching,setSearching] = useState(false);
+  const [project,setProject] = useState<WasteProject>();
+  const [lookupError,setLookupError] = useState('');
+  const [editing,setEditing] = useState(false);
   const [message,setMessage] = useState<{error:boolean; text:string}>();
   const total = rows.reduce((sum,row) => sum+(weightGrams(row.weight) ?? 0),0);
 
@@ -57,6 +63,42 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
   function addRow() {
     const id = nextId.current++;
     setRows(current => [...current,{...blankRow(),date:current.at(-1)?.date ?? '',id}]);
+  }
+
+  async function lookup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const number = projectNumber.trim();
+    if (!projectNumberPattern.test(number)) {
+      setLookupError('Ange ett giltigt projektnummer.');
+      return;
+    }
+    setSearching(true);
+    setLookupError('');
+    setMessage(undefined);
+    try {
+      const response = await fetch(`${wasteLookupPath}?${new URLSearchParams({projekt:number})}`,{cache:'no-store'});
+      const data = await response.json() as WasteProject & {error?:string};
+      if (!response.ok) throw new Error(data.error ?? 'Projektet kunde inte hämtas.');
+      const next = {...blankReport(today,profileName),...data.fields};
+      next.author ||= profileName;
+      const items = data.rows.length ? data.rows : [blankRow()];
+      setFields(next);
+      setRows(items.map(row => ({...row,id:nextId.current++})));
+      setProject(data);
+      setEditing(false);
+    } catch (error) {
+      setLookupError(error instanceof Error ? error.message : 'Projektet kunde inte hämtas.');
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function startManual() {
+    setProject(undefined);
+    setFields(blankReport(today,profileName));
+    setRows([{...blankRow(),id:nextId.current++}]);
+    setMessage(undefined);
+    setEditing(true);
   }
 
   async function generate(template = false) {
@@ -80,21 +122,59 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
     void generate();
   }
 
+  const locked = busy || searching;
+  const complete = project && project.rows.length > 0 && project.missing === 0;
+  const canDownload = complete && Boolean(fields.author);
+  const projectTotal = project?.rows.reduce((sum,row) => sum+(weightGrams(row.weight) ?? 0),0) ?? 0;
+  const status = message && <p className={message.error ? layout.error : undefined} role={message.error ? 'alert' : 'status'}>{message.text}</p>;
+
   return <div className="content">
-    <form className={styles.form} onSubmit={submit} aria-busy={busy}>
+    <div className={styles.form}>
       <section className={`panel ${styles.first}`}>
         <div className={layout.heading}>
           <div>
-            <h2>Projektuppgifter</h2>
-            <p>Skapa en PDF för beställaren med nettovikter, mottagningsuppgifter och bilagor.</p>
+            <h2>Hämta avfallsrapport</h2>
+            <p>Ange projektnumret för att hämta projektets avfallsunderlag.</p>
           </div>
-          <button type="button" className="secondary" disabled={busy} onClick={() => void generate(true)}>
+          <button type="button" className="secondary" disabled={locked} onClick={() => void generate(true)}>
             <Download size={16}/>Hämta tom PDF-mall
           </button>
         </div>
-        <fieldset className={`${styles.grid} ${layout.plain}`} disabled={busy} aria-label="Projektuppgifter">
+        <form className={layout.lookup} onSubmit={lookup} aria-busy={searching}>
+          <label>Projektnummer
+            <input required disabled={locked} maxLength={35} value={projectNumber}
+              onChange={event => {setProjectNumber(event.target.value); setLookupError('');}}/>
+          </label>
+          <button type="submit" className="primary" disabled={locked}><Search size={16}/>{searching ? 'Hämtar projekt…' : 'Hämta avfallsrapport'}</button>
+        </form>
+        {lookupError && <p role="alert" className={layout.error}>{lookupError}</p>}
+        {project && <div className={layout.result}>
+          <h3>{project.fields.projectNumber} – {project.fields.projectName}</h3>
+          {project.source === 'archive'
+            ? <p>{project.rows.length} avfallsposter · {formatKg(projectTotal)} kg enligt rapportunderlaget från Rivningar.</p>
+            : <p>{project.rows.length ? `${project.rows.length} projektkopplade vägningar hittades. ${project.missing ? `${project.missing} vägningar behöver kompletteras med avfallskod eller mottagningsuppgift.` : 'Kontrollera att alla mottagningsunderlag för projektet finns med.'}` : 'Projektet finns i Humla, men det saknas verifierade våg- eller mottagningsunderlag kopplade till projektnumret.'}</p>}
+          <div className={layout.buttons}>
+            {canDownload && !editing && <button type="button" className="primary" disabled={locked} onClick={() => void generate()}>
+              <FileDown size={16}/>Skapa PDF
+            </button>}
+            {project.originalUrl && <a className="secondary" href={project.originalUrl} target="_blank" rel="noreferrer">
+              <FileDown size={16}/>Öppna tidigare rapport med originalbilagor
+            </a>}
+            {!editing && <button type="button" className="secondary" disabled={locked} onClick={() => setEditing(true)}>
+              {complete ? 'Granska och redigera' : 'Komplettera underlaget'}
+            </button>}
+          </div>
+        </div>}
+        {!project && !editing && <button type="button" className={`secondary ${styles.fit}`} disabled={locked} onClick={startManual}>Fyll i manuellt</button>}
+        {!editing && status}
+      </section>
+    </div>
+    {editing && <form className={styles.form} onSubmit={submit} aria-busy={locked}>
+      <section className="panel">
+        <h2>Projektuppgifter</h2>
+        <fieldset className={`${styles.grid} ${layout.plain}`} disabled={locked} aria-label="Projektuppgifter">
           {projectFields.map(({key,label,type,max,required}) => <label key={key}>{label}
-            <input type={type ?? 'text'} maxLength={max} required={required} value={fields[key]}
+            <input type={type ?? 'text'} maxLength={max} required={required} readOnly={key === 'projectNumber' && Boolean(project)} value={fields[key]}
               onChange={event => setFields(current => ({...current,[key]:event.target.value}))}/>
           </label>)}
           <label className={layout.full}>Kontrollnotering (valfritt)
@@ -112,7 +192,7 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
           </div>
           <strong aria-live="polite">{formatKg(total)} kg totalt</strong>
         </div>
-        {rows.map((row,index) => <fieldset key={row.id} className={styles.fieldset} disabled={busy}>
+        {rows.map((row,index) => <fieldset key={row.id} className={styles.fieldset} disabled={locked}>
           <legend>Rad {index+1}</legend>
           <div className={styles.grid}>
             <label>Underlagsdatum
@@ -146,13 +226,13 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
             onClick={() => setRows(current => current.filter(item => item.id !== row.id))}
             aria-label={`Ta bort rad ${index+1}`}><Trash2 size={16}/>Ta bort rad</button>
         </fieldset>)}
-        <button type="button" className={`secondary ${styles.fit}`} disabled={busy} onClick={addRow}><Plus size={16}/>Lägg till rad</button>
+        <button type="button" className={`secondary ${styles.fit}`} disabled={locked} onClick={addRow}><Plus size={16}/>Lägg till rad</button>
       </section>
 
       <div className={styles.actions}>
-        <button type="submit" className="primary" disabled={busy}><FileDown size={16}/>{busy ? 'Skapar PDF…' : 'Skapa avfallsrapport som PDF'}</button>
-        {message && <p className={message.error ? layout.error : undefined} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+        <button type="submit" className="primary" disabled={locked}><FileDown size={16}/>{busy ? 'Skapar PDF…' : 'Skapa avfallsrapport som PDF'}</button>
+        {status}
       </div>
-    </form>
+    </form>}
   </div>;
 }
