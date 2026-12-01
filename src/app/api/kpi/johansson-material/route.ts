@@ -1,3 +1,4 @@
+import {isJohanssonAttachment} from '@/lib/hub/transport-workspace-access';
 import {createHash} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
 import {parseJohanssonWorkbook, type CheckedLoad, type Invoice} from '@/lib/hub/johansson-material';
@@ -15,13 +16,13 @@ async function materialAccess(request: Request) {
   const db = await createClient();
   const {data: {user}} = await db.auth.getUser();
   if (!user) return Response.json({error: 'Logga in igen.'}, {status: 401});
-  const {data: member} = await db.from('hub_tenant_members').select('tenant_id')
+  const {data: member} = await db.from('hub_tenant_members').select('tenant_id,role')
     .eq('user_id', user.id).eq('status', 'active').maybeSingle();
-  const {data: allowed} = member ? await db.rpc('hub_has_permission', {
-    p_tenant_id: member.tenant_id, p_permission: 'kpi.manage',
+  const {data: allowed} = member ? await db.rpc('hub_can_manage_transport', {
+    p_tenant_id: member.tenant_id,
   }) : {data: false};
   if (!member || !allowed) return Response.json({error: 'Behörighet saknas.'}, {status: 403});
-  return {db, tenant: member.tenant_id};
+  return {db, tenant: member.tenant_id, owner: member.role === 'owner'};
 }
 
 async function saveCheck(
@@ -126,9 +127,9 @@ export async function POST(request: Request) {
     } else {
       if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)) throw Error('Välj en Excelbilaga.');
       key = `mail:${id.toLowerCase()}`;
-      const {data: attachment} = await db.from('hub_gmail_attachments').select('filename,subject,received_at')
+      const {data: attachment} = await db.from('hub_gmail_attachments').select('filename,sender,subject,received_at')
         .eq('id', id).eq('tenant_id', tenant).eq('status', 'stored').maybeSingle();
-      if (!attachment || !excel.test(attachment.filename)) throw Error('Excelbilagan kunde inte hittas.');
+      if (!attachment || !excel.test(attachment.filename) || (!access.owner && !isJohanssonAttachment(attachment))) throw Error('Excelbilagan kunde inte hittas.');
       name = attachment.filename;
       source = {subject: attachment.subject, received_at: attachment.received_at};
       const signed = await db.functions.invoke('gmail-document-import', {body: {action: 'download', id}});

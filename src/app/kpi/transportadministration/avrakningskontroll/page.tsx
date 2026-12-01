@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {isStenaAttachment, transportWorkspaceAccess} from '@/lib/hub/transport-workspace-access';
 import {redirect} from "next/navigation";
 import {KpiDetailShell} from "@/app/_components/kpi-detail-shell";
 import {settlementPath as base} from "@/app/_components/kpi-transport-administration-nav";
@@ -94,18 +95,19 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
   .eq("user_id", user.id).eq("status", "active").maybeSingle();
  if (!member) return <section className="section"><h1>Avräkningskontroll</h1><p>Aktiv arbetsyta saknas.</p></section>;
 
- const {data: allowed, error: permissionError} = await db.rpc("hub_has_permission", {
-  p_tenant_id: member.tenant_id, p_permission: "kpi.manage",
- });
+ const [{data: allowed, error: permissionError}, transportOnly] = await Promise.all([
+  db.rpc("hub_can_manage_transport", {p_tenant_id: member.tenant_id}),
+  transportWorkspaceAccess(db, member.tenant_id),
+ ]);
  if (!allowed) return <section className="section"><h1>Avräkningskontroll</h1>
-  <p>{permissionError ? "Behörigheten kunde inte kontrolleras." : "KPI-administratör krävs för avräkningskontrollen."}</p></section>;
+  <p>{permissionError ? "Behörigheten kunde inte kontrolleras." : "Behörighet saknas för avräkningskontrollen."}</p></section>;
 
  const [summary, imports, mail] = await Promise.all([
   isImport ? null : db.rpc("hub_stena_settlement_workspace", {
    p_tenant: member.tenant_id, p_month: month + "-01", p_page: page, p_only_review: review,
   }),
   isImport ? db.rpc("hub_kpi_import_history",{t:member.tenant_id,p_kind:"stena",p_page:0}) : null,
-  isImport && member.role === "owner" ? db.from("hub_gmail_attachments").select("id,filename,sender,subject,received_at,document_id")
+  isImport && (member.role === "owner" || transportOnly) ? db.from("hub_gmail_attachments").select("id,filename,sender,subject,received_at,document_id")
    .eq("tenant_id", member.tenant_id).eq("status", "stored")
    .or("filename.ilike.%.pdf,filename.ilike.%.xlsx,filename.ilike.%.xls")
    .order("received_at", {ascending: false}).order("id").limit(500) : null,
@@ -117,7 +119,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
  });
 
  return <KpiDetailShell query="" title="Avräkningskontroll"
-  breadcrumb="Humla Dashboard / Transportadministration" transportAdministration>
+  breadcrumb="Humla Dashboard / Transportadministration" transportAdministration personal={transportOnly}>
   <div className="content">
    <section className="overview-hero">
     <div><h2>Stena Recycling AB</h2><p>Beräknat betalningsdatum <strong>{stenaPaymentDate(month + "-01")}</strong> · Belopp exklusive moms</p></div>
@@ -132,7 +134,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
      <label>Leveransmånad<input type="month" name="month" min="2000-01" max="2099-12" defaultValue={month} required/></label>
      <button type="submit">Visa period</button>
     </form>
-    <Link className="secondary" href="/kpi/betalningsprognos">Betalningsprognos</Link>
+    {!transportOnly && <Link className="secondary" href="/kpi/betalningsprognos">Betalningsprognos</Link>}
    </section>}
    {summary?.error && <p role="alert">Underlaget kunde inte hämtas. Försök igen.</p>}
    {report && <>
@@ -215,10 +217,10 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
       <td>{file.status==="incomplete"?"Ofullständig":file.kind==="stena_history"&&/^avräknade/i.test(file.file_name)?"Kontrollera importtyp":file.review_rows ? `${file.review_rows} saknar belopp` : "Klar"}</td>
      </tr>)}</tbody>
     </table></div>}
-    <Link className="secondary" href="/kpi/importhistorik">Öppna fullständig importhistorik</Link>
+    {!transportOnly && <Link className="secondary" href="/kpi/importhistorik">Öppna fullständig importhistorik</Link>}
    </section>
-   {mail && (mail.error ? <p role="alert">Mejlbilagorna kunde inte hämtas.</p> : <MailAttachments files={mail.data ?? []}/>)}
-   <p><Link href="/integrationer/dokument-ovrigt/gmail">Öppna dokumentinkorgen</Link></p>
+   {mail && (mail.error ? <p role="alert">Mejlbilagorna kunde inte hämtas.</p> : <MailAttachments files={(mail.data ?? []).filter(file => !transportOnly || isStenaAttachment(file))} restricted={transportOnly}/>)}
+   {member.role === "owner" && <p><Link href="/integrationer/dokument-ovrigt/gmail">Öppna dokumentinkorgen</Link></p>}
   </>}
   </div>
  </KpiDetailShell>;

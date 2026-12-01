@@ -1,3 +1,4 @@
+import {transportWorkspaceAccess} from '@/lib/hub/transport-workspace-access';
 import {queueImportedKpiData} from '@/lib/kpi/import-publication';
 import {createHash} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
@@ -10,7 +11,7 @@ export async function POST(request:Request){
  const db=await createClient();const {data:{user}}=await db.auth.getUser();if(!user)return Response.json({error:'Logga in först'},{status:401});
  const {data:member}=await db.from('hub_tenant_members').select('tenant_id').eq('user_id',user.id).eq('status','active').maybeSingle();
  if(!member)return Response.json({error:'Aktiv arbetsyta saknas'},{status:403});
- const {data:allowed}=await db.rpc('hub_has_permission',{p_tenant_id:member.tenant_id,p_permission:'kpi.manage'});if(!allowed)return Response.json({error:'Importbehörighet saknas'},{status:403});
+ const [{data:allowed},transportOnly]=await Promise.all([db.rpc('hub_can_manage_transport',{p_tenant_id:member.tenant_id}),transportWorkspaceAccess(db,member.tenant_id)]);if(!allowed)return Response.json({error:'Importbehörighet saknas'},{status:403});
  try{
  const form=await request.formData(),file=form.get('file'),action=String(form.get('action')??'columns');
  if(!(file instanceof File)||! /\.xlsx?$/i.test(file.name)||file.size>3*1024*1024)throw Error('Välj en Excel-fil (.xls eller .xlsx), max 3 MB');
@@ -31,6 +32,6 @@ export async function POST(request:Request){
  const rows=normalizeStena(table,mapping,kind),hash=createHash('sha256').update(bytes).digest('hex');
  const {data,error}=await db.rpc('hub_stena_upload_v1',{p_tenant:member.tenant_id,p_hash:hash,p_name:file.name,p_kind:kind,p_rows:rows,p_original:action==='import'?Buffer.from(bytes).toString('base64'):'',p_mapping:{columns:mapping,sheet:table.sheet,header:Number(form.get('header')??1)},p_commit:action==='import'}).abortSignal(AbortSignal.timeout(90000));
  if(error){console.error('[stena-import]',{code:error.code,message:error.message});throw Error('Stena-importen kunde inte slutföras. Ingen ofullständig fil publiceras. Kontrollera filen eller försök igen.');}
- return Response.json({...data,...(action==='import'&&!data?.duplicate?await queueImportedKpiData(db,member.tenant_id,user.id):{})});
+ return Response.json({...data,...(action==='import'&&!data?.duplicate?await queueImportedKpiData(db,member.tenant_id,user.id,transportOnly ? {hash,kind} : undefined):{})});
  }catch(e){return Response.json({error:e instanceof Error?e.message:'Filen kunde inte läsas'},{status:422});}
 }

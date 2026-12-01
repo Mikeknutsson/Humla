@@ -13,7 +13,7 @@ export type Attachment = {
  document_id: string | null;
 };
 
-export default function MailAttachments({files}: {files: Attachment[]}) {
+export default function MailAttachments({files, restricted}: {files: Attachment[]; restricted: boolean}) {
  const [showAll, setShowAll] = useState(false);
  const [search,setSearch] = useState("");
  const [page,setPage] = useState(0);
@@ -36,7 +36,7 @@ export default function MailAttachments({files}: {files: Attachment[]}) {
   }catch(e){setError(e instanceof Error?e.message:"Utbetalningsdatumet kunde inte sparas.");}
   finally{setBusy(null);}
  }
- const eligible = files.filter(file => showAll || /stena|självfaktur|avräkn|mina transporter/i.test([file.filename, file.subject, file.sender].join(" ")));
+ const eligible = files.filter(file => restricted || showAll || /stena|självfaktur|avräkn|mina transporter/i.test([file.filename, file.subject, file.sender].join(" ")));
  const unique = Array.from(new Map(eligible.map(file => [file.document_id??file.id,file])).values());
  const visible = unique.filter(file => [file.filename,file.subject,file.sender].join(" ").toLocaleLowerCase("sv").includes(search.trim().toLocaleLowerCase("sv")));
  const pageSize = 20;
@@ -72,7 +72,7 @@ export default function MailAttachments({files}: {files: Attachment[]}) {
  return <section className="panel weekly-panel">
   <h2>Underlag från mejl</h2>
   <p>Visar sparade PDF- och Excelbilagor. Öppna självfakturan för kontroll eller läs in en Excelbilaga i Stena-importen.</p>
-  <label><input type="checkbox" checked={showAll} onChange={event => {setShowAll(event.target.checked);setPage(0);}}/> Visa även bilagor utan Stena-ord i filnamn, avsändare eller ämne</label>
+  {!restricted && <label><input type="checkbox" checked={showAll} onChange={event => {setShowAll(event.target.checked);setPage(0);}}/> Visa även bilagor utan Stena-ord i filnamn, avsändare eller ämne</label>}
   <p><label>Sök i de senaste bilagorna <input type="search" value={search} onChange={event=>{setSearch(event.target.value);setPage(0);}}/></label></p>
   {error && <p role="alert">{error}</p>}
   {notice && <p role="status">{notice}</p>}
