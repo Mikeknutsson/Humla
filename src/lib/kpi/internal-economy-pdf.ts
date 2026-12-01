@@ -20,9 +20,9 @@ export async function internalEconomyPdf(report:InternalEconomyReport, options?:
  for(const c of centers){
   text(c.center==='30'?'30 Transport':workshop?'40 Verkstaden':'20 Sortergården',left,y,10,true);
   const summary:Array<[string,number|null,boolean]>=[
-   ['Summa att överföra',c.total,true],
+   [c.missing_rows?'Prissatt delbelopp (ej slutligt)':'Summa att överföra',c.priced_amount,true],
    ['Debiterbart belopp',c.debit_amount,false],
-   ['Mellanskillnad',c.total===null||c.debit_amount===null?null:Math.round((c.debit_amount-c.total)*100)/100,false],
+   ['Mellanskillnad',c.missing_rows||c.total===null||c.debit_amount===null?null:Math.round((c.debit_amount-c.total)*100)/100,false],
   ];
   for(const[label,value,strong]of summary){text(label,285,y,9,strong);text(value===null?'–':number(value)+' kr',440,y,strong?13:11,strong);y-=22;}
   if(c.missing_rows){text(`Ofullständigt underlag: ${c.missing_rows} rader saknar pris. Prissatt del: ${number(c.priced_amount)} kr.`,left,y,8,false,muted);y-=18;}
@@ -32,14 +32,14 @@ export async function internalEconomyPdf(report:InternalEconomyReport, options?:
  const projectAmounts=[['Transport',550],['Material',680],[workshop?'Verkstad':'Tipp',745],['Summa',814]]as const;
  const projectHeader=()=>{page.drawRectangle({x:left,y:y-5,width,height:18,color:black});const white=rgb(1,1,1);text('KST',left+4,y,8,true,white);text('Projekt / littra',left+40,y,8,true,white);for(const [label,right]of projectAmounts)rightText(label,right,y,8,true,white);y-=23;};
  text('Sammanställning per projekt / littra',left,y,10,true);y-=22;projectHeader();
- for(const p of projects){const names=wrap(p.name||p.project||'Projekt saknas',420,7.5),h=Math.max(18,names.length*9+6);if(y-h<45){newPage(title+' - projektsammanställning');projectHeader();}text(p.center,left+4,y,7.5);names.forEach((l,i)=>text(l,left+40,y-i*9,7.5));[p.transport,p.material,p.tipp_deponi,p.total].forEach((v,i)=>rightText(number(v),projectAmounts[i][1],y,7));page.drawLine({start:{x:left,y:y-h+7},end:{x:left+width,y:y-h+7},thickness:.3,color:line});y-=h;}
+ for(const p of projects){const names=wrap((p.name||p.project||'Projekt saknas')+(p.missing_rows?' * ('+p.missing_rows+' utan pris)':''),420,7.5),h=Math.max(18,names.length*9+6);if(y-h<45){newPage(title+' - projektsammanställning');projectHeader();}text(p.center,left+4,y,7.5);names.forEach((l,i)=>text(l,left+40,y-i*9,7.5));[p.transport,p.material,p.tipp_deponi,p.priced_amount].forEach((v,i)=>rightText(number(v),projectAmounts[i][1],y,7));page.drawLine({start:{x:left,y:y-h+7},end:{x:left+width,y:y-h+7},thickness:.3,color:line});y-=h;}
  const columns=[['Order',30],['Projekt / littra',120],['RegNr',44],['Förare',60],['Datum',48],['Artikel',35],['Artikelnamn',150],['Mängd',32],['Enhet',22],['Debiterat',62],['Prisgrund',54],['À-pris',54],['Överförs',68]]as const;
  const numericColumns=new Set([7,9,11,12]);
  function detailsHeader(){let x=left;page.drawRectangle({x:left,y:y-5,width,height:18,color:black});const white=rgb(1,1,1);columns.forEach(([label,w],i)=>{if(numericColumns.has(i))rightText(label,x+w-3,y,7,true,white);else text(label,x+3,y,7,true,white);x+=w;});y-=23;}
  if(rows.length){newPage(title+' - orderrader');detailsHeader();
   for(const r of rows){
    const status=({Invoiced:'Fakt.',ReadyForInvoicing:'Redo',Reported:'Rapp.'}as Record<string,string>)[r.order_status]??r.order_status;
-   const cells=[[r.order,status].filter(Boolean).join(' '),r.littra||r.project,r.vehicle,r.driver,r.occurred_on,r.article,r.description,r.quantity==null?'':number(r.quantity),r.unit,r.debit_amount==null?'':number(r.debit_amount),workshop?'Next 4630':!r.price_status?'Workify':r.category==='material'&&r.price_status!=='internal_price_full'?'Självkost':'Fullt pris',r.rate==null?'':number(r.rate),number(r.amount)];
+   const cells=[[r.order,status].filter(Boolean).join(' '),r.littra||r.project,r.vehicle,r.driver,r.occurred_on,r.article,r.description,r.quantity==null?'':number(r.quantity),r.unit,r.debit_amount==null?'':number(r.debit_amount),r.amount===null?'Pris saknas':workshop?'Next 4630':!r.price_status?'Workify':r.category==='material'&&r.price_status!=='internal_price_full'?'Självkost':'Fullt pris',r.rate==null?'':number(r.rate),number(r.amount)];
    const wrapped=cells.map((v,i)=>numericColumns.has(i)?[v]:wrap(v,columns[i][1]-6,6.5)),h=Math.max(17,...wrapped.map(a=>a.length*8+6));
    if(y-h<45){newPage(title+' - orderrader (forts.)');detailsHeader();}
    let x=left;wrapped.forEach((lines,i)=>{const w=columns[i][1];lines.forEach((v,j)=>{if(numericColumns.has(i))rightText(v,x+w-3,y-j*8,6.5,i===12,black,w-6);else text(v,x+3,y-j*8,6.5);});x+=w;});
