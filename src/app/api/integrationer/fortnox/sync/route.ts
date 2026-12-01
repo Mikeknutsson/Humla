@@ -48,7 +48,8 @@ export async function POST(request: Request) {
           const detail = error instanceof FortnoxApiError
             ? ` (HTTP ${error.httpStatus}${error.providerCode ? ', Fortnox ' + error.providerCode : ''})` : '';
           console.warn('Fortnox invoice list failed', resource, page, detail);
-          return invoicePageError(`Fortnox kunde inte hämta ${label}, sida ${page}${detail}. Ingen fakturasynkning sparades.`);
+          const message = error instanceof FortnoxApiError && error.providerMessage ? ' ' + error.providerMessage : '';
+          return invoicePageError(`Fortnox kunde inte hämta ${label}, sida ${page}${detail}.${message} Ingen fakturasynkning sparades.`);
         }
         const items: unknown = result?.[root];
         const currentPage = Number(result?.MetaInformation?.['@CurrentPage']);
