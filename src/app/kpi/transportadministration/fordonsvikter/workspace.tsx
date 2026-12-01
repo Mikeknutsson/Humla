@@ -23,7 +23,7 @@ function ResultCard({bk,result}: {bk:BearingClass;result:WeightResult}) {
   return <section className={`panel ${styles.result}`}>
     <header><h2>{bk}</h2><Status status={result.status}/></header>
     <div className={styles.mainWeight}>{tonnes(result.payloadKg)}</div>
-    <p>{result.status==='preliminary'?'Beräknat tak för nyttolast':'Nyttolast'} · {kg(result.payloadKg)}</p>
+    <p>{result.status==='preliminary'?'Preliminärt tak utifrån kända uppgifter':'Nyttolast'} · {kg(result.payloadKg)}</p>
     <dl><dt>Bruttovikt</dt><dd>{kg(result.grossKg)}</dd>
       <dt>Begränsande faktor</dt><dd>{result.factor}</dd>
       {result.loadingKg && <><dt>Last på bil / släp</dt><dd>{kg(result.loadingKg[0])} / {kg(result.loadingKg[1])}</dd></>}

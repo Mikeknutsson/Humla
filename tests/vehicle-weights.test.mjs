@@ -165,3 +165,27 @@ test('PDF-utdrag håller isär flera fordon, EU-viktkoder, konflikter och exakt 
   assert.equal(extracted[1].fields.technicalKg,38000);
   assert.deepEqual(extracted[2].matches,[]);
 });
+
+test('BK4 över 64 ton kräver godkänt underlag och vid särskilda villkor 65 % på dubbelmonterade släpaxlar',()=>{
+  const t=truck(), s=trailer();
+  Object.assign(t.technical,{tareKg:12000,registeredKg:35000,technicalKg:35000,registeredPayloadKg:23000,
+    axleCount:4,axleGapsMm:[5000,3500,3500],axles:[axle(),axle(true),axle(true),axle()],
+    profiles:profile([3000,3000,3000,3000],[0.25,0.25,0.25,0.25]),lengthMm:13500});
+  Object.assign(s.technical,{axles:[axle(),axle(),{...axle(),twin:false},{...axle(),twin:false}]});
+  const p=pair('A','B',{gapMm:4400,lengthMm:25000,couplingKg:71000,bk4Over64:true});
+  const w=workspace([asset('A'),asset('B','trailer')],{A:t,B:s},[p]);
+  assert.equal(calculate(w,scenario('A','B')).BK4.grossKg,64000);
+  assert.equal(calculate(w,scenario('A','B',{specialBk4:false})).BK4.grossKg,71000);
+  p.bk4Over64=false;
+  assert.equal(calculate(w,scenario('A','B',{specialBk4:false})).BK4.grossKg,64000);
+});
+
+test('delvis registerdata ger ett preliminärt tak och lämnar okänd utrustningsvikt tom',()=>{
+  const a=verified({tareKg:12000,registeredKg:28000,axleCount:3,body:'09'});
+  const w=workspace([asset('A')],{A:a},[]);
+  const r=calculate(w,scenario('A',undefined,{truckCarrier:'grus'}));
+  assert.equal(r.tareKg,null);
+  assert.equal(r.BK1.status,'preliminary');
+  assert.equal(r.BK1.payloadKg,13500);
+  assert.equal(r.units[0].equipmentKg,undefined);
+});

@@ -111,17 +111,21 @@ function missingUnit(unit: Unit) {
 }
 
 function preliminary(units: Unit[], bk: BearingClass, missing: string[], pair?: Pair) {
-  const caps = units.map(({technical:t,carrierAddedKg,empty},index) => {
+  const knownSpan = (t: Technical) => t.axleGapsMm?.length && (t.axleCount ?? t.axles?.length) === t.axleGapsMm.length+1
+    ? sum(t.axleGapsMm) : undefined;
+  const caps = units.map(({technical:t},index) => {
     const bounds = [t.registeredKg,t.technicalKg,t.specialLimitKg];
-    if (t.axleGapsMm?.length && (t.axleCount ?? t.axles?.length) === t.axleGapsMm.length+1) {
-      bounds.push(tableKg(bk,sum(t.axleGapsMm),index===1));
-    }
+    const span=knownSpan(t);
+    if (span!==undefined) bounds.push(tableKg(bk,span,index===1));
+    if (index===0 && bk==='BK1' && t.axleCount) bounds.push(t.axleCount===2?18000:t.axleCount===3?28000:32000);
+    if (t.tareKg!==undefined && t.registeredPayloadKg!==undefined) bounds.push(t.tareKg+t.registeredPayloadKg);
     const known = bounds.filter(finite);
-    if (!known.length || empty === null || carrierAddedKg === undefined) return null;
-    return Math.min(...known, t.registeredPayloadKg === undefined ? Infinity : t.tareKg!+t.registeredPayloadKg);
+    return known.length ? Math.min(...known) : null;
   });
   const upper = total(caps.map(x=>x ?? undefined));
-  const empty = total(units.map(u => u.empty ?? undefined));
+  // Okänd extra utrustning kan minska den verkliga nyttolasten. Dra endast av
+  // dokumenterad egenvikt i det preliminära taket och behåll utrustningsfältet tomt.
+  const empty = total(units.map(u=>u.empty??total([u.technical.tareKg,u.carrierAddedKg])??undefined));
   const train = units.length > 1 ? units[0].technical.trainKg : undefined;
   const tow = units.length > 1 ? units[0].technical.towKg : undefined;
   const bounds = [
@@ -131,6 +135,10 @@ function preliminary(units: Unit[], bk: BearingClass, missing: string[], pair?: 
     {kg:pair?.couplingKg ?? Infinity,label:'Kopplingsgräns'},
   ];
   if (tow !== undefined && caps[0] !== null) bounds.push({kg:caps[0]+tow,label:'Maximal släpvagnsvikt'});
+  if (units.length===2 && pair?.gapMm) {
+    const length=total([knownSpan(units[0].technical),pair.gapMm,knownSpan(units[1].technical)]);
+    if (length!==null) bounds.push({kg:tableKg(bk,length),label:`Bruttoviktstabell ${bk}, hela ekipaget`});
+  }
   bounds.sort((a,b)=>a.kg-b.kg);
   if (empty === null || upper === null) return missingResult('missing',missing[0] ?? 'Tekniska uppgifter saknas',missing);
   if (bounds[0].kg < empty) return missingResult('preliminary',`Uppgiven egenvikt överstiger gränsen: ${bounds[0].label}`,missing);
