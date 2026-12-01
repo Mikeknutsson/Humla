@@ -1,5 +1,5 @@
 import {setTimeout} from 'node:timers/promises';
-import {configuration,fortnoxRequest,owner,token} from '@/lib/fortnox/server';
+import {errorResponse,FortnoxError,fortnoxRequest,owner,privateHeaders,sameOrigin,token} from '@/lib/fortnox/server';
 import {fetchSawInvoices} from '@/lib/fortnox/saw-invoices';
 import {saveSawControl} from '@/lib/fortnox/saw-control';
 import {validTransportDate} from '@/lib/kpi/transport-leader';
@@ -8,9 +8,9 @@ export const runtime = 'nodejs';
 export const maxDuration = 300;
 
 export async function POST(request: Request) {
+  if (!sameOrigin(request)) return Response.json({error:'Begäran måste komma från Humla.'},{status:403,headers:privateHeaders});
   const member = await owner();
   if (!member) return Response.json({error:'Ägarbehörighet krävs.'},{status:403});
-  if (!await configuration(member.tenant_id)) return Response.json({error:'Fortnox-integrationen saknar konfiguration.'},{status:503});
   const body = await request.json().catch(() => null);
   const {from,to} = body ?? {};
   if (typeof from !== 'string' || typeof to !== 'string' || !validTransportDate(from) || !validTransportDate(to)
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const accessToken = await token(member.tenant_id);
+    const accessToken = await token(member);
     const started = Date.now();
     let nextRequest = started;
     const coverage = await fetchSawInvoices(async path => {
@@ -29,19 +29,18 @@ export async function POST(request: Request) {
       try {
         return await fortnoxRequest(accessToken,path,AbortSignal.timeout(15000));
       } catch (error) {
-        if (!(error instanceof Error) || error.message !== 'Fortnox API 429') throw error;
+        if (!(error instanceof FortnoxError) || error.code !== 'rate') throw error;
         await setTimeout(5000);
         nextRequest = Date.now()+300;
         return fortnoxRequest(accessToken,path,AbortSignal.timeout(15000));
       }
     },from,to);
-    await saveSawControl(member.tenant_id,coverage);
+    await saveSawControl(member,coverage);
     return Response.json({rows:coverage.rows.length});
   } catch (error) {
+    if (error instanceof FortnoxError) return errorResponse(error);
     const message = error instanceof Error ? error.message : '';
     const known = /^(?:Fortnox returnerade|En Fortnoxfaktura|Fakturadatum|Kontrollen innehåller|En artikelrad|Synkningen tog|Underlaget gick)/.test(message);
-    return Response.json({error:known ? message : message === 'Fortnox not connected'
-      ? 'Anslut Fortnox innan du hämtar fakturarader.'
-      : 'Fakturaraderna kunde inte hämtas. Kontrollera Fortnox-anslutningen och behörigheten för kundfakturor.'},{status:502});
+    return Response.json({error:known ? message : 'Fakturaraderna kunde inte hämtas. Kontrollera Fortnox-anslutningen och behörigheten för kundfakturor.'},{status:502});
   }
 }

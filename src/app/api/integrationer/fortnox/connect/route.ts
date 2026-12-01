@@ -1,5 +1,30 @@
-import { NextResponse } from "next/server";
-import {randomBytes,createHash} from "node:crypto";
-import {owner,credentials,scopes,callbackUrl} from "@/lib/fortnox/server";
-export const runtime="nodejs";
-export async function GET(){const member=await owner();if(!member)return Response.json({error:"Ägarbehörighet krävs"},{status:403});const c=await credentials(member.tenant_id);if(!c)return Response.json({error:"Fortnox-nycklar saknas i servermiljön"},{status:503});const state=randomBytes(24).toString("hex"),verifier=randomBytes(32).toString("base64url"),challenge=createHash("sha256").update(verifier).digest("base64url");const url=new URL("https://apps.fortnox.se/oauth-v1/auth");for(const [k,v] of Object.entries({client_id:c.clientId,redirect_uri:callbackUrl(),scope:scopes,state,access_type:"offline",response_type:"code",code_challenge:challenge,code_challenge_method:"S256"}))url.searchParams.set(k,v);const response=NextResponse.redirect(url);const opts={httpOnly:true,secure:true,sameSite:"lax" as const,path:"/api/integrationer/fortnox/callback",maxAge:600};response.cookies.set("fortnox_state",state,opts);response.cookies.set("fortnox_verifier",verifier,opts);response.cookies.set("fortnox_tenant",member.tenant_id,opts);return response;}
+import {createHash, randomBytes} from 'node:crypto';
+import {NextResponse} from 'next/server';
+import {callbackUrl, credentials, owner, privateHeaders, scopes} from '@/lib/fortnox/server';
+import {oauthCookie, oauthCookieOptions, oauthResult, settingsRedirect} from '@/lib/fortnox/oauth';
+
+export const runtime = 'nodejs';
+
+export async function GET(request: Request) {
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return settingsRedirect('session');
+  const member = await owner();
+  if (!member) return settingsRedirect('session');
+  try {
+    const client = await credentials(member);
+    if (!client) return settingsRedirect('credentials');
+    const state = randomBytes(32).toString('base64url');
+    const verifier = randomBytes(32).toString('base64url');
+    const url = new URL('https://apps.fortnox.se/oauth-v1/auth');
+    url.search = new URLSearchParams({
+      client_id: client.clientId, redirect_uri: callbackUrl(), scope: scopes, state, access_type: 'offline',
+      response_type: 'code', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+    }).toString();
+    const response = NextResponse.redirect(url, {status: 303, headers: privateHeaders});
+    response.cookies.set(oauthCookie, Buffer.from(JSON.stringify({
+      state, verifier, user: member.userId, tenant: member.tenant_id, version: client.version,
+    })).toString('base64url'), oauthCookieOptions);
+    return response;
+  } catch (error) {
+    return settingsRedirect(oauthResult(error));
+  }
+}

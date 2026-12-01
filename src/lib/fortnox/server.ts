@@ -1,28 +1,228 @@
-import "server-only";
-import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/server";
-import { createCipheriv,createDecipheriv,randomBytes } from "node:crypto";
+import 'server-only';
 
-export const scopes="companyinformation bookkeeping costcenter invoice supplierinvoice payment customer supplier project";
-export const callbackUrl=()=>process.env.FORTNOX_REDIRECT_URI || "https://humla-humla.vercel.app/api/integrationer/fortnox/callback";
-export function storageReady(){return Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY&&process.env.NEXT_PUBLIC_SUPABASE_URL&&Buffer.from(process.env.FORTNOX_ENCRYPTION_KEY||"","base64").length===32);}
-export async function credentials(tenantId:string){if(!storageReady())return null;const {data,error}=await admin().from("hub_fortnox_credentials").select("client_id_ciphertext,client_secret_ciphertext").eq("tenant_id",tenantId).maybeSingle();if(error)throw Error("Fortnox credential storage unavailable");if(data)return {clientId:decrypt(data.client_id_ciphertext),clientSecret:decrypt(data.client_secret_ciphertext)};const clientId=process.env.FORTNOX_CLIENT_ID,clientSecret=process.env.FORTNOX_CLIENT_SECRET;return clientId&&clientSecret?{clientId,clientSecret}:null;}
-export async function configuration(tenantId:string){return Boolean(await credentials(tenantId));}
-export function admin(){const key=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!key)throw Error("Missing service key");return createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,key,{auth:{persistSession:false,autoRefreshToken:false}});}
-function encryptionKey(){const key=Buffer.from(process.env.FORTNOX_ENCRYPTION_KEY||"","base64");if(key.length!==32)throw Error("FORTNOX_ENCRYPTION_KEY must be 32 bytes base64");return key;}
-export function encrypt(s:string){const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",encryptionKey(),iv);const payload=Buffer.concat([cipher.update(s,"utf8"),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),payload]).toString("base64");}
-export function decrypt(s:string){const buf=Buffer.from(s,"base64"),dec=createDecipheriv("aes-256-gcm",encryptionKey(),buf.subarray(0,12));dec.setAuthTag(buf.subarray(12,28));return Buffer.concat([dec.update(buf.subarray(28)),dec.final()]).toString("utf8");}
-export async function owner(){const db=await createClient();const {data:{user}}=await db.auth.getUser();if(!user)return null;const {data}=await db.from("hub_tenant_members").select("tenant_id").eq("user_id",user.id).eq("role","owner").eq("status","active").maybeSingle();return data;}
-export async function basic(tenantId:string){const c=await credentials(tenantId);if(!c)throw Error("Fortnox not configured");return "Basic "+Buffer.from(c.clientId+":"+c.clientSecret).toString("base64");}
-export async function exchange(tenantId:string,body:URLSearchParams){const response=await fetch("https://apps.fortnox.se/oauth-v1/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",Authorization:await basic(tenantId)},body,cache:"no-store"});if(!response.ok)throw Error("Fortnox token exchange failed: "+response.status);return await response.json() as {access_token:string;refresh_token:string;expires_in:number;scope?:string};}
-export async function token(tenantId:string){const db=admin();const {data,error}=await db.from("hub_fortnox_connections").select("*").eq("tenant_id",tenantId).single();if(error||!data)throw Error("Fortnox not connected");if(new Date(data.expires_at).getTime()>Date.now()+120000)return decrypt(data.access_token_ciphertext);const fresh=await exchange(tenantId,new URLSearchParams({grant_type:"refresh_token",refresh_token:decrypt(data.refresh_token_ciphertext)}));const {error:saveError}=await db.from("hub_fortnox_connections").update({access_token_ciphertext:encrypt(fresh.access_token),refresh_token_ciphertext:encrypt(fresh.refresh_token),expires_at:new Date(Date.now()+fresh.expires_in*1000).toISOString(),updated_at:new Date().toISOString()}).eq("tenant_id",tenantId);if(saveError)throw Error("Unable to persist rotated Fortnox refresh token");return fresh.access_token;}
-export async function fortnoxGet(tenantId:string,path:string) {
-  return fortnoxRequest(await token(tenantId),path);
+import {encryptFortnox, decryptFortnox} from './crypto';
+import {setTimeout} from 'node:timers/promises';
+import {createClient} from '@/lib/supabase/server';
+
+export const scopes = 'companyinformation invoice supplierinvoice';
+export const settingsPath = '/integrationer/ekonomi';
+export const callbackPath = '/api/integrationer/fortnox/callback';
+export const callbackUrl = () => process.env.FORTNOX_REDIRECT_URI?.trim() || 'https://humla-humla.vercel.app' + callbackPath;
+export const privateHeaders = {'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer'};
+export const sameOrigin = (request: Request) =>
+  request.headers.get('origin') === new URL(callbackUrl()).origin && new URL(request.url).origin === new URL(callbackUrl()).origin;
+
+export class FortnoxError extends Error {
+  constructor(public code: 'server' | 'storage' | 'session' | 'credentials' | 'unconnected' | 'busy' |
+    'oauth' | 'renew' | 'scope' | 'rate' | 'provider' | 'conflict' | 'revoke') {
+    super(code);
+  }
 }
-export async function fortnoxRequest(accessToken:string,path:string,signal?:AbortSignal) {
-  const response=await fetch("https://api.fortnox.se/3/"+path,{
-    headers:{Authorization:"Bearer "+accessToken,Accept:"application/json"},cache:"no-store",signal,
+
+const errors: Record<FortnoxError['code'], string> = {
+  server: 'Fortnox kan inte konfigureras just nu. Humla saknar fungerande serverkonfiguration.',
+  storage: 'Fortnox-inställningarna kunde inte läsas eller sparas i Humla Hub. Försök igen.',
+  session: 'Din Humla-session behöver förnyas. Logga in igen som ägare.',
+  credentials: 'Kontrollera Client ID och Client Secret för samma app i Fortnox Developer Portal.',
+  unconnected: 'Anslut Fortnox innan du fortsätter.',
+  busy: 'En Fortnox-åtgärd pågår. Försök igen om en stund.',
+  oauth: 'Fortnox godkände inte anslutningen. Kontrollera Redirect URI, appens behörigheter och försök ansluta igen.',
+  renew: 'Fortnox kunde inte förnya anslutningen. Välj Återanslut till Fortnox.',
+  scope: 'Fortnox nekade åtkomst. Kontrollera appens API-behörigheter och företagslicens.',
+  rate: 'Fortnox begränsar antalet anrop just nu. Försök igen om en stund.',
+  provider: 'Fortnox svarade inte som väntat. Försök igen.',
+  conflict: 'Fortnox-inställningarna ändrades under tiden. Uppdatera sidan och försök igen.',
+  revoke: 'Fortnox kunde inte bekräfta frånkopplingen. Anslutningen finns kvar i Humla. Försök igen.',
+};
+
+export function errorResponse(error: unknown) {
+  const code = error instanceof FortnoxError ? error.code : 'storage';
+  const status = code === 'session' ? 401 : ['unconnected','busy','conflict'].includes(code) ? 409 :
+    ['server','storage'].includes(code) ? 503 : 502;
+  return Response.json({error: errors[code]}, {status, headers: privateHeaders});
+}
+
+export function setupIssue() {
+  const key = process.env.FORTNOX_ENCRYPTION_KEY?.trim() ?? '';
+  if (Buffer.from(key, 'base64').length !== 32) return 'Krypteringsnyckeln för Fortnox saknas eller har fel format på Humlas server.';
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      !/^[a-f0-9]{64}$/.test(process.env.FORTNOX_STORE_KEY ?? '')) {
+    return 'Humlas server saknar åtkomst till Fortnox-lagringen i Hubben.';
+  }
+  return null;
+}
+
+function encryptionKey() {
+  const key = Buffer.from(process.env.FORTNOX_ENCRYPTION_KEY?.trim() ?? '', 'base64');
+  if (key.length !== 32) throw new FortnoxError('server');
+  return key;
+}
+
+export function encrypt(value: string) {
+  return encryptFortnox(value, encryptionKey());
+}
+
+function decrypt(value: string) {
+  try {
+    return decryptFortnox(value, encryptionKey());
+  } catch {
+    throw new FortnoxError('storage');
+  }
+}
+
+export async function owner() {
+  const db = await createClient();
+  const {data: {user}} = await db.auth.getUser();
+  if (!user) return null;
+  const {data: member, error} = await db.from('hub_tenant_members').select('tenant_id')
+    .eq('user_id', user.id).eq('role', 'owner').eq('status', 'active').maybeSingle();
+  if (error || !member) return null;
+  const {data: {session}} = await db.auth.getSession();
+  return session?.access_token ? {...member, userId: user.id, authToken: session.access_token} : null;
+}
+
+export type FortnoxOwner = NonNullable<Awaited<ReturnType<typeof owner>>>;
+type StoreAction = 'status' | 'credentials' | 'token' | 'save' | 'connect' | 'lease' | 'rotate' |
+  'release' | 'disconnect' | 'sync' | 'read_saw' | 'save_saw';
+
+export async function fortnoxStore<T>(member: FortnoxOwner, action: StoreAction, data?: object): Promise<T> {
+  if (setupIssue()) throw new FortnoxError('server');
+  const response = await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL + '/functions/v1/fortnox-store', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + member.authToken,
+      apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+      'x-humla-fortnox': process.env.FORTNOX_STORE_KEY!,
+    },
+    body: JSON.stringify({tenant: member.tenant_id, action, data}),
+    cache: 'no-store', signal: AbortSignal.timeout(15000),
+  }).catch(() => {throw new FortnoxError('storage');});
+  if (response.status === 401) throw new FortnoxError('session');
+  if (response.status === 409) throw new FortnoxError('conflict');
+  if (!response.ok) throw new FortnoxError('storage');
+  return (await response.json()).result as T;
+}
+
+function legacyCredentials() {
+  const clientId = process.env.FORTNOX_CLIENT_ID;
+  const clientSecret = process.env.FORTNOX_CLIENT_SECRET;
+  return clientId && clientSecret ? {clientId, clientSecret, version: null} : null;
+}
+
+type StoredCredentials = {client_id_ciphertext: string; client_secret_ciphertext: string; updated_at: string};
+export async function credentials(member: FortnoxOwner) {
+  const row = await fortnoxStore<StoredCredentials | null>(member, 'credentials');
+  return row?.client_id_ciphertext ? {
+    clientId: decrypt(row.client_id_ciphertext), clientSecret: decrypt(row.client_secret_ciphertext), version: row.updated_at,
+  } : legacyCredentials();
+}
+
+type StoredStatus = {stored: boolean; connected: boolean; connectedAt: string | null; lastSync: string | null; scopes: string | null};
+export async function readStatus(member: FortnoxOwner) {
+  const problem = setupIssue();
+  if (problem) return {ready: false, configured: false, connected: false, problem, redirectUri: callbackUrl()};
+  const status = await fortnoxStore<StoredStatus>(member, 'status');
+  return {ready: true, configured: status.stored || !!legacyCredentials(), redirectUri: callbackUrl(), ...status};
+}
+
+type Tokens = {access_token: string; refresh_token: string; expires_in: number; scope?: string};
+function basic(client: {clientId: string; clientSecret: string}) {
+  return 'Basic ' + Buffer.from(client.clientId + ':' + client.clientSecret).toString('base64');
+}
+
+export async function exchange(client: NonNullable<Awaited<ReturnType<typeof credentials>>>, body: URLSearchParams) {
+  const response = await fetch('https://apps.fortnox.se/oauth-v1/token', {
+    method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded', Authorization: basic(client)},
+    body, cache: 'no-store', signal: AbortSignal.timeout(15000),
+  }).catch(() => {throw new FortnoxError('provider');});
+  if (!response.ok) {
+    // Map known OAuth errors without returning or logging the provider payload.
+    const rejected = await response.json().catch(() => null);
+    if (response.status === 401 || rejected?.error === 'invalid_client') throw new FortnoxError('credentials');
+    if (response.status === 429) throw new FortnoxError('rate');
+    if (response.status >= 500) throw new FortnoxError('provider');
+    throw new FortnoxError(body.get('grant_type') === 'refresh_token' ? 'renew' : 'oauth');
+  }
+  const tokens: Tokens = await response.json().catch(() => {throw new FortnoxError('provider');});
+  if (!tokens?.access_token || !tokens.refresh_token || !Number.isFinite(tokens.expires_in) || tokens.expires_in <= 0)
+    throw new FortnoxError('provider');
+  return tokens;
+}
+
+export function encryptedTokens(tokens: Tokens) {
+  return {access: encrypt(tokens.access_token), refresh: encrypt(tokens.refresh_token),
+    expiresAt: new Date(Date.now() + tokens.expires_in * 1000).toISOString(), scopes: tokens.scope};
+}
+
+type Connection = {
+  access_token_ciphertext: string; refresh_token_ciphertext: string; expires_at: string; connected_at: string;
+};
+type Lease = {lease: string; connection: Connection; busy?: boolean; missing?: boolean};
+async function leased<T>(member: FortnoxOwner, handle: (lease: Lease) => Promise<T>) {
+  const locked = await fortnoxStore<Lease>(member,'lease');
+  if (locked.missing) throw new FortnoxError('unconnected');
+  if (locked.busy) throw new FortnoxError('busy');
+  try {
+    return await handle(locked);
+  } finally {
+    await fortnoxStore(member, 'release', {lease: locked.lease}).catch(() => {});
+  }
+}
+
+export async function token(member: FortnoxOwner, force = false) {
+  const stored = await fortnoxStore<Connection | null>(member,'token');
+  if (!stored?.access_token_ciphertext) throw new FortnoxError('unconnected');
+  const usable = (row: Connection) => Date.parse(row.expires_at) > Date.now() + 120000;
+  if (!force && usable(stored)) return decrypt(stored.access_token_ciphertext);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await leased(member, async ({lease, connection}) => {
+        if (!force && usable(connection)) return decrypt(connection.access_token_ciphertext);
+        const client = await credentials(member);
+        if (!client) throw new FortnoxError('credentials');
+        const fresh = await exchange(client, new URLSearchParams({
+          grant_type: 'refresh_token', refresh_token: decrypt(connection.refresh_token_ciphertext),
+        }));
+        const {saved} = await fortnoxStore<{saved: boolean}>(member, 'rotate', {...encryptedTokens(fresh), lease});
+        if (!saved) throw new FortnoxError('conflict');
+        return fresh.access_token;
+      });
+    } catch (error) {
+      if (!(error instanceof FortnoxError) || error.code !== 'busy' || force || attempt >= 4) throw error;
+      await setTimeout(350 * (attempt + 1));
+    }
+  }
+}
+
+export async function disconnect(member: FortnoxOwner) {
+  return leased(member, async ({lease, connection}) => {
+    const client = await credentials(member);
+    if (!client) throw new FortnoxError('credentials');
+    const response = await fetch('https://apps.fortnox.se/oauth-v1/revoke', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded', Authorization: basic(client)},
+      body: new URLSearchParams({token_type_hint: 'refresh_token', token: decrypt(connection.refresh_token_ciphertext)}),
+      cache: 'no-store', signal: AbortSignal.timeout(15000),
+    }).catch(() => {throw new FortnoxError('revoke');});
+    if (!response.ok || (await response.json().catch(() => null))?.revoked !== true) throw new FortnoxError('revoke');
+    const result = await fortnoxStore<{saved: boolean}>(member, 'disconnect', {lease});
+    if (!result.saved) throw new FortnoxError('conflict');
   });
-  if(!response.ok)throw Error("Fortnox API "+response.status);
+}
+
+export async function fortnoxRequest(accessToken: string, path: string, signal = AbortSignal.timeout(15000)) {
+  const response = await fetch('https://api.fortnox.se/3/' + path, {
+    headers: {Authorization: 'Bearer ' + accessToken, Accept: 'application/json'}, cache: 'no-store', signal,
+  }).catch(() => {throw new FortnoxError('provider');});
+  if (response.status === 401) throw new FortnoxError('renew');
+  if (response.status === 403) throw new FortnoxError('scope');
+  if (response.status === 429) throw new FortnoxError('rate');
+  if (!response.ok) throw new FortnoxError('provider');
   return response.json();
+}
+
+export async function verifyFortnoxCompany(accessToken: string) {
+  const company = (await fortnoxRequest(accessToken, 'companyinformation'))?.CompanyInformation;
+  if (!company || typeof company !== 'object' || Array.isArray(company)) throw new FortnoxError('provider');
 }
