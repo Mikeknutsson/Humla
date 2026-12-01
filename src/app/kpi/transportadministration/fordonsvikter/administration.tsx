@@ -4,13 +4,14 @@ import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {defaultDetails,fieldLabels,inScope,type Evidence,type Pair,type Technical,type Workspace} from '@/lib/hub/vehicle-weights/model';
 import type {extractCandidates} from '@/lib/hub/vehicle-weights/import';
+import {mergeMissingRegistryFields} from '@/lib/hub/vehicle-weights/registry-import';
 import {validField} from '@/lib/hub/vehicle-weights/validate';
 import {callWeights} from './api';
 import styles from './weights.module.css';
 
 type Field=keyof Technical;
-type Candidate=ReturnType<typeof extractCandidates>[number];
-type ImportFile={reference:string;candidates:Candidate[]};
+type Candidate=Omit<ReturnType<typeof extractCandidates>[number],'page'> & {page?:number};
+type ImportFile={reference:string;candidates:Candidate[];source?:'fordonskontrollen';unmatched?:number};
 const fields=Object.keys(fieldLabels) as Field[];
 const lists: Field[]=['axleGapsMm','axles','groups','profiles'];
 const textual: Field[]=['axleConfiguration','body','hitchType','restrictions','firstRegistered'];
@@ -106,7 +107,31 @@ export function Administration({workspace,today}: {workspace:Workspace;today:str
     setBusy(false);
   }
 
+  async function fetchFordonskontroll() {
+    setBusy(true);
+    try {
+      const file=await callWeights<ImportFile>({action:'fetch-fordonskontrollen'});
+      if (!file.candidates.length) {
+        setReport({error:true,text:'Fordonskontroll gav inga tekniska uppgifter för förvalda fordon.'});
+        return;
+      }
+      setImports(prev=>[file,...prev.filter(x=>x.source!=='fordonskontrollen')]);
+      setReviewed({});
+      setReport({error:false,text:`Tekniska uppgifter hämtade för ${file.candidates.length} fordon. ${file.unmatched??0} i urvalet fick inget underlag.`});
+    } catch (e) {setReport({error:true,text:msg(e)});}
+    finally {setBusy(false);}
+  }
+
+  function acceptMissing(file: ImportFile) {
+    const merged=mergeMissingRegistryFields(config,file.candidates,today,file.reference);
+    setConfig(merged.config);setConfirm(false);
+    setReport({error:false,text:merged.fields
+      ? `${merged.fields} nya fält på ${merged.vehicles} fordon har lagts till. Spara ändringarna när du har granskat dem.`
+      : 'Alla hämtade fält har redan sparade värden. Eventuella avvikelser visas vid fordonet.'});
+  }
+
   function accept(file: ImportFile,row: Candidate,index: number) {
+    const source=file.source??importOrigin;
     const id=row.matches[0];
     const old=config.vehicles[id]??defaultDetails();
     const technical={...old.technical}, provenance={...old.evidence};
@@ -115,9 +140,9 @@ export function Administration({workspace,today}: {workspace:Workspace;today:str
     for (const [k,v] of Object.entries(row.fields)) {
       const field=k as Field;
       if (!reviewed[`${key}/${k}`]||!validField(field,v)||
-          (provenance[field]?.verifiedOn && priority[provenance[field].origin]<priority[importOrigin])) continue;
+          (provenance[field]?.verifiedOn && priority[provenance[field].origin]<priority[source])) continue;
       Object.assign(technical,{[k]:v});
-      provenance[field]={origin:importOrigin,reference:`${file.reference} · Sida ${row.page}`,verifiedOn:today};
+      provenance[field]={origin:source,reference:`${file.reference} · ${row.page===undefined?row.reg:`Sida ${row.page}`}`,verifiedOn:today};
       count++;
     }
     if (!count) {setReport({error:true,text:'Välj minst ett fält som har granskats.'});return;}
@@ -188,19 +213,23 @@ export function Administration({workspace,today}: {workspace:Workspace;today:str
         </details>
       </>}
     </section>
-    <section className="panel"><h2>Importera registreringsbevis</h2>
+    <section className="panel"><h2>Hämta fordonsuppgifter</h2>
+      <p>Hämta tillgängliga vikter och mått för aktiva fordon i viktmodulen via den befintliga anslutningen.</p>
+      <button type="button" className="secondary" disabled={busy} onClick={()=>void fetchFordonskontroll()}>Hämta från Fordonskontroll</button>
+      <h3>Importera registreringsbevis</h3>
       <div className={styles.controls}>
         <label>Källtyp för import<select value={importOrigin} onChange={e=>setImportOrigin(e.target.value as typeof importOrigin)}><option value="registration">Registreringsbevis</option><option value="project">Projektunderlag</option></select></label>
         <label>PDF-filer<input type="file" accept=".pdf,application/pdf" multiple disabled={busy} onChange={e=>{
           const files=Array.from(e.target.files??[]);e.target.value='';if (files.length) void upload(files);
         }}/></label>
       </div>
-      {imports.map(file=><details key={file.reference} open><summary>{file.reference.split(' · ')[0]}</summary>
+      {imports.map(file=><details key={file.reference} open><summary>{file.reference.split(' · ')[0]} · {file.candidates.length} fordon</summary>
+        {file.source&&<button type="button" className="secondary" disabled={busy} onClick={()=>acceptMissing(file)}>Lägg till nya uppgifter</button>}
         {file.candidates.map((row,i)=>{
           const current=config.vehicles[row.matches[0]];
           const key=`${file.reference}/${i}`;
           return <div className={styles.review} key={key}>
-            <h3>{row.reg} · sida {row.page}</h3>
+            <h3>{row.reg}{row.page!==undefined&&` · sida ${row.page}`}</h3>
             {row.matches.length!==1&&<p>{row.matches.length?'Flera exakta träffar i registret.':'Registreringsnumret saknas i fordonsregistret.'}</p>}
             {row.ambiguous.length>0&&<p>Flera lästa värden för {row.ambiguous.map(k=>fieldLabels[k]).join(', ')}.</p>}
             {!Object.keys(row.fields).length&&<p>Inga tekniska värden kunde läsas automatiskt.</p>}
@@ -208,7 +237,7 @@ export function Administration({workspace,today}: {workspace:Workspace;today:str
               const field=k as Field;
               const old=current?.technical[field], evidence=current?.evidence[field];
               const conflict=old!==undefined&&fieldString(old)!==fieldString(value);
-              const higher=evidence?.verifiedOn&&priority[evidence.origin]<priority[importOrigin];
+              const higher=evidence?.verifiedOn&&priority[evidence.origin]<priority[file.source??importOrigin];
               return <label className={styles.check} key={k}><input type="checkbox" disabled={row.matches.length!==1||!!higher||!validField(field,value)}
                 checked={reviewed[`${key}/${k}`]??false} onChange={e=>setReviewed(prev=>({...prev,[`${key}/${k}`]:e.target.checked}))}/>
                 {fieldLabels[field]}: {fieldString(value)} {conflict&&<strong> · Konflikt, sparat värde {fieldString(old)}</strong>} {higher&&' · Högre prioritet på sparad källa'}</label>;
