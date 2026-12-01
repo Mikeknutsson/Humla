@@ -1,10 +1,12 @@
 import Link from 'next/link';
+import FortnoxSettings from './fortnox-settings';
 import { NEXT_FINANCE_CONTRACT } from '@/lib/hub/next-finance';
 
 export default function Page() {
   return <>
     <Link href="/integrationer" className="backlink">← Alla integrationsområden</Link>
     <header className="topbar"><div><span className="eyebrow">INTEGRATIONER</span><h1>Ekonomi</h1><p>Ekonomiska transaktioner, kostnader, intäkter och projektdata.</p></div></header>
+    <FortnoxSettings/>
     <section className="section">
       <span className="label">HUMLA HUB · NeXT API</span>
       <h2>Förberett — inte anslutet</h2>
