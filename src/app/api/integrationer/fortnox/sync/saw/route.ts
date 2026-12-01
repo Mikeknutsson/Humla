@@ -10,7 +10,7 @@ export const maxDuration = 300;
 export async function POST(request: Request) {
   const member = await owner();
   if (!member) return Response.json({error:'Ägarbehörighet krävs.'},{status:403});
-  if (!configuration()) return Response.json({error:'Fortnox-integrationen saknar konfiguration.'},{status:503});
+  if (!await configuration(member.tenant_id)) return Response.json({error:'Fortnox-integrationen saknar konfiguration.'},{status:503});
   const body = await request.json().catch(() => null);
   const {from,to} = body ?? {};
   if (typeof from !== 'string' || typeof to !== 'string' || !validTransportDate(from) || !validTransportDate(to)
