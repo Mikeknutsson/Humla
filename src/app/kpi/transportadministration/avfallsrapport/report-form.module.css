@@ -33,3 +33,31 @@
 .error {
   color: #a62b23;
 }
+
+.lookup,
+.buttons {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.lookup label {
+  width: min(100%, 240px);
+}
+
+.result {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  background: #f5f6f7;
+  border-radius: 8px;
+}
+
+.result h3 {
+  margin: 0;
+}
+
+.heading + .lookup {
+  margin-top: 6px;
+}
