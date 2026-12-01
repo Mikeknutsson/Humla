@@ -1,0 +1,35 @@
+.heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.heading h2 + p {
+  margin-top: 6px;
+}
+
+.heading strong {
+  white-space: nowrap;
+}
+
+.plain {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.full {
+  grid-column: 1 / -1;
+}
+
+.full textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.error {
+  color: #a62b23;
+}
