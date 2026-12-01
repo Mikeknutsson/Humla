@@ -218,8 +218,18 @@ export async function fortnoxRequest(accessToken: string, path: string, signal =
   if (response.status === 401) throw new FortnoxError('renew');
   if (response.status === 403) throw new FortnoxError('scope');
   if (response.status === 429) throw new FortnoxError('rate');
-  if (!response.ok) throw new FortnoxError('provider');
-  return response.json();
+  if (!response.ok) {
+    const information = (await response.json().catch(() => null))?.ErrorInformation;
+    const code = String(information?.code ?? information?.Code ?? '');
+    throw new FortnoxApiError(response.status, /^\d{1,12}$/.test(code) ? code : undefined);
+  }
+  return response.json().catch(() => {throw new FortnoxError('provider');});
+}
+
+export class FortnoxApiError extends FortnoxError {
+  constructor(public httpStatus: number, public providerCode?: string) {
+    super('provider');
+  }
 }
 
 export async function verifyFortnoxCompany(accessToken: string) {
