@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {Calculator, ChevronRight, ClipboardCheck, Database, FileText, PackageCheck, Route, Scale, Truck} from 'lucide-react';
+import {Calculator, ChevronRight, ClipboardCheck, Database, FileSpreadsheet, FileText, PackageCheck, Route, Scale, Truck} from 'lucide-react';
 import styles from './kpi-followup-nav.module.css';
 
 export const settlementPath = '/kpi/transportadministration/avrakningskontroll';
@@ -14,9 +14,11 @@ export const deliveryCheckPath = '/kpi/transportadministration/leveranskontroll'
 
 export const transportDocumentPath = '/kpi/transportadministration/transportdokument';
 
+export const wasteReportPath = '/kpi/transportadministration/avfallsrapport';
+
 export const routePlanningPath = '/kpi/transportadministration/ruttplanering';
 
-export type TransportAdministrationPage = boolean | 'material' | 'ton-price' | 'price-bank' | 'delivery-check' | 'transport-document' | 'route-planning';
+export type TransportAdministrationPage = boolean | 'material' | 'ton-price' | 'price-bank' | 'delivery-check' | 'transport-document' | 'waste-report' | 'route-planning';
 
 export function KpiTransportAdministrationNav({active = false, onNavigate}: {
   active?: TransportAdministrationPage;
@@ -32,6 +34,10 @@ export function KpiTransportAdministrationNav({active = false, onNavigate}: {
       <Link href={transportDocumentPath} prefetch={false} className={active === 'transport-document' ? 'active' : undefined}
         aria-current={active === 'transport-document' ? 'page' : undefined} onClick={onNavigate}>
         <FileText size={16}/>Transportdokument
+      </Link>
+      <Link href={wasteReportPath} prefetch={false} className={active === 'waste-report' ? 'active' : undefined}
+        aria-current={active === 'waste-report' ? 'page' : undefined} onClick={onNavigate}>
+        <FileSpreadsheet size={16}/>Skapa Avfallsrapport
       </Link>
       <Link href={settlementPath} prefetch={false} className={active === true ? 'active' : undefined}
         aria-current={active === true ? 'page' : undefined} onClick={onNavigate}>
