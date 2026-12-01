@@ -18,7 +18,9 @@ export const wasteReportPath = '/kpi/transportadministration/avfallsrapport';
 
 export const routePlanningPath = '/kpi/transportadministration/ruttplanering';
 
-export type TransportAdministrationPage = boolean | 'material' | 'ton-price' | 'price-bank' | 'delivery-check' | 'transport-document' | 'waste-report' | 'route-planning';
+export const vehicleWeightsPath = '/kpi/transportadministration/fordonsvikter';
+
+export type TransportAdministrationPage = boolean | 'material' | 'ton-price' | 'price-bank' | 'delivery-check' | 'transport-document' | 'waste-report' | 'route-planning' | 'vehicle-weights';
 
 export function KpiTransportAdministrationNav({active = false, onNavigate}: {
   active?: TransportAdministrationPage;
@@ -30,6 +32,10 @@ export function KpiTransportAdministrationNav({active = false, onNavigate}: {
       <Link href={routePlanningPath} prefetch={false} className={active === 'route-planning' ? 'active' : undefined}
         aria-current={active === 'route-planning' ? 'page' : undefined} onClick={onNavigate}>
         <Route size={16}/>Ruttplanerare
+      </Link>
+      <Link href={vehicleWeightsPath} prefetch={false} className={active === 'vehicle-weights' ? 'active' : undefined}
+        aria-current={active === 'vehicle-weights' ? 'page' : undefined} onClick={onNavigate}>
+        <Scale size={16}/>Fordonsvikter
       </Link>
       <Link href={transportDocumentPath} prefetch={false} className={active === 'transport-document' ? 'active' : undefined}
         aria-current={active === 'transport-document' ? 'page' : undefined} onClick={onNavigate}>
