@@ -34,7 +34,7 @@ const checks: {[K in keyof Required<Technical>]: (v: unknown)=>boolean} = {
   hitchVKn:v=>number(v,0,1000),specialLimitKg:v=>integer(v,1),restrictions:v=>str(v,3500),
   firstRegistered:validDate,profiles:v=>record(v)&&Object.entries(v).every(([k,x])=>enumOf(k,'material','machine')&&profile(x)),
 };
-export const validField = (field: keyof Technical, value: unknown) => checks[field](value);
+export const validField = (field: keyof Technical, value: unknown) => Object.hasOwn(checks,field) && checks[field](value);
 
 function isPair(v: unknown): v is Pair {
   return record(v) && str(v.truck,36) && str(v.trailer,36) &&

@@ -8,7 +8,9 @@ import ts from 'typescript';
 const modules=new Map();
 function load(name) {
   if (!modules.has(name)) {
-    const source=readFileSync(new URL(`../src/lib/hub/vehicle-weights/${name}.ts`,import.meta.url),'utf8');
+    const relative=name==='provider-registry'?'../supabase/functions/fordonskontrollen-technical-weights/registry.ts':
+      `../src/lib/hub/vehicle-weights/${name}.ts`;
+    const source=readFileSync(new URL(relative,import.meta.url),'utf8');
     const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
     const loaded={exports:{}};
     runInThisContext(`(function(exports,require){${js}\n})`)(loaded.exports,path=>load(path.slice(2)));
@@ -188,4 +190,41 @@ test('delvis registerdata ger ett preliminärt tak och lämnar okänd utrustning
   assert.equal(r.BK1.status,'preliminary');
   assert.equal(r.BK1.payloadKg,13500);
   assert.equal(r.units[0].equipmentKg,undefined);
+});
+
+test('Fordonskontrolls trafikregister ger kg och millimeter utan att gissa teknisk total eller axelvärden',()=>{
+  const {registryWeights,matchRegisteredVehicle}=load('provider-registry');
+  const response={id:123,vrn:'ABC 12X',traffic_registry:{
+    weights:{kerb:6050,total:40000,max_load:33950,allowed_load:31950,total_lowered:null,max_combined:66000},
+    measurements:{length:15.52},coupling:{max_trailer_weight:38000},
+  }};
+  assert.deepEqual(registryWeights(response),{
+    tareKg:6050,registeredKg:40000,registeredPayloadKg:33950,trainKg:66000,towKg:38000,lengthMm:15520,
+  });
+  assert.equal(matchRegisteredVehicle(response,'123','ABC12X'),true);
+  assert.equal(matchRegisteredVehicle(response,'321','ABC12X'),false);
+  assert.equal(matchRegisteredVehicle(response,'123','ABC12Y'),false);
+  response.traffic_registry.weights.total_lowered=38000;
+  assert.equal(registryWeights(response).registeredKg,undefined);
+  response.traffic_registry.weights.total_lowered=null;
+  response.traffic_registry.weights.max_load=31950;
+  assert.equal(registryWeights(response).registeredPayloadKg,undefined);
+  assert.deepEqual(registryWeights({traffic_registry:{weights:{kerb:null,total:0},measurements:{length:15000}}}),{});
+});
+test('Masshämtning fyller luckor, bevarar beslutad data och kräver en entydig matchning',()=>{
+  const {mergeMissingRegistryFields}=load('registry-import');
+  const baseline=config({A:truck(),B:verified({}),C:verified({},{scope:'exclude'})});
+  const result=mergeMissingRegistryFields(baseline,[
+    {reg:'ABC12X',matches:['A'],fields:{tareKg:11111,trainKg:60000}},
+    {reg:'ABC12Y',matches:['B'],fields:{lengthMm:10000,tareKg:8000,ignored:123}},
+    {reg:'ABC12Z',matches:['B','M'],fields:{trainKg:60000}},
+    {reg:'ABC12V',matches:['C'],fields:{tareKg:8000}},
+  ],date,'Fordonskontroll');
+  assert.equal(result.vehicles,1);
+  assert.equal(result.fields,2);
+  assert.equal(result.config.vehicles.A.technical.tareKg,10000);
+  assert.equal(result.config.vehicles.B.technical.trainKg,undefined);
+  assert.deepEqual(result.config.vehicles.B.evidence.tareKg,{origin:'fordonskontrollen',reference:'Fordonskontroll · ABC12Y',verifiedOn:date});
+  assert.equal(result.config.vehicles.C.technical.tareKg,undefined);
+  assert.equal(baseline.vehicles.B.technical.tareKg,undefined);
 });

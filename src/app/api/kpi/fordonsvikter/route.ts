@@ -41,6 +41,24 @@ export async function POST(request: Request) {
     }
 
     const body=await request.json();
+    if (body?.action==='fetch-fordonskontrollen') {
+      if (!access.canManage) return error('Administratörsbehörighet krävs.',403);
+      const {data:{session}}=await access.db.auth.getSession();
+      if (!session) return error('Logga in igen för att hämta fordonsuppgifter.',401);
+      const hub=process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (!hub) return error('Humla Hub saknar serverkonfiguration.',503);
+      const response=await fetch(new URL('/functions/v1/fordonskontrollen-technical-weights',hub),{
+        method:'POST',headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},
+        body:JSON.stringify({tenantId:access.tenantId}),cache:'no-store',signal:AbortSignal.timeout(26000),
+      });
+      const result=await response.json().catch(()=>null);
+      if (!response.ok || !Array.isArray(result?.candidates)) {
+        return error(typeof result?.error==='string'?result.error:'Fordonskontrolls uppgifter kunde inte hämtas.',502);
+      }
+      return Response.json({
+        source:'fordonskontrollen',reference:'Fordonskontroll · Vägtrafikregistret',...result,
+      });
+    }
     if (body?.action==='save') {
       if (!access.canManage) return error('Administratörsbehörighet krävs.',403);
       if (body.version!==workspace.version) return error('Underlaget har ändrats. Ladda om sidan innan du sparar.',409);
