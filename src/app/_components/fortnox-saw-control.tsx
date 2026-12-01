@@ -12,7 +12,7 @@ const date = new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short
 export async function FortnoxSawControl({db,tenant,from,to,months}: {
   db: Awaited<ReturnType<typeof createClient>>; tenant: string; from: string; to: string; months: number[] | null;
 }) {
-  const configured = configuration();
+  const configured = await configuration(tenant).catch(() => false);
   const [fortnox, workify] = await Promise.all([
     configured ? readSawControl(tenant,from,to) : {connected:false,snapshot:null},
     db.rpc('hub_workify_saw_control',{p_tenant:tenant,p_from:from,p_to:to,p_months:months}),
