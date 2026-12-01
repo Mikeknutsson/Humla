@@ -38,7 +38,7 @@ export async function readRoutePlanner(db:Db,tenant:string,today:string):Promise
       .select('document_id,filename,received_at')
       .eq('tenant_id',tenant).eq('status','stored')
       .eq('filename','Rapport.xlsx').ilike('subject','%nbud%')
-      .order('received_at',{ascending:false}).limit(2),
+      .order('received_at',{ascending:false}).limit(1),
     db.from('hub_route_jobs').select('object_id,kind,title,customer,origin,destination,first_date,last_date,weekdays,start_time,end_time,equipment,vehicle,quantity,notes,status')
       .eq('tenant_id',tenant).gte('last_date',from).lte('first_date',to).order('first_date',{ascending:true}).limit(500),
     db.from('hub_objects').select('id,data').eq('tenant_id',tenant).eq('object_type','TransportOrder')
@@ -61,6 +61,13 @@ export async function readRoutePlanner(db:Db,tenant:string,today:string):Promise
       const {data:blob,error:downloadError}=await db.storage.from('hub-documents').download(document.storage_reference);
       if(downloadError||!blob)throw new Error('Rapportfilen kunde inte hämtas från lagringen.');
       offers=stenaReport(new Uint8Array(await blob.arrayBuffer()),file.received_at);
+      // Do not present an old portal export as currently available bids.
+      // Keep the original document in Hub for historical analysis.
+      const received=Date.parse(file.received_at);
+      if(!Number.isFinite(received)||Date.now()-received>48*60*60*1000){
+        reportError='Stenas senaste anbudsrapport är äldre än 48 timmar. Anbuden visas inte som aktuella förrän en ny rapport importerats.';
+        offers=[];
+      }
     }catch(error){reportError=error instanceof Error?error.message:'Rapporten kunde inte tolkas.';}
   }else if(!attachmentsError)reportError='Ingen Stena-anbudsrapport finns i dokumentinkorgen.';
   const hub=(canonical??[]).flatMap(row=>{
