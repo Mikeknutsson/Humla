@@ -18,6 +18,7 @@ export type ReceiptBundle = {
   batches: number;
   pages: number;
   count: number;
+  preliminary?: true;
 };
 
 export type WasteProject = {
@@ -49,7 +50,7 @@ export function prepareWasteProject(data: ProjectSource, bundle: ReceiptBundle |
   const originalUrl = data.source === 'archive' && data.libraryId && /^libfile[_-][a-f0-9]+$/.test(data.libraryId)
     ? `https://chatgpt.com/library?file_id=${data.libraryId}&account_id=personal` : undefined;
 
-  const receipts = bundle && data.libraryId && bundle.count === rows.length
+  const receipts = bundle && data.libraryId && (bundle.preliminary || bundle.count === rows.length)
     ? {...bundle,libraryId:data.libraryId} : undefined;
 
   return {source:data.source, originalUrl, receipts, fields:data.fields, rows, missing};
