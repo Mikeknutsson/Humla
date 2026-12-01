@@ -81,7 +81,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
    const lastDate=nextDay(anchor.date,2);
    const used=new Set(chain.map(j=>j.id));
    const options=all.filter(j=>!used.has(j.id)&&j.date>=anchor.date&&j.date<=lastDate
-     &&j.status!=='cancelled'&&j.origin.trim()&&j.destination.trim()).slice(0,50);
+     &&j.status!=='cancelled'&&j.origin.trim()&&j.destination.trim()).slice(0,150);
    if(options.length===0){setEvaluated(true);setNotice('Inga uppdrag inom tre kalenderdagar efter den valda körningen.');return;}
    setBusy(true);
    try {
@@ -107,7 +107,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
    }finally {setBusy(false);}
  }
  function appendToChain(job:RouteOpportunity){
-   if(!anchor||chain.length>=4)return;
+   if(!anchor||chain.length>=12)return;
    setChain(previous=>[...(previous.length?previous:[anchor]),job]);
    setAnchorId(job.id);setMatches([]);setEvaluated(false);
    setNotice('Lasset är tillagt i körkedjan. Sök från nästa lossningsort för att bygga vidare.');
@@ -253,7 +253,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
          <span>{index+1}</span><div><strong>{job.origin} → {job.destination}</strong>
          <small>{dateLabel(job.date)} · {labels[job.source]} · {getStatus(job)}</small></div>
        </li>)}</ol>
-       {chain.length>=4&&<p>Max fyra körningar per förslag. Starta en ny körkedja för fler.</p>}
+       {chain.length>=12&&<p>Max tolv körningar i den manuella körkedjan.</p>}
      </div>}
      <div className={styles.head}><div><h3>Hitta nästa lass eller returkörning</h3>
        <p>{anchor?anchor.origin+' → '+anchor.destination+' · '+dateLabel(anchor.date):'Välj först en körning i listan ovan.'}</p>
