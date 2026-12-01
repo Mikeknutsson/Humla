@@ -39,7 +39,7 @@ function getStatus(job:RouteOpportunity){return statusLabels[job.status]??job.st
 export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerData;today:string}){
  const router=useRouter();
  const mapsKey=useGoogleMapsKey();
- const [tab,setTab]=useState<'round'|'bank'>('round');
+ const [tab,setTab]=useState<'overview'|'round'|'bank'>('overview');
  const [query,setQuery]=useState('');
  const [sourceFilter,setSourceFilter]=useState<KindFilter>('all');
  const [dateFrom,setDateFrom]=useState(today);
@@ -57,7 +57,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
    const term=query.toLocaleLowerCase('sv-SE').trim();
    return all.filter(job=>{
      if(sourceFilter!=='all'&&job.source!==sourceFilter)return false;
-     if(job.date<dateFrom||job.date>dateTo)return false;
+     if(job.source!=='flexible'&&(job.date<dateFrom||job.date>dateTo))return false;
      return !term||[job.origin,job.destination,job.title,job.customer,job.goods,job.notes,job.reference]
        .join(' ').toLocaleLowerCase('sv-SE').includes(term);
    }).sort((a,b)=>a.date.localeCompare(b.date)||a.origin.localeCompare(b.origin,'sv'));
@@ -143,8 +143,8 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
  const controls=(name:keyof RouteJobInput,value:string)=>
    setForm(prev=>({...prev,[name]:value}));
  return <div className={'content '+styles.workspace}>
-   <div className={styles.formActions}><button type="button" className={tab==='round'?'':'secondary'} onClick={()=>setTab('round')}>Hitta en runda</button><button type="button" className={tab==='bank'?'':'secondary'} onClick={()=>setTab('bank')}>Körningsbank / register</button></div>
-   {tab==='round'?<RoundFinder jobs={all} today={today}/>:<>
+   <div className={styles.formActions}><button type="button" className={tab==='overview'?'':'secondary'} onClick={()=>setTab('overview')}>Översikt / affärsmöjligheter</button><button type="button" className={tab==='round'?'':'secondary'} onClick={()=>setTab('round')}>Hitta en runda</button><button type="button" className={tab==='bank'?'':'secondary'} onClick={()=>setTab('bank')}>Körningsbank / register</button></div>
+   {tab!=='bank'?<RoundFinder key={tab} jobs={all} today={today} automatic={tab==='overview'}/>:<>
    <section className={styles.hero}>
      <div><h2>Gemensam körningsbank</h2><p>Matcha Stenas dagliga anbud med fasta körningar, kända lass och verifierade planerade Humla-ordrar.</p></div>
      <button type="button" onClick={()=>{setForm(startingForm(today));setFormOpen(v=>!v);}}>
