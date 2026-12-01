@@ -221,13 +221,20 @@ export async function fortnoxRequest(accessToken: string, path: string, signal =
   if (!response.ok) {
     const information = (await response.json().catch(() => null))?.ErrorInformation;
     const code = String(information?.code ?? information?.Code ?? '');
-    throw new FortnoxApiError(response.status, /^\d{1,12}$/.test(code) ? code : undefined);
+    const message = information?.message ?? information?.Message;
+    // The provider text is only shown inside the authenticated owner's panel.
+    // Avoid forwarding anything resembling credentials, a URL, or an identifier.
+    const safeMessage = typeof message === 'string' && message.length <= 180 &&
+      /^[\p{L}\s.,:;()!?'-]+$/u.test(message) &&
+      !/\S{25}|token|password|lösenord|secret|hemlighet|auth|credential|bearer/i.test(message)
+      ? message : undefined;
+    throw new FortnoxApiError(response.status, /^\d{1,12}$/.test(code) ? code : undefined, safeMessage);
   }
   return response.json().catch(() => {throw new FortnoxError('provider');});
 }
 
 export class FortnoxApiError extends FortnoxError {
-  constructor(public httpStatus: number, public providerCode?: string) {
+  constructor(public httpStatus: number, public providerCode?: string, public providerMessage?: string) {
     super('provider');
   }
 }
