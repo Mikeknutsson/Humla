@@ -4,6 +4,8 @@ on:
     paths:
       - 'src/app/kpi/transportadministration/ruttplanering/**'
       - 'src/lib/hub/route-*.ts'
+      - 'src/lib/hub/round-schedule.ts'
+      - 'tests/round-schedule.test.mjs'
       - 'src/app/_components/kpi-transport-administration-nav.tsx'
       - 'supabase/migrations/20261130*'
       - '.github/workflows/route-planner-validate.yml'
@@ -17,5 +19,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: node --test tests/round-schedule.test.mjs
       - run: npx tsc --noEmit
       - run: npm run build
