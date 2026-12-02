@@ -14,16 +14,16 @@ const day=(s:string)=>new Intl.DateTimeFormat('sv-SE',{day:'numeric',month:'shor
 export default async function DriverPage({searchParams}:{searchParams:Promise<Record<string,string|undefined>>}){
  const db=await createClient();const {data:{user}}=await db.auth.getUser();if(!user)redirect('/kpi/login');
  const {data:member}=await db.from('hub_tenant_members').select('tenant_id,role').eq('user_id',user.id).eq('status','active').maybeSingle();
- if(!member)return <section className={styles.driverPage}><h1>Ingen aktiv arbetsyta</h1></section>;
- const q=await searchParams,owner=member.role==='owner',today=stockholmToday(),todayText=`${today.year}-${String(today.month).padStart(2,'0')}-${String(today.day).padStart(2,'0')}`;
- const {data:periodData,error:periodError}=await db.rpc('hub_driver_goal_periods_v1',{p_tenant:member.tenant_id,p_person:owner?q.person??null:null});
+ if(member?.role!=='owner')redirect(member?.role==='worker'?toolsPath:'/kpi');
+ const q=await searchParams,today=stockholmToday(),todayText=`${today.year}-${String(today.month).padStart(2,'0')}-${String(today.day).padStart(2,'0')}`;
+ const {data:periodData,error:periodError}=await db.rpc('hub_driver_goal_periods_v1',{p_tenant:member.tenant_id,p_person:q.person??null});
  const available=(periodData as DriverAvailablePeriod[]|null)??[];
  let period;try{period=selectDriverPeriod(available,q.period,todayText);} catch{return <section className={styles.driverPage}><h1>Ogiltig period</h1><Link href="/chauffor">Återställ</Link></section>;}
- const person=owner?q.person??null:null;
+ const person=q.person??null;
  if(person&&!/^[0-9a-f-]{36}$/i.test(person))return <section className={styles.driverPage}><h1>Ogiltigt urval</h1></section>;
  const [{data,error},{data:directory},hasTools]=await Promise.all([
  db.rpc('hub_driver_self_v1',{p_tenant:member.tenant_id,p_from:period.from,p_to:period.to,p_person:person}),
- owner?db.rpc('hub_driver_directory_v1',{p_tenant:member.tenant_id}):Promise.resolve({data:null}),
+ db.rpc('hub_driver_directory_v1',{p_tenant:member.tenant_id}),
  vehicleWeightsReadAccess(db,member.tenant_id),
  ]);
  const report=data as DriverReport|null,people=(directory as DriverDirectory|null)?.people??[];
@@ -31,11 +31,11 @@ export default async function DriverPage({searchParams}:{searchParams:Promise<Re
  const ready=!error&&report?.status==='ready';
  return <section className={styles.driverPage}>
  <header className={styles.top}><Link href="/chauffor" className={styles.brand}>humla<span>MIN KÖRNING</span></Link>{hasTools&&<Link href={toolsPath}>Verktyg</Link>}<form action={logout}><button className={styles.logout} aria-label="Logga ut"><LogOut size={18}/></button></form></header>
- {owner&&<aside className={styles.preview}><ShieldCheck size={18}/><div><strong>Förhandsvisning som ägare</strong><p>Välj chaufför för att se den personliga vyn.</p><form method="get"><input type="hidden" name="period" value={period.mode}/><label>Chaufför<select name="person" defaultValue={person??''} required><option value="" disabled>Välj chaufför</option>{people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button>Visa</button></form><Link href="/chauffor/admin">Koppla chaufförskonton <ArrowRight size={14}/></Link> · <Link href="/kpi">Dashboard</Link></div></aside>}
+ <aside className={styles.preview}><ShieldCheck size={18}/><div><strong>Förhandsvisning som ägare</strong><p>Välj chaufför för att se den personliga vyn.</p><form method="get"><input type="hidden" name="period" value={period.mode}/><label>Chaufför<select name="person" defaultValue={person??''} required><option value="" disabled>Välj chaufför</option>{people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button>Visa</button></form><Link href="/chauffor/admin">Koppla chaufförskonton <ArrowRight size={14}/></Link> · <Link href="/kpi">Dashboard</Link></div></aside>
  <div className={styles.intro}><span className={styles.kicker}>DIN VARDAG, DIN UTVECKLING</span><h1>{ready?`Hej ${report.name?.split(' ')[0]??'chaufför'}!`:'Min körning'}</h1><p>Följ fordonets mål, se utvecklingen och hitta nästa steg framåt.</p></div>
  {available.length>0&&<><nav className={styles.periods} aria-label="Välj inläst period">{available.map(p=><Link key={`${p.from}:${p.to}`} href={href(`${p.from}:${p.to}`)} aria-current={period.from===p.from&&period.to===p.to?'page':undefined}>{p.mode==='four-weeks'?'Senaste 4 veckorna':p.mode==='month'?'Månaden':'Senaste veckan'}</Link>)}</nav><p className={styles.dates}>{day(period.from)}–{day(period.to)} · Fram till senaste gemensamt inlästa underlag</p></>}
 
- {error||!report?<article className={styles.card} role="alert"><h2>Underlaget kunde inte hämtas</h2><p>Försök uppdatera sidan. Saknade uppgifter visas inte som dåliga resultat.</p></article>:!ready?<article className={styles.card}><Truck size={32}/><h2>{owner?'Välj en chaufför ovan':'Vi behöver koppla ditt konto'}</h2><p>{owner?'Du kan förhandsvisa chaufförerna innan deras konton kopplas.':'Be Mike koppla ditt konto till din chaufförsprofil. Därefter visas ditt eget underlag här.'}</p></article>:<>
+ {error||!report?<article className={styles.card} role="alert"><h2>Underlaget kunde inte hämtas</h2><p>Försök uppdatera sidan. Saknade uppgifter visas inte som dåliga resultat.</p></article>:!ready?<article className={styles.card}><Truck size={32}/><h2>Välj en chaufför ovan</h2><p>Du kan förhandsvisa chaufförerna innan deras konton kopplas.</p></article>:<>
  <section aria-label="Fordonets mål och utveckling"><h2 className={styles.sectionTitle}>Nästa steg mot målet</h2><p className={styles.source}>Visar hela fordonets valda period. Fordonet är kopplat via din tidrapportering; resultatet är inte en personlig bedömning av dig.</p>
  {!report.vehicle_context?.length?<article className={styles.card}><p>{periodError?'Periodernas fullständighet kunde inte kontrolleras. Försök uppdatera sidan.':'Inget fordonsunderlag kunde kopplas till dina registrerade tider för perioden. Dina tidrapporter visas nedan.'}</p></article>:report.vehicle_context.map((v,i)=><DriverGoalCard key={v.name+i} vehicle={v} annual={report.fiscal_vehicle_context?.find(a=>a.name===v.name)} annualFrom={report.fiscal_from} annualTo={report.fiscal_to} periodFrom={period.from} periodTo={period.to}/>)}
  </section>

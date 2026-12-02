@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {
-  BarChart3, BookOpen, ChevronRight, ClipboardCheck, Database, FileSpreadsheet, FileText,
+  BarChart3, BookOpen, ChevronRight, ClipboardCheck, Construction, Database, FileSpreadsheet, FileText,
   Gauge, LayoutDashboard, PackageCheck, Settings2, Truck, UploadCloud, Users, Wrench,
   type LucideIcon,
 } from 'lucide-react';
@@ -13,7 +13,7 @@ import styles from './dashboard-navigation.module.css';
 import {dashboardTools} from './dashboard-tools';
 
 type Entry = { href:string; label:string; icon:LucideIcon; visible:boolean; overview?:boolean; match?:string };
-type Group = { label:string; icon:LucideIcon; links:Entry[] };
+type Group = { label:string; icon:LucideIcon; links:Entry[]; subgroup?:Group };
 
 export function DashboardNavigation({access,query='',view,costCenter,internalHref,onOverview,onNavigate}:{
   access:DashboardAccess;query?:string;view?:string;costCenter?:string;internalHref?:string;
@@ -43,7 +43,6 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
   const shortcuts:Entry[] = [
     {...link(kpi('overview'),'Översikt',LayoutDashboard,access.read,'overview'),overview:true},
     link('/kpi/mina-enheter',access.owner?'Arbetsledarvyer':'Mitt område',Users,access.foreman),
-    link('/chauffor',access.owner?'Chaufförsvy':'Min körning',Truck,access.driver),
   ];
   const groups:Group[] = [
     {label:'Transportledning',icon:Truck,links:[
@@ -81,7 +80,9 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
       link(withQuery('/kpi/avstamning',selection),'Avstämning & regler',ClipboardCheck,access.read),
       link(kpi('transpa'),'TransPA-underlag',Database,access.manage,'transpa'),
       link(kpi('definitions'),'KPI-guide',BookOpen,access.manage,'definitions'),
-    ]},
+    ], subgroup:{label:'Under uppbyggnad',icon:Construction,links:[
+      link('/chauffor','Chaufförsvyn',Truck,access.owner),
+    ]}},
   ];
   const activeView = view==='kpi' ? (costCenter==='30'?'trucks':costCenter==='20'?'recycling':'kpi') : view;
   function active(entry:Entry) {
@@ -97,13 +98,14 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
         onNavigate();
       }}><Icon size={16}/>{entry.label}</Link>;
   }
-  function group({label,icon:Icon,links}:Group, expanded=false) {
+  function group({label,icon:Icon,links,subgroup}:Group, expanded=false):React.ReactNode {
     const visible=links.filter(entry=>entry.visible);
-    if (!visible.length) return null;
-    const open=expanded||visible.some(active);
+    const nested=subgroup && group(subgroup);
+    if (!visible.length && !nested) return null;
+    const open=expanded||visible.some(active)||subgroup?.links.some(entry=>entry.visible&&active(entry));
     return <details key={label} className={styles.followup} open={open}>
       <summary><Icon size={18}/>{label}<ChevronRight size={16} className={styles.chevron}/></summary>
-      <div className={styles.links}>{visible.map(render)}</div>
+      <div className={styles.links}>{visible.map(render)}{nested}</div>
     </details>;
   }
   return <nav className="nav" aria-label="Vänstermeny">
