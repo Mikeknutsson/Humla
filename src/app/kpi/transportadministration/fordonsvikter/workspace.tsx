@@ -151,6 +151,9 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
           <tbody>{calc.result.units.map(u=><tr key={u.reg}><th>{u.reg}</th><td>{kg(u.registeredKg)}</td><td>{kg(u.registeredPayloadKg)}</td><td>{kg(u.tareKg)}</td>
             <td>{kg(u.carrierKg)}{u.carrierAssumed?' (standard)':''}</td><td>{kg(u.carrierAddedKg)}</td><td>{kg(u.equipmentKg)}</td></tr>)}</tbody></table></div>
           <p>Sammanlagd registrerad totalvikt <strong>{kg(calc.result.registeredKg)}</strong> · Sammanlagd egenvikt <strong>{kg(calc.result.tareKg)}</strong></p>
+          {calc.result.units.map(u=>u.estimatedBogieCapsKg&&<p key={u.reg}>
+            {u.reg} · Preliminära boggitak på BK1 och BK4 · Fram <strong>{kg(u.estimatedBogieCapsKg[0])}</strong> · Bak <strong>{kg(u.estimatedBogieCapsKg[1])}</strong>
+          </p>)}
         </section></>}
     </>}
     {tab===1&&<section className="panel">
