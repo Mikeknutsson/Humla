@@ -21,7 +21,7 @@ export async function navigationForMember(db: Database, tenantId: string, role: 
     waste:manage || (transport && documents),
     weights:manage || weights, tonPrice,
     route:['owner','supervisor','transport_admin'].includes(role),
-    foreman:role==='owner'||role==='supervisor', driver:role==='owner'||role==='worker',
+    foreman:role==='owner'||role==='supervisor',
     owner:role==='owner',
   };
 }
@@ -44,7 +44,6 @@ export const dashboardNavigation = cache(async () => {
 export function availableWorkspace(access: DashboardAccess, fallback?: string) {
   if (access.read) return '/kpi?view=overview';
   if (access.foreman) return '/kpi/mina-enheter';
-  if (access.driver) return '/chauffor';
   if (access.documents) return transportPaths.document;
   if (access.transport) return transportPaths.settlement;
   return fallback ?? toolsPath;
