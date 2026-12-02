@@ -69,10 +69,11 @@ async function runPlanner(jobs, roads) {
   return renderToStaticMarkup(render());
 }
 
-test('en lång tomstart till Vetlanda blir varken en runda eller ett lass att söka', async () => {
+test('ett faktiskt Vetlandalass långt från depån visas separat från rundorna', async () => {
   const html = await runPlanner([job('Vetlanda', 'Pukavik')], {'Pukavik/Vetlanda': 17, 'Vetlanda/Pukavik': 17});
-  assert.match(html, /Ingen runda med tillgängliga lass/);
-  assert.doesNotMatch(html, /Vetlanda|Sök lass|Möjliga returlass/);
+  assert.match(html, /Ingen komplett runda med tillgängliga lass/);
+  assert.match(html, /Vetlanda → Pukavik · 17 tommil till hämtning/);
+  assert.doesNotMatch(html, /Runda 1|Sök lass|Möjliga returlass/);
 });
 
 test('en ensam tillgänglig körning visas från dagen då lasset kan hämtas', async () => {
@@ -82,11 +83,11 @@ test('en ensam tillgänglig körning visas från dagen då lasset kan hämtas', 
   assert.doesNotMatch(html, /Avresa 2026-12-02/);
 });
 
-test('en planerad leverans till Vetlanda kan ge returförslag utan att räknas som en komplett runda', async () => {
+test('en planerad leverans med lång hemsträcka visas med både avvikelse och returbehov', async () => {
   const html = await runPlanner([job('Pukavik', 'Vetlanda')], {'Pukavik/Vetlanda': 17, 'Vetlanda/Pukavik': 17});
-  assert.match(html, /Ingen runda med tillgängliga lass/);
+  assert.match(html, /Runda 1/);
+  assert.match(html, /Över riktvärdet för tomretur, total tomkörningsandel/);
   assert.match(html, /Sök returlass från Vetlanda mot Pukavik/);
-  assert.doesNotMatch(html, /Runda 1/);
 });
 
 test('en känd retur från samma lossningsort får ingå i en komplett runda', async () => {
@@ -97,12 +98,14 @@ test('en känd retur från samma lossningsort får ingå i en komplett runda', a
   assert.match(html, /0 mil tomt/);
 });
 
-test('en lång tomlänk mitt i rundan kringgår inte maxgränsen', async () => {
-  const html = await runPlanner([job('Pukavik', 'Vetlanda'), job('Halmstad', 'Pukavik')], {
+test('en lång tomlänk mellan två verkliga uppdrag märks som en avvikelse', async () => {
+  const html = await runPlanner([job('Pukavik', 'Vetlanda'), job('Halmstad', 'Pukavik', tomorrow)], {
     'Pukavik/Vetlanda': 17, 'Vetlanda/Pukavik': 17,
     'Vetlanda/Halmstad': 18, 'Pukavik/Halmstad': 27, 'Halmstad/Pukavik': 27,
   });
-  assert.doesNotMatch(html, /Runda 1|Halmstad/);
+  assert.match(html, /Halmstad → Pukavik/);
+  assert.match(html, /Över riktvärdet för tomkörning mellan lass/);
+  assert.doesNotMatch(html, /Sök lass/);
 });
 
 test('ett stående flislass kan starta en runda bara om ett annat uppdrag följer', async () => {
@@ -110,7 +113,7 @@ test('ett stående flislass kan starta en runda bara om ett annat uppdrag följe
     const outward = job('Pukavik', town, today, 'flexible');
     const roads = {['Pukavik/'+town]: 17, [town+'/Pukavik']: 17};
     const onlyWoodchips = await runPlanner([outward], roads);
-    assert.match(onlyWoodchips, /Ingen runda med tillgängliga lass/);
+    assert.match(onlyWoodchips, /Ingen komplett runda med tillgängliga lass/);
     assert.doesNotMatch(onlyWoodchips, /Sök returlass|Runda 1/);
 
     const connected = await runPlanner([outward, job(town, 'Pukavik')], roads);
@@ -124,6 +127,35 @@ test('stående lass används aldrig som ett senare uppdrag i rundan', async () =
   const html = await runPlanner([job('Pukavik', 'Vetlanda'), job('Vetlanda', 'Pukavik', today, 'flexible')], {
     'Pukavik/Vetlanda': 17, 'Vetlanda/Pukavik': 17,
   });
-  assert.doesNotMatch(html, /Runda 1/);
-  assert.match(html, /Sök returlass från Vetlanda mot Pukavik/);
+  assert.match(html, /Runda 1 · Avresa 2026-12-02 · 1 uppdrag/);
+  assert.doesNotMatch(html, /Stående möjlighet – bekräfta avrop/);
+});
+
+test('flis kan inleda en runda med längre tomretur när det förkortar vägen till nästa lass', async () => {
+  const html = await runPlanner([job('Pukavik', 'Nybro', today, 'flexible'), job('Kalmar', 'Karlskrona')], {
+    'Pukavik/Nybro': 12, 'Nybro/Pukavik': 12, 'Pukavik/Kalmar': 15, 'Nybro/Kalmar': 3,
+    'Kalmar/Karlskrona': 9, 'Karlskrona/Pukavik': 11,
+  });
+  assert.match(html, /Runda 1 · Avresa 2026-12-02 · 2 uppdrag/);
+  assert.match(html, /Kalmar → Karlskrona/);
+  assert.match(html, /Över riktvärdet för tomretur/);
+});
+
+test('ett stående flislass läggs inte till när nästa lastning ligger närmare depån', async () => {
+  const html = await runPlanner([job('Pukavik', 'Nybro', today, 'flexible'), job('Karlshamn', 'Pukavik')], {
+    'Pukavik/Nybro': 12, 'Nybro/Pukavik': 12, 'Pukavik/Karlshamn': 3,
+    'Nybro/Karlshamn': 11, 'Karlshamn/Pukavik': 15,
+  });
+  assert.match(html, /Runda 1 · Avresa 2026-12-02 · 1 uppdrag/);
+  assert.doesNotMatch(html, /Stående möjlighet – bekräfta avrop/);
+});
+
+test('en runda inom riktvärdena rekommenderas före en runda med lång tomretur', async () => {
+  const html = await runPlanner([job('Pukavik', 'Vetlanda'), job('Karlshamn', 'Pukavik', tomorrow)], {
+    'Pukavik/Vetlanda': 17, 'Vetlanda/Pukavik': 17,
+    'Pukavik/Karlshamn': 3, 'Vetlanda/Karlshamn': 15, 'Karlshamn/Pukavik': 15,
+  });
+  assert.match(html, /Genomförbar avresa <strong>2026-12-03/);
+  assert.match(html, /Runda 1 · Avresa 2026-12-03/);
+  assert.match(html, /Över riktvärdet för tomretur/);
 });
