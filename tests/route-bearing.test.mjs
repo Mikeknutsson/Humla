@@ -1,4 +1,4 @@
-import {transferSearchPoint,transferTrips} from '../src/lib/hub/route-bearing-transfer.ts';
+import {finalBearingRestrictionStart,transferSearchPoint,transferTrips} from '../src/lib/hub/route-bearing-transfer.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {classifyBearing,mostRestrictiveRoadClass,pathMeters} from '../src/lib/hub/route-bearing.ts';
@@ -86,4 +86,16 @@ test('antalet lass avrundas uppåt och redovisas bara vid positiva lasttak',()=>
   assert.equal(transferTrips(15000,40000),1);
   assert.equal(transferTrips(40000,0),null);
   assert.equal(transferTrips(40000,null),null);
+});
+
+
+test('undantag gäller endast en avslutande följd av BK2 och BK3',()=>{
+  const cutoff=(...codes)=>finalBearingRestrictionStart(codes.map(roadClass=>({roadClass})));
+  assert.equal(cutoff(4,2),1);
+  assert.equal(cutoff(1,3),1);
+  assert.equal(cutoff(4,2,5,3,2),3);
+  assert.equal(cutoff(4,2,1),null);
+  assert.equal(cutoff(4,3,0),null);
+  assert.equal(cutoff(2,3),null);
+  assert.equal(cutoff(),null);
 });
