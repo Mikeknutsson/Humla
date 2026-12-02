@@ -1,0 +1,22 @@
+.overview {
+  min-width: 0;
+}
+
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.anchor {
+  scroll-margin-top: 100px;
+}
+
+.overview > details > summary {
+  font-size: 1rem;
+}
+
+.overview > details[open] > summary {
+  margin-bottom: 10px;
+}
