@@ -22,14 +22,12 @@ function Status({status}: {status:keyof typeof statuses}) {
 function ResultCard({bk,result}: {bk:BearingClass;result:WeightResult}) {
   return <section className={`panel ${styles.result}`}>
     <header><h2>{bk}</h2><Status status={result.status}/></header>
-    <div className={styles.mainWeight}>{tonnes(result.payloadKg)}</div>
-    <p>{result.status==='preliminary'?'Preliminärt tak utifrån kända uppgifter':'Nyttolast'} · {kg(result.payloadKg)}</p>
-    <dl><dt>Bruttovikt</dt><dd>{kg(result.grossKg)}</dd>
-      <dt>Begränsande faktor</dt><dd>{result.factor}</dd>
+    {result.payloadKg!==null&&<div className={styles.mainWeight}>{tonnes(result.payloadKg)}</div>}
+    {result.payloadKg!==null&&<p>{result.status==='preliminary'?'Preliminärt lasttak':'Nyttolast'}</p>}
+    <dl>{result.grossKg!==null&&<><dt>Bruttovikt</dt><dd>{kg(result.grossKg)}</dd></>}
+      <dt>{result.grossKg===null?'Orsak':'Viktgräns'}</dt><dd>{result.factor}</dd>
       {result.loadingKg && <><dt>Last på bil / släp</dt><dd>{kg(result.loadingKg[0])} / {kg(result.loadingKg[1])}</dd></>}
     </dl>
-    {result.missing.length>0&&<details><summary>Underlag att komplettera ({result.missing.length})</summary>
-      <ul>{result.missing.map((m,i)=><li key={i}>{m}</li>)}</ul></details>}
   </section>;
 }
 
@@ -154,10 +152,10 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
           <option value="">Enkelbil</option>{trailerOptions}{fixed&&!trailers.some(a=>a.id===fixed.trailer)&&<option value={fixed.trailer}>Fast släp utanför aktiv flotta</option>}</select>
           {fixed&&<small>Fast kombination · {fixed.label}</small>}{noTow&&<small>Lastbilen saknar drag</small>}</label>
         {truck&&(!truckCarrierLocked?<><label>Lastbärare på bil<select value={selectedCarrier} onChange={e=>setCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
-        <label>Faktisk flakvikt på bil (kg)<input type="number" min="0" max="30000" step="1" value={override} onChange={e=>setOverride(e.target.value)}/></label></>:<p>Lastbäraren på bilen ingår i tjänstevikten.</p>)}
+        <label>Faktisk flakvikt på bil (kg)<input type="number" min="0" max="30000" step="1" value={override} onChange={e=>setOverride(e.target.value)}/></label></>:<p>Bilens flak ingår.</p>)}
         {attached&&(!trailerCarrierLocked?<><label>Lastbärare på släp<select value={selectedTrailerCarrier} onChange={e=>setTrailerCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
           <label>Flakens eller containrarnas sammanlagda vikt på släp (kg)<input type="number" min="0" max="30000" step="1" value={trailerOverride} onChange={e=>setTrailerOverride(e.target.value)}/></label></>:
-          <p>{transport==='machine'?'Maskinsläp · inget flaktillägg':'Lastbäraren på släpet ingår i tjänstevikten.'}</p>)}
+          <p>{transport==='machine'?'Maskinsläp · inget flaktillägg':'Släpets flak ingår.'}</p>)}
       </section>
       {calc?.error&&<p role="alert">{calc.error}</p>}
       {truck&&!calc&&<p role="status">Beräknar vikter…</p>}
@@ -221,6 +219,6 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
     {(tab===1||tab===2)&&!fleet&&<p role="status">Hämtar fordonsvikter…</p>}
     {(tab===1||tab===2)&&machineFleet?.error&&<p role="alert">Maskinsläp: {machineFleet.error}</p>}
     {tab===3&&canManage&&<Administration workspace={workspace} today={today}/>}
-    {tab!==3&&<p className={styles.note}>Kontrollera vägens bärighetsklass och lokala begränsningar före färd. Verifierade vikter gäller den redovisade lastfördelningen och utrustningen.</p>}
+    {tab!==3&&<p className={styles.note}>Kontrollera vägens bärighetsklass och lokala viktgränser före färd.</p>}
   </div>;
 }
