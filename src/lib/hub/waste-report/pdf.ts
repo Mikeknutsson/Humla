@@ -11,7 +11,9 @@ const stroke = rgb(.82,.84,.84);
 const yellow = rgb(.98,.77,.12);
 const margin = 36;
 
-export async function renderWasteReport(report: WasteReport | null, archivedReceipts?: {bytes: Uint8Array; pages: number} | null) {
+export async function renderWasteReport(report: WasteReport | null, archivedReceipts?: {bytes: Uint8Array; pages: number} | null, kind: 'waste' | 'gravel' = 'waste') {
+  const gravel = kind === 'gravel';
+  const documentName = gravel ? 'Leveransrapport grusmaterial' : 'Avfallsrapport';
   const doc = await PDFDocument.create();
   const [font, bold, logo] = await Promise.all([
     doc.embedFont(StandardFonts.Helvetica), doc.embedFont(StandardFonts.HelveticaBold),
@@ -19,7 +21,7 @@ export async function renderWasteReport(report: WasteReport | null, archivedRece
   ]);
   const fields = report?.fields ?? blankReport();
   const title = [fields.projectNumber, fields.projectName].filter(Boolean).join(' - ');
-  doc.setTitle(title ? `Avfallsrapport – ${title}` : 'Avfallsrapport - mall');
+  doc.setTitle(title ? `${documentName} – ${title}` : documentName + ' - mall');
   doc.setAuthor('Elleholms Maskin AB');
   let page!: PDFPage;
   let top = 0;
@@ -59,7 +61,9 @@ export async function renderWasteReport(report: WasteReport | null, archivedRece
     page = doc.addPage(wide ? [...landscape] : [...portrait]);
     const mark = logo.scale(125/logo.width);
     page.drawImage(logo,{x:page.getWidth()-margin-mark.width,y:page.getHeight()-32-mark.height,width:mark.width,height:mark.height});
-    text(heading,margin,32,25,true);
+    const headingWidth = page.getWidth()-2*margin-mark.width-14;
+    const headingSize = Math.min(25,25*headingWidth/bold.widthOfTextAtSize(heading,25));
+    text(heading,margin,32,headingSize,true);
     const lines = wrap(subheading,page.getWidth()-2*margin,10);
     lines.forEach((value,i) => text(value,margin,64+i*12,10,false,muted));
     const extra = Math.max(0,lines.length-1)*12;
@@ -110,21 +114,26 @@ export async function renderWasteReport(report: WasteReport | null, archivedRece
   }
 
   const width = portrait[0]-2*margin;
-  const summaryColumns = ['Avfallsfraktion','EWC-kod','Netto kg','Mottagningsanläggning'];
-  const summaryWidths = [183,65,68,width-316];
-  const detailColumns = ['Bilaga','Datum','Fraktion','EWC-kod','Netto kg','Mottagningsanläggning','Fordon','Underlag'];
-  const detailWidths = [44,72,177,70,72,158,64,landscape[0]-2*margin-657];
+  const summaryColumns = gravel ? ['Material','Levererad mängd kg','Levererad mängd ton']
+    : ['Avfallsfraktion','EWC-kod','Netto kg','Mottagningsanläggning'];
+  const summaryWidths = gravel ? [275,124,width-399] : [183,65,68,width-316];
+  const detailColumns = gravel ? ['Bilaga','Datum','Material','Källa','Netto kg','Lastplats','Fordon','Underlag']
+    : ['Bilaga','Datum','Fraktion','EWC-kod','Netto kg','Mottagningsanläggning','Fordon','Underlag'];
+  const detailWidths = gravel ? [44,68,155,88,68,128,62,landscape[0]-2*margin-613]
+    : [44,72,177,70,72,158,64,landscape[0]-2*margin-657];
 
-  newPage('AVFALLSRAPPORT','Sammanställning av avfallsmängder och mottagningsunderlag');
+  newPage(documentName.toLocaleUpperCase('sv-SE'),gravel ? 'Sammanställning av levererade mängder och leveransunderlag'
+    : 'Sammanställning av avfallsmängder och mottagningsunderlag');
   const firstPage = page;
   metadata([
-    ['Projekt',title],['Beställare',fields.customer],['Arbetsplats',fields.address],['Upprättad av',fields.author],
+    ['Projekt',title],['Beställare',fields.customer],[gravel ? 'Leveransplats' : 'Arbetsplats',fields.address],['Upprättad av',fields.author],
     ['Rapportperiod',report ? `${report.from} - ${report.to}` : ''],['Rapportdatum / version',report ? `${fields.date} / ${fields.version}` : ''],
     ['Transportör',fields.carrier],['Organisationsnummer',fields.organisation],
   ]);
   top += 8;
   label('SYFTE OCH UNDERLAG');
-  paragraph('Rapporten sammanställer avfallsmängder enligt projektets våg- och mottagningsunderlag. Mängder anges som nettovikt. Bifogade underlag återfinns sist i rapporten.',width);
+  paragraph(gravel ? 'Rapporten sammanställer levererat grusmaterial för vald period. Vågsedlar och följesedlar bifogas när de finns. Fakturerade mängder redovisas med ett separat utdrag.'
+    : 'Rapporten sammanställer avfallsmängder enligt projektets våg- och mottagningsunderlag. Mängder anges som nettovikt. Bifogade underlag återfinns sist i rapporten.',width);
   top += 4;
   label('SAMMANSTÄLLNING');
   tableHeader(summaryColumns,summaryWidths);
@@ -134,7 +143,8 @@ export async function renderWasteReport(report: WasteReport | null, archivedRece
     newPage('SAMMANSTÄLLNING','Fortsättning · ' + title);
     tableHeader(summaryColumns,summaryWidths);
   }
-  const groups = report?.groups.map(group=>[group.fraction,group.code,formatKg(group.grams),group.receiver])
+  const groups = report?.groups.map(group=>gravel ? [group.fraction,formatKg(group.grams),formatTonnes(group.grams)]
+    : [group.fraction,group.code,formatKg(group.grams),group.receiver])
     ?? Array.from({length:6},()=>['','','','']);
   for (const cells of groups) tableRow(cells,summaryWidths,onCover ? 576 : 775,summaryPage);
   if (!onCover) {
@@ -174,7 +184,7 @@ export async function renderWasteReport(report: WasteReport | null, archivedRece
   text('Namnförtydligande',margin+265,777,7.5,false,muted);
 
   function detailPage() {
-    newPage('TRANSPORT- OCH MOTTAGNINGSUNDERLAG',title || 'Detaljerad redovisning',true);
+    newPage(gravel ? 'LEVERANSUNDERLAG' : 'TRANSPORT- OCH MOTTAGNINGSUNDERLAG',title || 'Detaljerad redovisning',true);
     tableHeader(detailColumns,detailWidths);
   }
   detailPage();
@@ -218,13 +228,19 @@ export async function renderWasteReport(report: WasteReport | null, archivedRece
     }
   }
 
+  const attached = new Set<number>();
   for (const row of report?.rows ?? []) {
-    if (!row.attachment || !row.appendix) continue;
+    if (!row.attachment || !row.appendix || attached.has(row.appendix)) continue;
+    attached.add(row.appendix);
     const file = row.attachment;
-    const description = `Bilaga ${row.appendix} · ${row.date} · Underlag ${row.reference}`;
+    const description = gravel ? `Bilaga ${row.appendix} · Våg- eller följesedel`
+      : `Bilaga ${row.appendix} · ${row.date} · Underlag ${row.reference}`;
     function attachmentPage() {
       newPage('BILAGOR',description);
-      paragraph(`${row.fraction} · ${formatKg(row.grams)} kg · ${row.receiver}`,width);
+      if (gravel) {
+        const references = report?.rows.filter(item => item.appendix === row.appendix).map(item => item.reference) ?? [];
+        paragraph(references.join(' · '),width);
+      } else paragraph(`${row.fraction} · ${formatKg(row.grams)} kg · ${row.receiver}`,width);
     }
     try {
       const bytes = await file.arrayBuffer();
@@ -245,6 +261,22 @@ export async function renderWasteReport(report: WasteReport | null, archivedRece
       }
     } catch {
       throw new Error(`Bilaga ${row.appendix} (${file.name}) kunde inte öppnas. Använd en olåst PDF, JPG eller PNG.`);
+    }
+  }
+  if (gravel) {
+    const invoiceRows = report?.rows.filter(row => row.code === 'Fakturaunderlag') ?? [];
+    const invoiceWidths = [73,215,74,width-362];
+    function invoicePage() {
+      newPage('FAKTURAUTDRAG',`Bilaga ${invoiceRows[0].appendix} · Levererade mängder`);
+      paragraph(title,width);
+      paragraph('Källa: fakturerade materialrader i Workify. Utdraget visar leveransuppgifter och mängder.',width);
+      tableHeader(['Leveransdatum','Material','Mängd kg','Fakturareferens / order'],invoiceWidths);
+    }
+    if (invoiceRows.length) {
+      invoicePage();
+      for (const row of invoiceRows) {
+        tableRow([row.date,row.fraction,formatKg(row.grams),row.reference],invoiceWidths,765,invoicePage);
+      }
     }
   }
   if (!report) {

@@ -6,11 +6,12 @@ export const materialPriceBankPath = '/kpi/transportadministration/prisbank';
 export const deliveryCheckPath = '/kpi/transportadministration/leveranskontroll';
 export const transportDocumentPath = '/kpi/transportadministration/transportdokument';
 export const wasteReportPath = '/kpi/transportadministration/avfallsrapport';
+export const gravelReportPath = '/kpi/transportadministration/grusrapport';
 export const routePlanningPath = '/kpi/transportadministration/ruttplanering';
 export const vehicleWeightsPath = '/kpi/transportadministration/fordonsvikter';
 
 export const transportPaths = {
   settlement:settlementPath, material:materialPath, tonPrice:tonPricePath, priceBank:materialPriceBankPath,
-  delivery:deliveryCheckPath, document:transportDocumentPath, waste:wasteReportPath,
+  delivery:deliveryCheckPath, document:transportDocumentPath, waste:wasteReportPath, gravel:gravelReportPath,
   route:routePlanningPath, weights:vehicleWeightsPath,
 };
