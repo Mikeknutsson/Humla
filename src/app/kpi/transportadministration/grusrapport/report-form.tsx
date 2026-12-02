@@ -20,7 +20,8 @@ async function loadAttachments({project,params}: Lookup) {
   for (const row of project.weighings) {
     const ref = row.archive ? `${row.archive.libraryId}/${row.archive.page}` : row.documentId;
     if (!ref) continue;
-    let file = files.get(ref);
+    const fileKey = row.archive ? ref : row.receiptKey || ref;
+    let file = files.get(fileKey);
     if (!file && row.archive) {
       const {bundle,libraryId,page} = row.archive;
       let original = archives.get(libraryId);
@@ -43,7 +44,7 @@ async function loadAttachments({project,params}: Lookup) {
       const blob = await response.blob();
       file = new File([blob],`Vågsedel_${row.reference}`,{type:blob.type});
     }
-    files.set(ref,file);
+    files.set(fileKey,file);
     attachments.set(row,file);
   }
   return attachments;
@@ -134,7 +135,19 @@ export function GravelReportForm({today,profileName}: {today:string;profileName:
         <button type="button" className={`primary ${styles.fit}`} disabled={!!busy} onClick={() => void download()}>
           <FileDown size={16}/>{busy==='pdf'?'Skapar PDF…':'Ladda ned PDF med underlag'}
         </button>
-      </> : <p>Inga leveranser av grusmaterial med tillgängligt underlag för den valda perioden.</p>}
+      </> : <p>{result.registered.length ? 'Det finns registrerade mängder. Kopplade kvitton eller fakturerade materialrader saknas för perioden.'
+        : 'Inga leveranser av grusmaterial med tillgängligt underlag för den valda perioden.'}</p>}
+      {!!result.registered.length && <>
+        <h3>Registrerat i Workify, för avstämning</h3>
+        <p><strong>{formatTonnes(result.registeredTotal)} ton</strong> på {result.registered.length} orderrader som behöver stämmas av mot kvitton och fakturor.</p>
+        <div className="table-wrap"><table>
+          <thead><tr><th>Datum</th><th>Material</th><th>Mängd (ton)</th><th>Order</th><th>Status</th></tr></thead>
+          <tbody>{result.registered.map((row,index) => <tr key={index}>
+            <td>{row.date}</td><td>{row.material}</td><td>{formatTonnes(row.grams)}</td><td>{row.order ?? '–'}</td>
+            <td>{row.status === 'readyforinvoicing' ? 'Klar för fakturering' : 'Rapporterad'}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </>}
       {result.warnings.map(warning => <p key={warning} role="status">{warning}</p>)}
     </section>}
   </div></div>;
