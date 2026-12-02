@@ -1,5 +1,6 @@
 import {isMunicipality, type DocumentFields, type Location, type Party, type Waste} from './fields';
 import {wasteCodeAt} from './waste-codes';
+import {formatPartyRegistration} from './party-registration';
 
 function record(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Dokumentet innehåller ofullständiga uppgifter.');
@@ -16,13 +17,10 @@ function text(value: unknown, max: number, label: string, required = false) {
 function party(value: unknown, role: string): Party {
   const data = record(value);
   const organisation = text(data.organisation,30,`identifieringsnumret för ${role}`,true);
-  const compact = organisation.replace(/[\s+-]/g,'').toUpperCase();
-  const swedish = /^(\d{6}|\d{8})(\d{4})$/.exec(compact);
-  const taxNumber = /^(?=.*\d)[A-Z0-9 .-]{3,30}$/i.test(organisation);
-  if (!swedish && !taxNumber) {
-    throw new Error(`Ange ett person-, organisations- eller skatteregistreringsnummer för ${role}.`);
+  const formatted = formatPartyRegistration(organisation);
+  if (!formatted) {
+    throw new Error(`Ange ett giltigt person-, organisations- eller skatteregistreringsnummer för ${role}. Nummer som bara innehåller nollor godtas inte.`);
   }
-  const formatted = swedish ? swedish[1] + (organisation.includes('+') ? '+' : '-') + swedish[2] : organisation.toUpperCase();
   return {name:text(data.name,110,`namnet på ${role}`,true),
     address:text(data.address,220,`postadressen för ${role}`,true),organisation:formatted};
 }
