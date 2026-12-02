@@ -1,7 +1,7 @@
 import {stockholmDate} from '@/lib/hub/material-price-bank';
 import {pathMeters,type RoutePoint} from '@/lib/hub/route-bearing';
 import {decodeRoutePath,maxRoutePoints,simplifyRoutePath} from '@/lib/hub/route-bearing-path';
-import {inspectBearing} from '@/lib/hub/route-bearing-nvdb';
+import {inspectBearing,searchBk4Waypoints} from '@/lib/hub/route-bearing-nvdb';
 import {calculateRoadWeights} from '@/lib/hub/vehicle-weights/calculate';
 import {readVehicleWeights,vehicleWeightAccess} from '@/lib/hub/vehicle-weights/data';
 import {defaultCarrier,inScope,vehiclePickerGroup,type Workspace} from '@/lib/hub/vehicle-weights/model';
@@ -46,6 +46,13 @@ export async function POST(request:Request){
     return fail('Rutten kunde inte tolkas.',400);
   }
   const paths=candidates.map(parsePath);
+  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(42000)]);
+  if(input.action==='search-bk4'){
+    const [main]=paths;
+    if(paths.length!==1||!main||main.length>16000)return fail('Huvudrutten kunde inte tolkas.',400);
+    try{return Response.json(await searchBk4Waypoints(main,signal));}
+    catch{return fail('Sökningen efter BK4-omvägar kunde inte slutföras.',503);}
+  }
   try{
     const w=await readVehicleWeights(access);
     const date=stockholmDate();
@@ -58,7 +65,6 @@ export async function POST(request:Request){
     const weights=calculateRoadWeights(w,scenario);
     if(!weights)return fail('Fordonet hittades inte.',404);
     if(weights[1].status==='blocked')return fail(weights[1].factor,422);
-    const signal=AbortSignal.any([request.signal,AbortSignal.timeout(42000)]);
     const routes=await Promise.all(paths.map(async(path)=>{
       if(!path||path.length>16000){
         return {sections:[],problem:'Ruttens geometri kunde inte kontrolleras. Kontrollen stöder svenska rutter på högst 650 km.',limit:null};

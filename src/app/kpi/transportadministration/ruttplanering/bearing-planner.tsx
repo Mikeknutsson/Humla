@@ -13,7 +13,16 @@ type Result={
   sections:BearingSection[];problem?:string;
   limit:{roadClass:RoadClass;payloadKg:number;grossKg:number;factor:string;vehicleStatus:string}|null;
 };
-type Option=Result&{miles:string;driveMinutes:string};
+type Option=Result&{miles:string;driveMinutes:string;detour?:boolean};
+const continuousBk4=(r:Option)=>r.limit!==null&&r.sections.length>0&&r.sections.every(s=>s.roadClass===4||s.roadClass===5);
+function bestBk4(options:Option[]){
+  return options.reduce((best,route,i)=>{
+    if(!continuousBk4(route))return best;
+    if(best===-1)return i;
+    const gain=route.limit!.payloadKg-options[best].limit!.payloadKg;
+    return gain>0||(gain===0&&Number(route.driveMinutes)<Number(options[best].driveMinutes))?i:best;
+  },-1);
+}
 const endpoint='/api/kpi/ruttbarighet';
 const labels:Record<RoadClass,string>={0:'BK1 antagen',1:'BK1',2:'BK2',3:'BK3',4:'BK4',5:'BK4 med villkor'};
 const colors:Record<RoadClass,string>={0:'#617489',1:'#a34f00',2:'#ae1850',3:'#8f2827',4:'#167044',5:'#1a6499'};
@@ -59,6 +68,7 @@ export default function BearingPlanner(){
   const [trailer,setTrailer]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [bk4Notice,setBk4Notice]=useState('');
   const [results,setResults]=useState<Option[]>([]);
   const [selected,setSelected]=useState(0);
   const request=useRef<AbortController|null>(null);
@@ -73,12 +83,14 @@ export default function BearingPlanner(){
   const attached=truckInfo?.fixed??trailer;
   const trailers=vehicles?.filter(v=>v.kind==='trailer'&&(v.id===truckInfo?.fixed||!v.fixed))??[];
   const result=results[selected];
+  const proposed=bestBk4(results);
 
   function changeAddress(setAddress:(address:Address)=>void,address:string,id?:string,point?:Point){
     request.current?.abort();
     setBusy(false);
     setResults([]);
     setError('');
+    setBk4Notice('');
     setAddress({address,id,point});
   }
 
@@ -88,17 +100,43 @@ export default function BearingPlanner(){
     request.current?.abort();
     const controller=new AbortController();
     request.current=controller;
-    setResults([]);setError('');setBusy(true);setSelected(0);
+    setResults([]);setError('');setBk4Notice('');setBusy(true);setSelected(0);
     try{
-      const routes=await googleRouteAlternatives(mapsKey,
-        {...from,address:from.id||from.point?from.address:inSweden(from.address)},
-        {...to,address:to.id||to.point?to.address:inSweden(to.address)});
+      const origin={...from,address:from.id||from.point?from.address:inSweden(from.address)};
+      const destination={...to,address:to.id||to.point?to.address:inSweden(to.address)};
+      const routes=await googleRouteAlternatives(mapsKey,origin,destination);
       if(controller.signal.aborted)return;
       if(!routes.length)throw Error('Google Maps hittade ingen rutt.');
-      const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({truck,trailer:attached||undefined,encodedPaths:routes.map(r=>encodeRoutePath(r.path))}),signal:controller.signal});
-      const evaluated=await readJson<Result[]>(response);
-      if(!controller.signal.aborted)setResults(evaluated.map((r,i)=>({...r,miles:routes[i].miles,driveMinutes:routes[i].driveMinutes})));
+      const post=async<T,>(paths:Point[][],action?:string)=>readJson<T>(await fetch(endpoint,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action,truck,trailer:attached||undefined,encodedPaths:paths.map(encodeRoutePath)}),signal:controller.signal,
+      }));
+      async function evaluate(candidates:typeof routes,detour=false){
+        const evaluated=await post<Result[]>(candidates.map(r=>r.path));
+        return evaluated.map((r,i)=>({...r,miles:candidates[i].miles,driveMinutes:candidates[i].driveMinutes,detour}));
+      }
+      const initial=await evaluate(routes);
+      if(controller.signal.aborted)return;
+      setResults(initial);
+      const direct=bestBk4(initial);
+      if(direct>=0){setSelected(direct);return;}
+      if(!initial.some(r=>r.sections.length))return;
+      setBk4Notice('Söker efter en sammanhängande BK4-väg…');
+      try{
+        const waypointOptions=await post<Point[][]>([routes[0].path],'search-bk4');
+        const alternatives=await Promise.allSettled(waypointOptions.map(via=>googleRouteAlternatives(mapsKey,origin,destination,via)));
+        if(controller.signal.aborted)return;
+        const candidates=alternatives.flatMap(r=>r.status==='fulfilled'?r.value:[]);
+        const detours=candidates.length?(await evaluate(candidates,true)).filter(continuousBk4):[];
+        if(controller.signal.aborted)return;
+        const found=[...initial,...detours];
+        const best=bestBk4(found);
+        setResults(found);
+        if(best>=0)setSelected(best);
+        setBk4Notice(best>=0?'':'Ingen sammanhängande BK4-rutt hittades inom sökområdet.');
+      }catch{
+        if(!controller.signal.aborted)setBk4Notice('Sökningen efter BK4-omvägar kunde inte slutföras.');
+      }
     }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Bärigheten kunde inte kontrolleras.');}
     finally{if(!controller.signal.aborted)setBusy(false);}
   }
@@ -110,10 +148,10 @@ export default function BearingPlanner(){
           placeholder="Gatuadress och ort" autocomplete onChange={(address,id,point)=>changeAddress(setFrom,address,id,point)}/>
         <GoogleAddressField label="Stoppadress" value={to.address} placeId={to.id} point={to.point}
           placeholder="Gatuadress och ort" autocomplete onChange={(address,id,point)=>changeAddress(setTo,address,id,point)}/>
-        <label>Lastbil<select required disabled={busy||!vehicles} value={truck} onChange={e=>{setTruck(e.target.value);setTrailer('');setResults([]);}}>
+        <label>Lastbil<select required disabled={busy||!vehicles} value={truck} onChange={e=>{setTruck(e.target.value);setTrailer('');setResults([]);setBk4Notice('');}}>
           <option value="">Välj lastbil</option><Options items={vehicles?.filter(v=>v.kind==='truck')??[]}/>
         </select></label>
-        <label>Släp<select disabled={busy||!truckInfo||!!truckInfo.fixed||truckInfo.noTow} value={attached} onChange={e=>{setTrailer(e.target.value);setResults([]);}}>
+        <label>Släp<select disabled={busy||!truckInfo||!!truckInfo.fixed||truckInfo.noTow} value={attached} onChange={e=>{setTrailer(e.target.value);setResults([]);setBk4Notice('');}}>
           <option value="">Enkelbil</option><Options items={trailers}/>
           {truckInfo?.fixed&&!trailers.some(v=>v.id===truckInfo.fixed)&&<option value={truckInfo.fixed}>Fast släp utanför aktiv flotta</option>}
         </select></label>
@@ -124,10 +162,13 @@ export default function BearingPlanner(){
     </form>
     {!mapsKey&&<p role="status">Google Maps behöver vara anslutet för att hämta rutter.</p>}
     {error&&<p role="alert" className={styles.notice}>{error}</p>}
+    {bk4Notice&&<p role="status" className={styles.notice}>{bk4Notice}</p>}
+    {proposed>=0&&<p className={styles.notice}><strong>BK4-förslag</strong> · {number.format(Math.floor(results[proposed].limit!.payloadKg/10)/100)} t preliminärt lasttak
+      {results[proposed].sections.some(s=>s.roadClass===5)&&' · BK4 med villkor ingår'}</p>}
     {results.length>0&&<div className={styles.tableScroll}>
       <table className={styles.table}><thead><tr><th>Färdväg</th><th>Preliminärt lasttak</th><th>Avstånd</th><th>Körtid</th><th>Begränsning</th></tr></thead>
         <tbody>{results.map((r,i)=><tr key={i} className={selected===i?styles.selected:undefined}>
-          <th><button type="button" aria-pressed={selected===i} onClick={()=>setSelected(i)}>{i===0?'Huvudrutt':'Alternativ '+i}</button></th>
+          <th><button type="button" aria-pressed={selected===i} onClick={()=>setSelected(i)}>{i===proposed?'BK4-förslag':i===0?'Huvudrutt':r.detour?'BK4-omväg':'Alternativ '+i}</button></th>
           <td>{r.limit?<strong>{number.format(Math.floor(r.limit.payloadKg/10)/100)} t</strong>:'—'}</td>
           <td>{number.format(Number(r.miles))} mil</td><td>{number.format(Math.round(Number(r.driveMinutes)))} min</td>
           <td>{r.limit?labels[r.limit.roadClass]+' · '+r.limit.factor:r.problem}
