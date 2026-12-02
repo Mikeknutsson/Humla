@@ -23,8 +23,7 @@ export default async function Page({searchParams}: {searchParams: Promise<{offer
     ? await Promise.all([readPriceBank(access,true),readGoogleMapsConfig(access.db,access.tenantId),readOffers(access,archivePage,search,trash),readWorkifyMaterialPrices(access),
       revisionId ? openOfferRevision(access,revisionId).catch(() => null) : null])
     : [null,null,null,null,null];
-  return <KpiDetailShell query="" title="Tonpriskalkyl" breadcrumb="Humla Dashboard / Transportadministration" transportAdministration={access?.canManage ? 'ton-price' : false}
-    personal={!access?.canManage || access.transportOnly} personalLink={access && !access.canManage ? {href:'/kpi/mina-enheter',label:'Mina enheter'} : undefined}>
+  return <KpiDetailShell query="" title="Tonpriskalkyl" breadcrumb="Humla / Verktyg">
     {access ? <GoogleMapsProvider browserKey={maps?.browserKey ?? null}>
       {revisionId && !revision && <div className="content"><p role="alert">Offerten kunde inte öppnas. Välj den igen i offertarkivet.</p></div>}
       <TonPriceWorkspace key={revision?.id ?? 'new'} revision={revision ?? undefined}

@@ -2,7 +2,7 @@
 
 import {revalidatePath} from "next/cache";
 import {createClient} from "@/lib/supabase/server";
-import {settlementPath} from "@/app/_components/kpi-transport-administration-nav";
+import {settlementPath} from "@/lib/kpi/transport-paths";
 import {reviewLabels} from "./review";
 
 export async function saveReview(_previous: string, form: FormData): Promise<string> {

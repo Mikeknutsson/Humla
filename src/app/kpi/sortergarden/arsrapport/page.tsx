@@ -15,8 +15,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{year?:s
   const selected=/^[a-f0-9-]{36}$/i.test(params.version??'')?params.version:undefined;
   const [report,archive,maps]=access?await Promise.all([yardReport(access,year,selected?'version':'read',{id:selected}),yardReport(access,year,'archive'),selected?null:readGoogleMapsConfig(access.db,access.tenantId)]):[null,null,null];
   const version=selected?report?.data as (ReportVersion&{rows:Weighing[]})|null:null;
-  return <KpiDetailShell title="Årsrapport Miljöförbundet" breadcrumb="Humla Dashboard / Sortergården" query=""
-    extraNavigation={<Link href="/kpi/import/flintab">Import – Flintab Fordonsvåg</Link>}>
+  return <KpiDetailShell title="Årsrapport Miljöförbundet" breadcrumb="Humla Dashboard / Sortergården" query="">
     <div className="content">
       {!access ? <section className="panel">KPI-administratör krävs för årsrapporten.</section> :
         !report?.data || report.error ? <section className="panel">Rapporten kunde inte hämtas. <Link href="?">Öppna aktuell rapport</Link></section> :

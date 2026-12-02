@@ -15,8 +15,7 @@ export default async function Page() {
   const canUse = access.status === 'ready' &&
     (canManage || await transportWorkspaceAccess(access.db,access.tenantId));
 
-  return <KpiDetailShell title="Skapa Avfallsrapport" query="" breadcrumb="Humla / Transportledning"
-    transportAdministration={canUse ? 'waste-report' : false} personal={!canManage}>
+  return <KpiDetailShell title="Skapa Avfallsrapport" query="" breadcrumb="Humla / Transportledning">
     {canUse && access.status === 'ready'
       ? <WasteReportForm today={stockholmDate()} profileName={access.profileName}/>
       : <div className="content"><section className="panel"><p>Behörighet för Transportledning krävs för att skapa avfallsrapporter.</p></section></div>}

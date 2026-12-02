@@ -18,7 +18,7 @@ export default async function Page() {
     db.rpc('hub_can_manage_transport', {p_tenant_id: member.tenant_id}),
     transportWorkspaceAccess(db, member.tenant_id),
   ]) : [{data: false}, false];
-  if (!member || !allowed) return <KpiDetailShell query="" title={title} breadcrumb="Humla Dashboard / Transportadministration" personal>
+  if (!member || !allowed) return <KpiDetailShell query="" title={title} breadcrumb="Humla Dashboard / Transportadministration">
     <div className="content"><section className="panel"><p>Behörighet saknas för materialkontrollen.</p></section></div>
   </KpiDetailShell>;
   const [mail, saved] = await Promise.all([member.role === 'owner' || transportOnly ? db.from('hub_gmail_attachments')
@@ -32,7 +32,7 @@ export default async function Page() {
     ...file, likely: isJohanssonAttachment(file),
   })).filter(file => !transportOnly || file.likely);
   const attachments = [...candidates.filter(file => file.likely), ...candidates.filter(file => !file.likely)];
-  return <KpiDetailShell query="" title={title} breadcrumb="Humla Dashboard / Transportadministration" transportAdministration="material" personal={transportOnly}>
+  return <KpiDetailShell query="" title={title} breadcrumb="Humla Dashboard / Transportadministration">
     <MaterialWorkspace attachments={attachments} mailAvailable={!!mail} mailError={!!mail?.error} saved={(saved.data ?? []) as DocumentEntry[]} listError={!!saved.error}/>
   </KpiDetailShell>;
 }

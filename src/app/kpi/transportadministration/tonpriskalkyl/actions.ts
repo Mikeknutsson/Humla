@@ -2,7 +2,7 @@
 
 import {revalidatePath} from 'next/cache';
 import {archiveOffer, findArchivedOffer, offerFingerprint, openOfferRevision} from '@/lib/hub/ton-price-offer-archive';
-import {tonPricePath} from '@/app/_components/kpi-transport-administration-nav';
+import {tonPricePath} from '@/lib/kpi/transport-paths';
 
 import {advancedOfferLines, priceQuarryOffer, type OfferDetails, type OfferSection} from '@/lib/hub/ton-price-offer';
 import {maxQuarryOfferJobs, priorJobMaterials, quotedMaterial, sameOfferJob, type OfferRevision, type OfferSnapshot, type QuarryOfferJob, type QuarryOfferSettings} from '@/lib/hub/ton-price-offer-revision';

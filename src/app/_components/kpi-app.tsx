@@ -1,6 +1,4 @@
 "use client";
-import { KpiFollowupNav } from "./kpi-followup-nav";
-import { KpiTransportAdministrationNav } from "./kpi-transport-administration-nav";
 import { KpiDriverCount, type DriverCount } from './kpi-driver-count';
 
 import {requestImport,ImportConnectionError} from "@/lib/kpi/import-request";
@@ -17,6 +15,8 @@ import { KpiCostBreakdown } from "./kpi-cost-breakdown";
 import {NextArticleImport} from "./next-article-import";
 import type {NextArticlePreview} from "@/lib/kpi/next-article-file";
 import {NextProjectImport} from "./next-project-import";
+import {DashboardSidebar} from './dashboard-sidebar';
+import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
 import {KpiWorkspace,KpiSidebarToggle} from './kpi-workspace';
 import workspaceStyles from './kpi-workspace.module.css';
 import { KpiMonthPeriod } from "./kpi-month-period";
@@ -40,12 +40,11 @@ import {analysisHref} from "@/lib/kpi/analysis";
 import { useEffect, useMemo, useState } from "react";
 import {
   BarChart3, CheckCircle2, ChevronRight, Database, FileSpreadsheet, Fuel,
-  Gauge, LayoutDashboard, ListTree, Menu, RefreshCw, Settings2, ShieldCheck, Truck,
-  UploadCloud, Users, WalletCards, X, AlertTriangle,
+  Gauge, LayoutDashboard, ListTree, RefreshCw, ShieldCheck, Truck,
+  UploadCloud, Users, WalletCards, AlertTriangle,
 } from "lucide-react";
 import { DATA_KINDS, suggestMapping, type DataKind, type ParsedRow } from "@/lib/kpi/schema";
 import { parseVehicleRules, resolveVehicle } from "@/lib/kpi/vehicle-rules";
-import { logout } from "../kpi/login/actions";
 import type { AccountMapping } from "@/lib/kpi/account-mapping";
 import type {TranspaEvidence} from './transpa-evidence';
 const TranspaEvidencePanel = dynamic(() => import('./transpa-evidence').then(m => m.TranspaEvidencePanel));
@@ -159,12 +158,13 @@ export type KpiAppProps = {
   from: string;
   to: string;
   canManage: boolean;
+  navigationAccess: DashboardAccess;
   initialView?: "overview" | "kpi" | "import" | "importhistorik" | "definitions" | "accounts" | "units" | "transpa" | "review" | "internal" | "monthly";
   serverIssues?: string[];
   onPeriodChange?: (query:string)=>Promise<void>;
 };
 
-export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, activeFilters, dashboard, overviewPrevious, overviewPeriod, batches, importHistory, units, unitReport, transpaEvidence, transpaVehicleTime, efficiency, hiredCapacity, driverProductivity, hubReviews, tenantName, userName, from, to, canManage, initialView = "kpi", serverIssues = [], onPeriodChange }: KpiAppProps) {
+export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, activeFilters, dashboard, overviewPrevious, overviewPeriod, batches, importHistory, units, unitReport, transpaEvidence, transpaVehicleTime, efficiency, hiredCapacity, driverProductivity, hubReviews, tenantName, userName, from, to, canManage, navigationAccess, initialView = "kpi", serverIssues = [], onPeriodChange }: KpiAppProps) {
   const liveQuery=useSearchParams();
   const financialView=initialView==='overview'||initialView==='kpi';
   const view=financialView?(liveQuery.get('view')==='overview'?'overview':'kpi'):initialView;
@@ -172,9 +172,7 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
     if(!financialView||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
     event.preventDefault();
     window.history.pushState(null,'',event.currentTarget.href);
-    setMobileMenu(false);
   }
-  const [mobileMenu, setMobileMenu] = useState(false);
   const [stenaImport, setStenaImport] = useState(() => liveQuery.get("import_source") === "stena");
   const [stenaFile, setStenaFile] = useState<File | null>(null);
   const [stenaBusy, setStenaBusy] = useState(false);
@@ -367,50 +365,11 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
   }
 
   return <div className={`kpi-app ${view==='kpi'?workspaceStyles.kpiPage:''}`}><KpiWorkspace>
-    <aside id="kpi-sidebar" className={`sidebar ${mobileMenu ? "open" : ""}`}>
-      <div className="brand-wrap"><div className="brand-mark">H</div><div><div className="brand">Humla</div><div className="brand-sub">DASHBOARD</div></div><button className="icon-button close-nav" onClick={() => setMobileMenu(false)} aria-label="Stäng meny"><X size={18}/></button></div>
-      <div className="workspace"><span>Arbetsyta</span><strong>{tenantName}</strong></div>
-      <nav className="nav">
-        <Link prefetch={false} className={view === "overview" ? "nav-overview active" : "nav-overview"} href={kpiHref("overview")} onClick={switchFinancialView}><LayoutDashboard size={18}/>Översikt</Link>
-        <KpiFollowupNav query={periodQuery} expanded={view === "kpi"} active={view === "kpi" ? (costCenter === "20" ? "recycling" : costCenter === "30" ? "trucks" : undefined) : undefined} onNavigate={() => setMobileMenu(false)}/>
-        {canManage&&<KpiTransportAdministrationNav onNavigate={() => setMobileMenu(false)}/>}
-        {canManage&&<details className="report-nav-group" style={{margin:"4px 0"}}>
-          <summary style={{display:"flex",alignItems:"center",gap:12,cursor:"pointer",padding:"12px 14px",fontWeight:600,listStyle:"none"}}><Truck size={18}/>Sortergården <ChevronRight size={16} style={{marginLeft:"auto"}}/></summary>
-          <div style={{paddingLeft:18,display:"grid"}}><Link href="/kpi/sortergarden/arsrapport" prefetch={false} onClick={()=>setMobileMenu(false)}><FileSpreadsheet size={18}/>Årsrapport Miljöförbundet</Link></div>
-        </details>}
-        <details className="report-nav-group" open={view === "internal" || view === "monthly"} style={{margin:"4px 0"}}>
-          <summary style={{display:"flex",alignItems:"center",gap:12,cursor:"pointer",padding:"12px 14px",fontWeight:600,listStyle:"none"}}><FileSpreadsheet size={18}/>Rapporter <ChevronRight size={16} style={{marginLeft:"auto"}}/></summary>
-          <div style={{paddingLeft:18,display:"grid"}}>
-          <Link prefetch={false} className={view === "internal" ? "active" : ""} href={kpiHref("internal")} onClick={() => setMobileMenu(false)}><Truck size={18}/>Interna körningar</Link>
-          <Link prefetch={false} className={view === "monthly" ? "active" : ""} href={"/kpi/manadsrapport?"+new URLSearchParams(periodQuery)} onClick={() => setMobileMenu(false)}><FileSpreadsheet size={18}/>Månadsrapport</Link>
-          {canManage&&<Link prefetch={false} href="/kpi/betalningsprognos" onClick={() => setMobileMenu(false)}><FileSpreadsheet size={18}/>Betalningsprognos</Link>}
-          </div>
-        </details>
-        <details className="report-nav-group" open={view === "import" || view === "importhistorik" || view === "review"} style={{margin:"4px 0"}}>
-          <summary style={{display:"flex",alignItems:"center",gap:12,cursor:"pointer",padding:"12px 14px",fontWeight:600,listStyle:"none"}}><Settings2 size={18}/>Administration <ChevronRight size={16} style={{marginLeft:"auto"}}/></summary>
-          <div style={{paddingLeft:18,display:"grid"}}>
-            <Link prefetch={false} className={view === "import" ? "active" : ""} href={kpiHref("import")} onClick={() => setMobileMenu(false)}><UploadCloud size={18}/>Dataimport</Link>
-            {canManage&&<Link prefetch={false} href="/kpi/import/flintab" onClick={()=>setMobileMenu(false)}><UploadCloud size={18}/>Import – Flintab Fordonsvåg</Link>}
-            {canManage&&<Link prefetch={false} className={view === "importhistorik" ? "active" : ""} href={kpiHref("importhistorik")} onClick={() => setMobileMenu(false)}><FileSpreadsheet size={18}/>Importhistorik</Link>}
-            <Link className={view === "review" ? "active" : ""} href={kpiHref("review")} prefetch={false} onClick={() => setMobileMenu(false)}><CheckCircle2 size={17}/>Granskning</Link>
-            <Link href={`/kpi/avstamning?${periodQuery}`} prefetch={false} onClick={() => setMobileMenu(false)}><ShieldCheck size={17}/>Avstämning &amp; regler</Link>
-          </div>
-        </details>
-        {canManage&&<details className="report-nav-group" open={view === "transpa" || view === "definitions"} style={{margin:"4px 0"}}>
-          <summary style={{display:"flex",alignItems:"center",gap:12,cursor:"pointer",padding:"12px 14px",fontWeight:600,listStyle:"none"}}><Settings2 size={18}/>Inställningar <ChevronRight size={16} style={{marginLeft:"auto"}}/></summary>
-          <div style={{paddingLeft:18,display:"grid"}}>
-            <Link href={`/kpi/kontrollpanel?${periodQuery}`} prefetch={false} onClick={() => setMobileMenu(false)}><ListTree size={17}/>Kontrollpanel</Link>
-            <Link className={view === "transpa" ? "active" : ""} href={kpiHref("transpa")} prefetch={false} onClick={() => setMobileMenu(false)}><Database size={17}/>TransPA-underlag</Link>
-            <Link className={view === "definitions" ? "active" : ""} href={kpiHref("definitions")} prefetch={false} onClick={() => setMobileMenu(false)}><Settings2 size={17}/>KPI-guide</Link>
-          </div>
-        </details>}
-      </nav>
-      <div className="sidebar-status"><div className="status-icon"><Database size={17}/></div><div><strong>Datamotor</strong><span>Ansluten</span></div><span className="live-dot"/></div>
-      <div className="user-block"><div className="avatar">{userName.split(" ").map((part) => part[0]).join("").slice(0,2)}</div><div><strong>{userName}</strong><span>KPI-användare</span></div><form action={logout}><button className="logout-button" type="submit">Logga ut</button></form></div>
-    </aside>
+    <DashboardSidebar access={navigationAccess} userName={userName} tenantName={tenantName} query={periodQuery}
+      costCenter={costCenter} view={view} internalHref={kpiHref("internal")} onOverview={switchFinancialView}/>
 
     <main className="app-main">
-      <header className="topbar"><KpiSidebarToggle/><button className="icon-button mobile-nav" onClick={() => setMobileMenu(true)} aria-label="Öppna meny"><Menu size={20}/></button><div><span className="breadcrumb">Humla Dashboard / Transport</span><h1>{view === "monthly" ? "Månadsrapport – Transport" : view === "internal" ? "Interna körningar" : view === "overview" ? "Översikt" : view === "kpi" ? "Enhetsuppföljning" : view === "import" ? "Dataimport" : view === "importhistorik" ? "Importhistorik" : view === "review" ? "Granskning & mappning" : view === "accounts" ? "Kontomappning" : view === "units" ? "Enhetsmappning" : view === "transpa" ? "TransPA-underlag" : "KPI-definitioner"}</h1></div>{canManage&&<Link prefetch={false} className="secondary" href={`/kpi/kontrollpanel?${periodQuery}`}><ListTree size={16}/>Kopplingar & inställningar</Link>}{view!=='monthly'&&<div className="topbar-badge"><ShieldCheck size={16}/>Säker KPI-arbetsyta</div>}</header>
+      <header className="topbar"><KpiSidebarToggle/><div><span className="breadcrumb">Humla Dashboard / Transport</span><h1>{view === "monthly" ? "Månadsrapport – Transport" : view === "internal" ? "Interna körningar" : view === "overview" ? "Översikt" : view === "kpi" ? "Enhetsuppföljning" : view === "import" ? "Dataimport" : view === "importhistorik" ? "Importhistorik" : view === "review" ? "Granskning & mappning" : view === "accounts" ? "Kontomappning" : view === "units" ? "Enhetsmappning" : view === "transpa" ? "TransPA-underlag" : "KPI-definitioner"}</h1></div>{canManage&&<Link prefetch={false} className="secondary" href={`/kpi/kontrollpanel?${periodQuery}`}><ListTree size={16}/>Kopplingar & inställningar</Link>}{view!=='monthly'&&<div className="topbar-badge"><ShieldCheck size={16}/>Säker KPI-arbetsyta</div>}</header>
       {view==='monthly'&&<div className="content"><KpiMonthlyReport query={periodQuery}/></div>}
       {view==='internal'&&<div className="content"><form className="period-form"><input type="hidden" name="view" value="internal"/><label>Från<input type="date" name="from" defaultValue={from}/></label><label>Till<input type="date" name="to" defaultValue={to}/></label><button>Visa period</button></form><details className="kpi-help"><summary>Om period och urval</summary><p>Urval: {from} – {to}{monthPeriod?` · månader ${monthPeriod.months.join(', ')}`:''}. Fliken visar Entreprenad → Transport och Entreprenad → Sortergården; övriga Dashboard-filter påverkar inte dessa summor.</p></details><InternalTransfers query={periodQuery} canManage={canManage}/></div>}
       {(view === "overview" || view === "kpi") && <div className="content">{monthPeriod ? <KpiMonthPeriod onReportChange={onPeriodChange} period={monthPeriod} costCenter={costCenter} costCenters={dashboard.cost_centers??[]} groups={dashboard.group_options??[]} unitName={dashboard.economic_units?.find(u=>u.key===activeFilters?.unit)?.label}/> : <form className="period-form"><input type="hidden" name="from" value={from}/><input type="hidden" name="to" value={to}/><input type="hidden" name="view" value={view}/><KpiCostCenterFilter value={costCenter} options={dashboard.cost_centers??[]}/><input type="hidden" name="cost_center" value={costCenter}/><button>Visa</button></form>}{costCenter&&<details className="kpi-help"><summary>Om kostnadsställets fördelning</summary><p>Projektregistrets kopplingar gäller från {dashboard.classification_valid_from??"registrerad giltighetsdag"}. Hela belopp följer daterade kopplingar. Osäkra kostnadsställen ligger under Ej klassificerat. Importer, granskning och administration gäller hela arbetsytan.</p></details>}{numeric(dashboard.unclassified_summary?.rows)>0&&<details className="kpi-help kpi-help-warning"><summary>Ej klassificerade kostnadsställen ({numeric(dashboard.unclassified_summary?.rows)})</summary><p><Link prefetch={false} href={`/kpi/analys?${periodQuery.replace(/&cost_center=[^&]*/,"")}&cost_center=unclassified`}>Ej klassificerat kostnadsställe: {currency.format(numeric(dashboard.unclassified_summary?.revenue))} intäkter · {currency.format(numeric(dashboard.unclassified_summary?.cost))} kostnader</Link>. Dessa belopp ingår i Alla kostnadsställen och inväntar säker fördelning.</p></details>}{scopedOperationsUnavailable&&<details className="kpi-help"><summary>Timnyckeltal saknar underlag</summary><p>Beläggning, kapacitet och timnyckeltal per kostnadsställe inväntar verifierad fördelning. Finansiella belopp är beräknade i Hubben.</p></details>}</div>}

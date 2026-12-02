@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import {redirect} from 'next/navigation';
 import {CheckCircle2,Truck,LogOut,ArrowRight,ShieldCheck} from 'lucide-react';
+import {toolsPath} from '@/lib/kpi/transport-paths';
+import {vehicleWeightsReadAccess} from '@/lib/hub/vehicle-weights/access';
 import {createClient} from '@/lib/supabase/server';
 import {stockholmToday} from '@/lib/kpi/period';
 import {selectDriverPeriod,type DriverAvailablePeriod,type DriverReport,type DriverDirectory} from '@/lib/hub/driver-self';
@@ -19,15 +21,16 @@ export default async function DriverPage({searchParams}:{searchParams:Promise<Re
  let period;try{period=selectDriverPeriod(available,q.period,todayText);} catch{return <section className={styles.driverPage}><h1>Ogiltig period</h1><Link href="/chauffor">Återställ</Link></section>;}
  const person=owner?q.person??null:null;
  if(person&&!/^[0-9a-f-]{36}$/i.test(person))return <section className={styles.driverPage}><h1>Ogiltigt urval</h1></section>;
- const [{data,error},{data:directory}]=await Promise.all([
+ const [{data,error},{data:directory},hasTools]=await Promise.all([
  db.rpc('hub_driver_self_v1',{p_tenant:member.tenant_id,p_from:period.from,p_to:period.to,p_person:person}),
  owner?db.rpc('hub_driver_directory_v1',{p_tenant:member.tenant_id}):Promise.resolve({data:null}),
+ vehicleWeightsReadAccess(db,member.tenant_id),
  ]);
  const report=data as DriverReport|null,people=(directory as DriverDirectory|null)?.people??[];
  const href=(mode:string)=>'/chauffor?'+new URLSearchParams({period:mode,...(person?{person}:{})});
  const ready=!error&&report?.status==='ready';
  return <section className={styles.driverPage}>
- <header className={styles.top}><Link href="/chauffor" className={styles.brand}>humla<span>MIN KÖRNING</span></Link><form action={logout}><button className={styles.logout} aria-label="Logga ut"><LogOut size={18}/></button></form></header>
+ <header className={styles.top}><Link href="/chauffor" className={styles.brand}>humla<span>MIN KÖRNING</span></Link>{hasTools&&<Link href={toolsPath}>Verktyg</Link>}<form action={logout}><button className={styles.logout} aria-label="Logga ut"><LogOut size={18}/></button></form></header>
  {owner&&<aside className={styles.preview}><ShieldCheck size={18}/><div><strong>Förhandsvisning som ägare</strong><p>Välj chaufför för att se den personliga vyn.</p><form method="get"><input type="hidden" name="period" value={period.mode}/><label>Chaufför<select name="person" defaultValue={person??''} required><option value="" disabled>Välj chaufför</option>{people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button>Visa</button></form><Link href="/chauffor/admin">Koppla chaufförskonton <ArrowRight size={14}/></Link> · <Link href="/kpi">Dashboard</Link></div></aside>}
  <div className={styles.intro}><span className={styles.kicker}>DIN VARDAG, DIN UTVECKLING</span><h1>{ready?`Hej ${report.name?.split(' ')[0]??'chaufför'}!`:'Min körning'}</h1><p>Följ fordonets mål, se utvecklingen och hitta nästa steg framåt.</p></div>
  {available.length>0&&<><nav className={styles.periods} aria-label="Välj inläst period">{available.map(p=><Link key={`${p.from}:${p.to}`} href={href(`${p.from}:${p.to}`)} aria-current={period.from===p.from&&period.to===p.to?'page':undefined}>{p.mode==='four-weeks'?'Senaste 4 veckorna':p.mode==='month'?'Månaden':'Senaste veckan'}</Link>)}</nav><p className={styles.dates}>{day(period.from)}–{day(period.to)} · Fram till senaste gemensamt inlästa underlag</p></>}
