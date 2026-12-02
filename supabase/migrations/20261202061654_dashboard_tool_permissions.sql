@@ -2,7 +2,7 @@ insert into public.hub_permissions (code, name, description)
 values ('vehicle_weights.use', 'Använd Fordonsvikter', 'Visa fordonsvikter och beräkna lastkapacitet.')
 on conflict (code) do nothing;
 
-create function private.hub_can_use_vehicle_weights(p_tenant_id uuid)
+create or replace function private.hub_can_use_vehicle_weights(p_tenant_id uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1
@@ -19,7 +19,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
   );
 $$;
 
-create function public.hub_can_use_vehicle_weights(p_tenant_id uuid)
+create or replace function public.hub_can_use_vehicle_weights(p_tenant_id uuid)
 returns boolean language sql stable security invoker set search_path = '' as $$
   select private.hub_can_use_vehicle_weights(p_tenant_id);
 $$;
@@ -30,6 +30,7 @@ declare
   definition text := pg_get_functiondef('private.hub_vehicle_weight_workspace(uuid)'::regprocedure);
   updated text;
 begin
+  if strpos(definition, 'not private.hub_can_use_vehicle_weights(p_tenant)') > 0 then return; end if;
   updated := replace(definition,
     'not (
     can_manage or coalesce(public.hub_has_permission(p_tenant,''transport.workspace.manage''),false)
@@ -40,7 +41,7 @@ begin
 end
 $migration$;
 
-create function private.hub_vehicle_weights_member_access(p_tenant_id uuid)
+create or replace function private.hub_vehicle_weights_member_access(p_tenant_id uuid)
 returns table (user_id uuid, allowed boolean) language plpgsql stable security definer set search_path = '' as $$
 begin
   if not exists (
@@ -54,12 +55,12 @@ begin
 end;
 $$;
 
-create function public.hub_vehicle_weights_member_access(p_tenant_id uuid)
+create or replace function public.hub_vehicle_weights_member_access(p_tenant_id uuid)
 returns table (user_id uuid, allowed boolean) language sql stable security invoker set search_path = '' as $$
   select * from private.hub_vehicle_weights_member_access(p_tenant_id);
 $$;
 
-create function private.hub_set_vehicle_weights_member_access(p_tenant_id uuid, p_user_id uuid, p_allowed boolean)
+create or replace function private.hub_set_vehicle_weights_member_access(p_tenant_id uuid, p_user_id uuid, p_allowed boolean)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if not exists (
@@ -83,7 +84,7 @@ begin
 end;
 $$;
 
-create function public.hub_set_vehicle_weights_member_access(p_tenant_id uuid, p_user_id uuid, p_allowed boolean)
+create or replace function public.hub_set_vehicle_weights_member_access(p_tenant_id uuid, p_user_id uuid, p_allowed boolean)
 returns void language sql security invoker set search_path = '' as $$
   select private.hub_set_vehicle_weights_member_access(p_tenant_id,p_user_id,p_allowed);
 $$;
