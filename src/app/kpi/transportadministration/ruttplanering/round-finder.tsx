@@ -97,14 +97,10 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
     for(let depth=0;depth<Math.min(14,Math.max(4,days*3))&&beam.length;depth++){
      const next:Round[]=[];
      for(const state of beam){
-      const used=new Map<string,number>();
-      for(const j of state.jobs){const id=j.source==='flexible'?(j.reference??j.id):j.id;used.set(id,(used.get(id)??0)+1);}
-      // An unquantified standing load is usable only once; confirmed quantities cap repetition.
-      const options=candidates.filter(({job:j,originalDay,offsets})=>{
-        const id=j.source==='flexible'?(j.reference??j.id):j.id;
-        const available=j.source==='flexible'?Math.min(20,Math.max(1,j.quantity??1)):1;
-        return (used.get(id)??0)<available&&offsets.some(shift=>depth===0?originalDay+shift===0:originalDay+shift>=state.clock.day);
-      });
+      const used=new Set(state.jobs.map(job=>job.id));
+      const options=candidates.filter(({job,originalDay,offsets})=>
+        !used.has(job.id)&&(depth===0||job.source!=='flexible')&&
+        offsets.some(shift=>depth===0?originalDay+shift===0:originalDay+shift>=state.clock.day));
       await matrix(state.place,options.map(({job})=>job.origin));
       const limit=depth===0?firstLimit:linkLimit;
       const nearby=options.flatMap(option=>{
@@ -131,7 +127,8 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
          'Lastad körning '+j.origin+' → '+j.destination);if(!unload)continue;
        const n:Round={departureDate:date,legs:[...state.legs,{empty:a.miles,loaded:b.miles,minutes:a.minutes+b.minutes+60,deliveryDate:dateAdd(date,unload.clock.day),dateShift:j.source==='stena'?offset:0}],jobs:[...state.jobs,j],clock:unload.clock,stops:[...state.stops,...load.stops,...unload.stops],empty:state.empty+a.miles,loaded:state.loaded+b.miles,driving:state.driving+a.minutes+b.minutes,place:j.destination};
        next.push(n);
-       if(!home)continue;
+       // A standing load only positions the truck for the next registered job.
+       if(j.source==='flexible'||!home)continue;
        if(home.miles>homeLimit){
         // A return opportunity inherits an actual outbound job and needs time for handling.
         const loadReturn=scheduleStep(n.clock,{miles:0,minutes:0},rules,true,'Lasta retur');
@@ -196,7 +193,7 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
   a.round.empty-b.round.empty||a.paidHours-b.paidHours||
   a.round.legs.filter(l=>l.dateShift!==0).length-b.round.legs.filter(l=>l.dateShift!==0).length||
   b.round.jobs.length-a.round.jobs.length)[0];
- return <section className={styles.formCard}><h2>{automatic?'Dagens rekommendationer':'Hitta en runda'}</h2><p>Automatisk sökning bland Stena-anbud, stående lass, fasta och övriga körningar. Utan valt startlass. Kalkylgrund: BK1, minst 34 ton per lass, kalkylsnitt 65 km/h, max 80 km/h. Google Maps verifierar inte BK1-farbarhet.</p>{automatic&&<div className={styles.stats}><div><span>Tillgängliga anbud</span><strong>{jobs.filter(j=>j.source==='stena'&&j.date>=today&&!['cancelled','reserved'].includes(j.status)).length}</strong></div><div><span>Rundalternativ</span><strong>{rounds.length}</strong></div><div><span>Returbehov</span><strong>{gaps.length}</strong></div><div><span>Bästa lastandel</span><strong>{rounds.length?fmt(Math.max(...rounds.map(r=>100*r.loaded/Math.max(.001,r.loaded+r.empty))))+' %':'–'}</strong></div></div>}<div className={styles.formGrid}>
+ return <section className={styles.formCard}><h2>{automatic?'Dagens rekommendationer':'Hitta en runda'}</h2><p>Sökning bland Stena-anbud, fasta och övriga körningar. Stående lass används som startlass när de ansluter till ett annat uppdrag. Kalkylgrund: BK1, minst 34 ton per lass, kalkylsnitt 65 km/h, max 80 km/h. Google Maps verifierar inte BK1-farbarhet.</p>{automatic&&<div className={styles.stats}><div><span>Tillgängliga anbud</span><strong>{jobs.filter(j=>j.source==='stena'&&j.date>=today&&!['cancelled','reserved'].includes(j.status)).length}</strong></div><div><span>Rundalternativ</span><strong>{rounds.length}</strong></div><div><span>Returbehov</span><strong>{gaps.length}</strong></div><div><span>Bästa lastandel</span><strong>{rounds.length?fmt(Math.max(...rounds.map(r=>100*r.loaded/Math.max(.001,r.loaded+r.empty))))+' %':'–'}</strong></div></div>}<div className={styles.formGrid}>
  <label>Tidigaste avresedag<input type="date" value={date} onChange={e=>D(e.target.value)}/></label>
  <label>Planeringsperiod<select value={days} onChange={e=>{const d=Number(e.target.value);Y(d);N(d-1);}}>{[1,2,3,4,5,6,7].map(n=><option key={n} value={n}>{n===1?'Endagsrunda':n===2?'1–2 dagar':'Upp till '+n+' dagar'}</option>)}</select></label>
  <label><input type="checkbox" checked={nights>0} disabled={days===1} onChange={e=>N(e.target.checked?days-1:0)}/> Tillåt övernattning</label>

@@ -104,3 +104,26 @@ test('en lång tomlänk mitt i rundan kringgår inte maxgränsen', async () => {
   });
   assert.doesNotMatch(html, /Runda 1|Halmstad/);
 });
+
+test('ett stående flislass kan starta en runda bara om ett annat uppdrag följer', async () => {
+  for (const town of ['Vetlanda', 'Nybro']) {
+    const outward = job('Pukavik', town, today, 'flexible');
+    const roads = {['Pukavik/'+town]: 17, [town+'/Pukavik']: 17};
+    const onlyWoodchips = await runPlanner([outward], roads);
+    assert.match(onlyWoodchips, /Ingen runda med tillgängliga lass/);
+    assert.doesNotMatch(onlyWoodchips, /Sök returlass|Runda 1/);
+
+    const connected = await runPlanner([outward, job(town, 'Pukavik')], roads);
+    assert.match(connected, /Runda 1 · Avresa 2026-12-02 · 2 uppdrag/);
+    assert.match(connected, /Stående möjlighet – bekräfta avrop/);
+    assert.match(connected, /0 mil tomt/);
+  }
+});
+
+test('stående lass används aldrig som ett senare uppdrag i rundan', async () => {
+  const html = await runPlanner([job('Pukavik', 'Vetlanda'), job('Vetlanda', 'Pukavik', today, 'flexible')], {
+    'Pukavik/Vetlanda': 17, 'Vetlanda/Pukavik': 17,
+  });
+  assert.doesNotMatch(html, /Runda 1/);
+  assert.match(html, /Sök returlass från Vetlanda mot Pukavik/);
+});
