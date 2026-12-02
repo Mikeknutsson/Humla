@@ -49,6 +49,7 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
     {label:'Transportledning',icon:Truck,links:[
       link(paths.document,'Transportdokument',FileText,access.documents),
       link(paths.waste,'Skapa avfallsrapport',FileSpreadsheet,access.waste),
+      link(paths.gravel,'Leveransrapport grusmaterial',FileSpreadsheet,access.waste),
       link(paths.settlement,'Avräkningskontroll',ClipboardCheck,access.transport),
       link(paths.material,'Materialkontroll Johanssons',PackageCheck,access.transport),
       link(paths.priceBank,'Prisbank',Database,access.transport),

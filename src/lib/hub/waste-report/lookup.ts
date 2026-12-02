@@ -60,11 +60,15 @@ export async function downloadWasteReceipts(project: WasteProject) {
   const source = project.receipts;
   if (!source) return null;
 
+  return downloadReceiptBundle(project.fields.projectNumber,source);
+}
+
+export async function downloadReceiptBundle(projectNumber: string, source: ReceiptBundle & {libraryId: string}) {
   const bytes = new Uint8Array(source.size);
   let offset = 0;
   for (let part = 0; part < source.batches; part++) {
     const params = new URLSearchParams({
-      projekt:project.fields.projectNumber, arkiv:source.libraryId, summa:source.sha256, del:String(part),
+      projekt:projectNumber, arkiv:source.libraryId, summa:source.sha256, del:String(part),
     });
     const response = await fetch(`${wasteLookupPath}?${params}`,{cache:'no-store'});
     if (!response.ok) throw new Error('Kvittona kunde inte hämtas. Hämta projektet igen och försök på nytt.');
