@@ -1,5 +1,6 @@
 import {stockholmDate} from '@/lib/hub/material-price-bank';
 import {pathMeters,type RoutePoint} from '@/lib/hub/route-bearing';
+import {decodeRoutePath,maxRoutePoints,simplifyRoutePath} from '@/lib/hub/route-bearing-path';
 import {inspectBearing} from '@/lib/hub/route-bearing-nvdb';
 import {calculate} from '@/lib/hub/vehicle-weights/calculate';
 import {readVehicleWeights,vehicleWeightAccess} from '@/lib/hub/vehicle-weights/data';
@@ -11,8 +12,13 @@ const fail=(error:string,status:number)=>Response.json({error},{status});
 const active=(w:Workspace)=>w.assets.filter(a=>a.status==='active'&&inScope(a,w.config));
 const validPoint=(p:RoutePoint)=>p&&Number.isFinite(p.lat)&&p.lat>=54&&p.lat<=70&&
   Number.isFinite(p.lng)&&p.lng>=10&&p.lng<=25;
-const validPath=(path:unknown):path is RoutePoint[]=>Array.isArray(path)&&path.length>=2&&path.length<=6000&&
-  path.every(validPoint)&&pathMeters(path)>0&&pathMeters(path)<=650000;
+const maxBodyBytes=3500000;
+function parsePath(value:unknown){
+  const path=typeof value==='string'?decodeRoutePath(value):value;
+  if(!Array.isArray(path)||path.length<2||path.length>maxRoutePoints||!path.every(validPoint))return null;
+  const length=pathMeters(path);
+  return length>0&&length<=650000?simplifyRoutePath(path):null;
+}
 
 export async function GET(){
   const access=await vehicleWeightAccess();
@@ -30,14 +36,16 @@ export async function GET(){
 export async function POST(request:Request){
   const access=await vehicleWeightAccess();
   if(access.status!=='ready')return fail('Behörighet till Fordonsvikter krävs.',access.status==='signed-out'?401:403);
-  if(Number(request.headers.get('content-length'))>850000)return fail('Ruttunderlaget är för stort.',413);
+  if(Number(request.headers.get('content-length'))>maxBodyBytes)return fail('Ruttunderlaget är för stort.',413);
   const raw=await request.text();
-  if(raw.length>850000)return fail('Ruttunderlaget är för stort.',413);
+  if(raw.length>maxBodyBytes)return fail('Ruttunderlaget är för stort.',413);
   const input=await Promise.resolve().then(()=>JSON.parse(raw)).catch(()=>null);
+  const candidates:unknown=input?.encodedPaths??input?.paths;
   if(typeof input?.truck!=='string'||(input.trailer!==undefined&&typeof input.trailer!=='string')||
-    !Array.isArray(input.paths)||input.paths.length===0||input.paths.length>3||!input.paths.every(validPath)){
-    return fail('Rutten kunde inte tolkas. Ange svenska adresser och en sträcka på högst 650 km.',400);
+    !Array.isArray(candidates)||candidates.length===0||candidates.length>3){
+    return fail('Rutten kunde inte tolkas.',400);
   }
+  const paths=candidates.map(parsePath);
   try{
     const w=await readVehicleWeights(access);
     const date=stockholmDate();
@@ -52,7 +60,10 @@ export async function POST(request:Request){
     if(standard.BK1.status==='blocked')return fail(standard.BK1.factor,422);
     const conditional=calculate(w,{...scenario,specialBk4:true})!;
     const signal=AbortSignal.any([request.signal,AbortSignal.timeout(42000)]);
-    const routes=await Promise.all(input.paths.map(async(path:RoutePoint[])=>{
+    const routes=await Promise.all(paths.map(async(path)=>{
+      if(!path||path.length>16000){
+        return {sections:[],problem:'Ruttens geometri kunde inte kontrolleras. Kontrollen stöder svenska rutter på högst 650 km.',limit:null};
+      }
       try{
         const sections=await inspectBearing(path,signal);
         const codes=new Set(sections.map(s=>s.roadClass));

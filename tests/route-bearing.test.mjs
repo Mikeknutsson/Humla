@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {classifyBearing,pathMeters} from '../src/lib/hub/route-bearing.ts';
+import {decodeRoutePath,encodeRoutePath,simplifyRoutePath,maxRoutePoints} from '../src/lib/hub/route-bearing-path.ts';
 
 const point=(east,north=0)=>({lat:56+north/111195,lng:14+east/(111195*Math.cos(56*Math.PI/180))});
 test('a short BK1 interruption is retained between BK4 sections',()=>{
@@ -33,4 +34,27 @@ test('nearby aligned roads with lower or unknown bearing are handled conservativ
     assert.equal(classifyBearing(path,[road,{roadClass:code,path:[point(0,5),point(100,5)]}])[0].roadClass,code);
   }
   assert.equal(classifyBearing(path,[road,{roadClass:1,path:[point(0,14),point(100,14)]}])[0].roadClass,4);
+});
+
+test('three detailed road alternatives fit in the request without cutting the routes',()=>{
+  const routes=Array.from({length:3},(_,route)=>Array.from({length:10500},(_,i)=>
+    point(i*16,route*18+Math.sin(i/200)*300)));
+  assert.ok(JSON.stringify({paths:routes}).length>850000);
+  const encodedPaths=routes.map(encodeRoutePath);
+  assert.ok(JSON.stringify({encodedPaths}).length<250000);
+  for(const [i,encoded] of encodedPaths.entries()){
+    const points=decodeRoutePath(encoded);
+    assert.equal(points.length,routes[i].length);
+    assert.ok(points.every((p,j)=>Math.abs(p.lat-routes[i][j].lat)<0.000001&&Math.abs(p.lng-routes[i][j].lng)<0.000001));
+    const simplified=simplifyRoutePath(points);
+    assert.deepEqual([simplified[0],simplified.at(-1)],[points[0],points.at(-1)]);
+    assert.ok(simplified.length<points.length/8);
+  }
+  assert.equal(decodeRoutePath('?'),null);
+  assert.equal(decodeRoutePath(encodeRoutePath(Array(maxRoutePoints+1).fill(point(0)))),null);
+});
+
+test('simplification keeps turns, loop backs, and starts and stops',()=>{
+  const path=[point(0),point(60),point(20),point(100),point(100,50),point(100,100)];
+  assert.deepEqual(simplifyRoutePath(path),[path[0],path[1],path[2],path[3],path.at(-1)]);
 });
