@@ -2,7 +2,7 @@ import {stockholmDate} from '@/lib/hub/material-price-bank';
 import {pathMeters,type RoutePoint} from '@/lib/hub/route-bearing';
 import {decodeRoutePath,maxRoutePoints,simplifyRoutePath} from '@/lib/hub/route-bearing-path';
 import {inspectBearing} from '@/lib/hub/route-bearing-nvdb';
-import {calculate} from '@/lib/hub/vehicle-weights/calculate';
+import {calculateRoadWeights} from '@/lib/hub/vehicle-weights/calculate';
 import {readVehicleWeights,vehicleWeightAccess} from '@/lib/hub/vehicle-weights/data';
 import {defaultCarrier,inScope,vehiclePickerGroup,type Workspace} from '@/lib/hub/vehicle-weights/model';
 
@@ -51,14 +51,13 @@ export async function POST(request:Request){
     const date=stockholmDate();
     const transport=w.config.vehicles[input.trailer]?.machineOnly?'machine':'material';
     const scenario={
-      truck:input.truck,trailer:input.trailer,date,transport,
+      truck:input.truck,trailer:input.trailer,date,transport,specialBk4:false,
       truckCarrier:defaultCarrier(w,input.truck,transport),
       trailerCarrier:input.trailer?defaultCarrier(w,input.trailer,transport):undefined,
     } as const;
-    const standard=calculate(w,{...scenario,specialBk4:false});
-    if(!standard)return fail('Fordonet hittades inte.',404);
-    if(standard.BK1.status==='blocked')return fail(standard.BK1.factor,422);
-    const conditional=calculate(w,{...scenario,specialBk4:true})!;
+    const weights=calculateRoadWeights(w,scenario);
+    if(!weights)return fail('Fordonet hittades inte.',404);
+    if(weights[1].status==='blocked')return fail(weights[1].factor,422);
     const signal=AbortSignal.any([request.signal,AbortSignal.timeout(42000)]);
     const routes=await Promise.all(paths.map(async(path)=>{
       if(!path||path.length>16000){
@@ -66,15 +65,10 @@ export async function POST(request:Request){
       }
       try{
         const sections=await inspectBearing(path,signal);
-        const codes=new Set(sections.map(s=>s.roadClass));
-        const limits=[
-          ...(codes.has(1)?[{code:1,weight:standard.BK1}]:[]),
-          ...(codes.has(4)?[{code:4,weight:standard.BK4}]:[]),
-          ...(codes.has(5)?[{code:5,weight:conditional.BK4}]:[]),
-        ];
-        const problem=codes.has(0)?'Bärighet saknas eller är osäker på delar av rutten.':
-          codes.has(2)||codes.has(3)?'Rutten innehåller BK2 eller BK3. Fordonskalkylen stöder BK1 och BK4.':
-          !limits.length||limits.some(l=>l.weight.payloadKg===null)?'Fordonsunderlaget räcker inte för ett lasttak.':undefined;
+        const codes=[...new Set(sections.map(s=>s.roadClass))].sort((a,b)=>a-b);
+        const limits=codes.map(code=>({code,weight:weights[code]}));
+        const unresolved=limits.find(l=>l.weight.payloadKg===null);
+        const problem=unresolved?unresolved.weight.factor:!limits.length?'Vägunderlag saknas för rutten.':undefined;
         const lowest=limits.sort((a,b)=>a.weight.payloadKg!-b.weight.payloadKg!)[0];
         return {sections,problem,limit:!problem&&lowest?{
           roadClass:lowest.code,payloadKg:lowest.weight.payloadKg,grossKg:lowest.weight.grossKg,

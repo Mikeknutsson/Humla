@@ -1,4 +1,5 @@
 export type BearingClass = 'BK1' | 'BK4';
+export type RoadBearingClass = BearingClass | 'BK2' | 'BK3';
 export type Transport = 'material' | 'machine';
 export type Origin = 'fordonskontrollen' | 'registration' | 'project' | 'manual';
 

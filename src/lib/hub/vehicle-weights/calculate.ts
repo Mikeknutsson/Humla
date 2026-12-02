@@ -1,5 +1,5 @@
-import {inScope, hasNoSeparateCarrier, materialTrailerCarrier, type Asset, type BearingClass, type Config, type Evidence, type Pair, type Profile, type Scenario, type Technical, type VehicleDetails, type Workspace} from './model';
-import {groupKg, inWinter, minimumGap, tableKg} from './rules';
+import {inScope, hasNoSeparateCarrier, materialTrailerCarrier, type Asset, type RoadBearingClass, type Config, type Evidence, type Pair, type Profile, type Scenario, type Technical, type VehicleDetails, type Workspace} from './model';
+import {axleKg, groupKg, inWinter, minimumGap, tableKg} from './rules';
 
 type Constraint = {x: number; y: number; max: number; label: string};
 type Point = [number, number];
@@ -125,7 +125,24 @@ function missingUnit(unit: Unit) {
   return missing;
 }
 
-function preliminary(units: Unit[], bk: BearingClass, missing: string[], pair?: Pair) {
+// A preliminary calculation can still bound known axle groups without guessing
+// load distribution. Combine non-overlapping axle and group limits.
+function lowerClassAxleCap(bk:'BK2'|'BK3',t:Technical) {
+  const count=t.axleCount??t.axles?.length;
+  if(!count)return undefined;
+  const gaps=t.axleGapsMm?.length===count-1?t.axleGapsMm:undefined;
+  const prefix=[0];
+  for(let n=1;n<=count;n++){
+    const axle=t.axles?.[n-1]?.technicalKg??Infinity;
+    let cap=prefix[n-1]+Math.min(axle,axleKg(bk,false));
+    if(gaps&&n>=2&&gaps[n-2]<2000)cap=Math.min(cap,prefix[n-2]+groupKg(2,gaps[n-2],false,bk));
+    if(gaps&&n>=3&&gaps[n-3]+gaps[n-2]<5000)cap=Math.min(cap,prefix[n-3]+groupKg(3,gaps[n-3]+gaps[n-2],false,bk));
+    prefix.push(cap);
+  }
+  return prefix[count];
+}
+
+function preliminary(units: Unit[], bk: RoadBearingClass, missing: string[], pair?: Pair) {
   const knownSpan = (t: Technical) => t.axleGapsMm?.length && (t.axleCount ?? t.axles?.length) === t.axleGapsMm.length+1
     ? sum(t.axleGapsMm) : undefined;
   const caps = units.map(({technical:t,output},index) => {
@@ -133,6 +150,8 @@ function preliminary(units: Unit[], bk: BearingClass, missing: string[], pair?: 
     if (output.estimatedBogieCapsKg) bounds.push(sum(output.estimatedBogieCapsKg));
     const span=knownSpan(t);
     if (span!==undefined) bounds.push(tableKg(bk,span,index===1));
+    if(bk==='BK2'||bk==='BK3')bounds.push(lowerClassAxleCap(bk,t));
+    if(index===0&&bk==='BK2'&&t.axleCount===2)bounds.push(18000);
     if (index===0 && bk==='BK1' && t.axleCount) bounds.push(t.axleCount===2?18000:t.axleCount===3?28000:32000);
     if (t.tareKg!==undefined && t.registeredPayloadKg!==undefined) bounds.push(t.tareKg+t.registeredPayloadKg);
     const known = bounds.filter(finite);
@@ -144,9 +163,10 @@ function preliminary(units: Unit[], bk: BearingClass, missing: string[], pair?: 
   const empty = total(units.map(u=>u.empty??total([u.technical.tareKg,u.carrierAddedKg])??undefined));
   const train = units.length > 1 ? units[0].technical.trainKg : undefined;
   const tow = units.length > 1 ? units[0].technical.towKg : undefined;
+  const tableLimit={BK1:64000,BK2:51400,BK3:Infinity,BK4:74000}[bk];
   const bounds = [
     {kg:upper ?? Infinity,label:'Kända individuella viktgränser'},
-    {kg:bk === 'BK1' ? 64000 : 74000,label:`Tabellens yttersta gräns ${bk}`},
+    {kg:tableLimit,label:`Tabellens yttersta gräns ${bk}`},
     {kg:train ?? Infinity,label:'Maximal tågvikt'},
     {kg:pair?.couplingKg ?? Infinity,label:'Kopplingsgräns'},
   ];
@@ -193,7 +213,7 @@ function maximize(constraints: Constraint[]): Point | null {
   return null;
 }
 
-function calculateClass(bk: BearingClass, truck: Unit, trailer: Unit | undefined, pair: Pair | undefined, scenario: Scenario): WeightResult {
+function calculateClass(bk: RoadBearingClass, truck: Unit, trailer: Unit | undefined, pair: Pair | undefined, scenario: Scenario): WeightResult {
   const units = trailer ? [truck,trailer] : [truck];
   const missing = units.flatMap(missingUnit);
   const tt = truck.technical;
@@ -264,6 +284,7 @@ function calculateClass(bk: BearingClass, truck: Unit, trailer: Unit | undefined
       if (truckCount===2) weight(group,18000,'BK1, tvåaxlig lastbil');
       else equipmentAllowance(group,truckCount===3?25000:31000,truckCount===3?28000:32000,'BK1, lastbilens axelkonfiguration');
     }
+    if(bk==='BK2'&&unit===truck&&truckCount===2)weight(group,18000,'BK2, tvåaxlig lastbil');
     if (bk==='BK4' && scenario.specialBk4 && unit===truck && !(t.firstRegistered && verified(unit.details?.evidence.firstRegistered) && t.firstRegistered <= '2018-12-31')) {
       equipmentAllowance(group,32000,74000,'BK4 med särskilda villkor, lastbilens dubbelmontage');
     }
@@ -273,13 +294,13 @@ function calculateClass(bk: BearingClass, truck: Unit, trailer: Unit | undefined
       weight(groupAxles,g.technicalKg,`Tekniskt ${g.count===2?'boggitryck':'trippelaxeltryck'} ${name}`);
     }
     for (const i of group) {
-      weight([i],Math.min(axles[i].technicalKg,axles[i].driven?11500:10000),`Axeltryck ${name}, axel ${i-group[0]+1}`);
+      weight([i],Math.min(axles[i].technicalKg,axleKg(bk,Boolean(axles[i].driven))),`Axeltryck ${name}, axel ${i-group[0]+1}`);
       for (const [count,threshold] of [[2,2000],[3,5000]]) {
         if (!group.includes(i+count-1)) continue;
         const groupAxles=axleRange(i,count), span=spans(groupAxles,positions);
         if (span>=threshold) continue;
         const label=`${count===2?'Boggitryck':'Trippelaxeltryck'} ${name}`;
-        const normal=groupKg(count,span,false), enhanced=groupKg(count,span,true);
+        const normal=groupKg(count,span,false,bk), enhanced=groupKg(count,span,true,bk);
         if (normal!==enhanced && unit===truck) equipmentAllowance(groupAxles,normal,enhanced,label);
         else weight(groupAxles,normal,label);
       }
@@ -346,7 +367,7 @@ function calculateClass(bk: BearingClass, truck: Unit, trailer: Unit | undefined
   return {status:'verified',grossKg:gross+x+y,payloadKg:x+y,loadingKg:[x,y],factor,missing:[]};
 }
 
-export function calculate(workspace: Workspace, scenario: Scenario): Calculation | null {
+function prepareCalculation(workspace: Workspace, scenario: Scenario) {
   const truck = workspace.assets.find(a=>a.id===scenario.truck);
   const trailer = workspace.assets.find(a=>a.id===scenario.trailer);
   if (!truck || (scenario.trailer && !trailer)) return null;
@@ -356,11 +377,25 @@ export function calculate(workspace: Workspace, scenario: Scenario): Calculation
   const units=b ? [a,b] : [a];
   const denied=companyRestriction(config,truck,trailer,scenario.transport);
   const pair=config.pairs.find(p=>p.truck===truck.id && p.trailer===trailer?.id);
-  return {
+  const weight=(bk:RoadBearingClass,specialBk4=scenario.specialBk4)=>denied
+    ? missingResult('blocked',denied)
+    : calculateClass(bk,a,b,pair,{...scenario,specialBk4});
+  return {weight,summary:{
     truck:truck.id,trailer:trailer?.id,units:units.map(u=>u.output),
     tareKg:total(units.map(u=>u.empty ?? undefined)),registeredKg:total(units.map(u=>u.technical.registeredKg)),
     axles:total(units.map(u=>u.technical.axleCount ?? u.technical.axles?.length)),
-    BK1:denied ? missingResult('blocked',denied) : calculateClass('BK1',a,b,pair,scenario),
-    BK4:denied ? missingResult('blocked',denied) : calculateClass('BK4',a,b,pair,scenario),
-  };
+  }};
+}
+
+export function calculate(workspace:Workspace,scenario:Scenario):Calculation|null {
+  const prepared=prepareCalculation(workspace,scenario);
+  return prepared?{...prepared.summary,BK1:prepared.weight('BK1'),BK4:prepared.weight('BK4')}:null;
+}
+
+export function calculateRoadWeights(workspace:Workspace,scenario:Scenario) {
+  const prepared=prepareCalculation(workspace,scenario);
+  if(!prepared)return null;
+  const {weight}=prepared;
+  const bk1=weight('BK1');
+  return {0:bk1,1:bk1,2:weight('BK2'),3:weight('BK3'),4:weight('BK4',false),5:weight('BK4',true)};
 }
