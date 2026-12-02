@@ -2,7 +2,7 @@ import Link from "next/link";
 import {isStenaAttachment, transportWorkspaceAccess} from '@/lib/hub/transport-workspace-access';
 import {redirect} from "next/navigation";
 import {KpiDetailShell} from "@/app/_components/kpi-detail-shell";
-import {settlementPath as base} from "@/app/_components/kpi-transport-administration-nav";
+import {settlementPath as base} from "@/lib/kpi/transport-paths";
 import {createClient} from "@/lib/supabase/server";
 import {stenaPaymentDate} from "@/lib/hub/payment-evidence-model";
 import MailAttachments from "./MailAttachments";
@@ -119,7 +119,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
  });
 
  return <KpiDetailShell query="" title="Avräkningskontroll"
-  breadcrumb="Humla Dashboard / Transportadministration" transportAdministration personal={transportOnly}>
+  breadcrumb="Humla Dashboard / Transportadministration">
   <div className="content">
    <section className="overview-hero">
     <div><h2>Stena Recycling AB</h2><p>Beräknat betalningsdatum <strong>{stenaPaymentDate(month + "-01")}</strong> · Belopp exklusive moms</p></div>

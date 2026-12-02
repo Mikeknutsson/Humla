@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { parseMonthPeriod, monthPeriodFromDates,periodFilters,previousYearDate } from "@/lib/kpi/period";
 import { filterKeys } from "@/lib/kpi/analysis";
 import { KpiLiveReport } from "../_components/kpi-live-report";
+import {navigationForMember} from "@/lib/hub/dashboard-navigation";
+import {toolsPath} from "@/lib/kpi/transport-paths";
 import { previousInternalMonth } from "@/lib/kpi/internal-period";
 
 export const dynamic = "force-dynamic";
@@ -34,12 +36,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   if (member.role === "worker") redirect("/chauffor");
   if (member.role === "transport_admin") redirect("/kpi/transportadministration/transportdokument");
   if (member.role === "supervisor") redirect("/kpi/mina-enheter");
-  const [{ data: tenant }, { data: canRead, error: readError }, { data: canManage, error: manageError }, { data: settings }] = await Promise.all([
+  const [{ data: tenant }, { data: canRead, error: readError }, { data: canManage, error: manageError }, { data: settings }, navigationAccess] = await Promise.all([
     supabase.from("hub_tenants").select("name").eq("id", member.tenant_id).maybeSingle(),
     supabase.rpc("hub_has_permission", { p_tenant_id: member.tenant_id, p_permission: "kpi.read" }),
     supabase.rpc("hub_has_permission", { p_tenant_id: member.tenant_id, p_permission: "kpi.manage" }),
     supabase.from("kpi_settings").select("financial_year_start_month,financial_year_start_day").eq("tenant_id", member.tenant_id).maybeSingle(),
+    navigationForMember(supabase,member.tenant_id,member.role),
   ]);
+  if (!canRead && (navigationAccess.weights || navigationAccess.tonPrice)) redirect(toolsPath);
   if (!canRead) return <main className="access-denied"><div><span>403</span><h1>Du saknar åtkomst till KPI-appen</h1><p>Be en administratör aktivera din KPI-behörighet.</p></div></main>;
   const internalDefaultPeriod = previousInternalMonth();
   const fallback = query.view === 'internal' ? internalDefaultPeriod : fiscalPeriod(settings?.financial_year_start_month ?? 9, settings?.financial_year_start_day ?? 1);
@@ -99,6 +103,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     from={from}
     to={to}
     canManage={Boolean(canManage)}
+    navigationAccess={navigationAccess}
     units={(units ?? []) as never[]}
     unitReport={unitReport ?? {units:[],quality:{},conflict_rows:[]}}
     transpaEvidence={transpaEvidence}

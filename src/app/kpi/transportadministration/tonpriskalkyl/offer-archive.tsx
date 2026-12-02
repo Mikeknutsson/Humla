@@ -2,7 +2,7 @@ import Link from 'next/link';
 import OfferArchiveControls from './delete-offer-button';
 import {offerPdfUrl} from './offer-pdf-url';
 import type {readOffers} from '@/lib/hub/ton-price-offer-archive';
-import {tonPricePath} from '@/app/_components/kpi-transport-administration-nav';
+import {tonPricePath} from '@/lib/kpi/transport-paths';
 import styles from './workspace.module.css';
 
 export default function OfferArchive({offers,page,openedId,search,trash}: {

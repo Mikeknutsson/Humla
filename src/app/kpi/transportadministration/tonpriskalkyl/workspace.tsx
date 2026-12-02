@@ -6,7 +6,7 @@ import {Calculator, ExternalLink, Plus, Trash2} from 'lucide-react';
 import {defaultOfferTerms, initialTonPriceDraft, newMaterial, newRound, pukavikStartAddress, quickReferenceLoad, zeroStartLeg, type calculateTonPrices, type Material, type Round, type TonPriceDraft, type Vehicle} from '@/lib/hub/ton-price';
 import {GoogleAddressField, googleRoadEstimate} from '@/app/_components/google-address-field';
 import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
-import {materialPriceBankPath} from '@/app/_components/kpi-transport-administration-nav';
+import {materialPriceBankPath} from '@/lib/kpi/transport-paths';
 import {comparisonMaterial, effectiveSiteRates, type MaterialPriceBank, type MaterialSite, type SiteRate} from '@/lib/hub/material-price-bank';
 import {priorJobMaterials, quotedMaterial, type OfferRevision, type ProjectLocation, type QuarryOfferSettings} from '@/lib/hub/ton-price-offer-revision';
 import {offerPdfUrl} from './offer-pdf-url';

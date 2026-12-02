@@ -1,0 +1,16 @@
+export const toolsPath = '/kpi/verktyg';
+export const settlementPath = '/kpi/transportadministration/avrakningskontroll';
+export const materialPath = '/kpi/transportadministration/materialkontroll-johanssons';
+export const tonPricePath = '/kpi/transportadministration/tonpriskalkyl';
+export const materialPriceBankPath = '/kpi/transportadministration/prisbank';
+export const deliveryCheckPath = '/kpi/transportadministration/leveranskontroll';
+export const transportDocumentPath = '/kpi/transportadministration/transportdokument';
+export const wasteReportPath = '/kpi/transportadministration/avfallsrapport';
+export const routePlanningPath = '/kpi/transportadministration/ruttplanering';
+export const vehicleWeightsPath = '/kpi/transportadministration/fordonsvikter';
+
+export const transportPaths = {
+  settlement:settlementPath, material:materialPath, tonPrice:tonPricePath, priceBank:materialPriceBankPath,
+  delivery:deliveryCheckPath, document:transportDocumentPath, waste:wasteReportPath,
+  route:routePlanningPath, weights:vehicleWeightsPath,
+};

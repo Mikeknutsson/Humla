@@ -7,7 +7,7 @@ import {googleReturnRouteMatrix, googleRoadEstimate, googleRouteMatrix} from '@/
 import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
 import {compareMaterialFractions, materialGroups, sortergardenSiteIds, standardMaterial, standardMaterialNames, type MaterialSite, type SiteRate} from '@/lib/hub/material-price-bank';
 import {priorJobMaterials, quotedMaterial, type ProjectLocation, type OfferRevision, type QuarryOfferJob, type QuarryOfferSettings} from '@/lib/hub/ton-price-offer-revision';
-import {materialPriceBankPath} from '@/app/_components/kpi-transport-administration-nav';
+import {materialPriceBankPath} from '@/lib/kpi/transport-paths';
 import type {QuarryComparison} from '@/lib/hub/quarry-comparison';
 import {emptyReturnLoad, newRound, pukavikStartAddress, zeroStartLeg, type Leg, type ReturnLoad, type TonPriceDraft} from '@/lib/hub/ton-price';
 import MaterialMultiSelect from './material-multi-select';

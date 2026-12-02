@@ -27,21 +27,22 @@
   margin-left: auto;
 }
 
-.followup[open] > summary .chevron,
-.area[open] > summary .chevron {
+.followup[open] > summary .chevron {
   transform: rotate(90deg);
-}
-
-.areas {
-  padding-left: 8px;
-}
-
-.area > summary {
-  padding: 9px 12px;
-  font-size: .875rem;
 }
 
 .links {
   display: grid;
   padding-left: 12px;
+}
+
+.links a svg,
+.followup summary svg {
+  flex-shrink: 0;
+}
+
+@media (max-width: 880px) {
+  .sidebar:not(:global(.open)) {
+    visibility: hidden;
+  }
 }

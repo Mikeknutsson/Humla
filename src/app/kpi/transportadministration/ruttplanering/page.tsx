@@ -1,4 +1,3 @@
-import {transportWorkspaceAccess} from '@/lib/hub/transport-workspace-access';
 import {redirect} from 'next/navigation';
 import {createClient} from '@/lib/supabase/server';
 import {KpiDetailShell} from '@/app/_components/kpi-detail-shell';
@@ -18,14 +17,12 @@ export default async function RoutePlanningPage(){
    .eq('user_id',user.id).eq('status','active').limit(1).maybeSingle();
  const permitted=member&&['owner','supervisor','transport_admin'].includes(member.role);
  const today=stockholmDate();
- const [routeData,maps,transportOnly]=permitted?await Promise.all([
+ const [routeData,maps]=permitted?await Promise.all([
    readRoutePlanner(db,member.tenant_id,today),
    readGoogleMapsConfig(db,member.tenant_id),
-   transportWorkspaceAccess(db,member.tenant_id),
- ]):[null,null,false];
+ ]):[null,null];
 
- return <KpiDetailShell query="" title="Ruttplanerare" breadcrumb="Humla / Transportledning"
-   transportAdministration={permitted?'route-planning':false} personal={!permitted||transportOnly}>
+ return <KpiDetailShell query="" title="Ruttplanerare" breadcrumb="Humla / Verktyg">
    {routeData?<GoogleMapsProvider browserKey={maps?.browserKey??null}>
      <RoutePlannerWorkspace data={routeData} today={today}/>
    </GoogleMapsProvider>:<div className="content"><section className="panel">

@@ -25,7 +25,7 @@ export default async function NextCompleteness({ searchParams }: { searchParams:
   const state = Object.hasOwn(labels, query.state ?? '') ? query.state! : 'all';
   const { data, error } = await access.db.rpc('hub_next_completeness_review_v1', { p_tenant_id: access.tenantId, p_page: page, p_state: state });
   const report = error ? null : data as Report | null;
-  return <KpiDetailShell query="" title="NEXT – kostnadsavstämning" breadcrumb="Humla Dashboard / Avstämning / NEXT" extraNavigation={<Link href="/kpi/avstamning" prefetch={false}>Avstämning & regler</Link>}>
+  return <KpiDetailShell query="" title="NEXT – kostnadsavstämning" breadcrumb="Humla Dashboard / Avstämning / NEXT">
     <div className="content">{!report ? <section className="panel"><p>Kostnadsavstämningen kunde inte hämtas. Saknat underlag visas inte som noll.</p></section> : <>
       <section className="panel"><h2>Senaste kompletteringen av saknade kostnader</h2>
         {report.activation ? <>

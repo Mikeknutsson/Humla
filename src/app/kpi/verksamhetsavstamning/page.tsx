@@ -27,7 +27,7 @@ export default async function CenterReconciliation({ searchParams }: { searchPar
   const projectReview = projectResponse && !projectResponse.error ? projectResponse.data as ProjectReview | null : null;
   const personnelResponse = invalid ? null : await access.db.rpc('hub_kpi_personnel_coverage_v1', { p_tenant_id: access.tenantId, p_from: from, p_to: to });
   const personnel = personnelResponse && !personnelResponse.error ? personnelResponse.data as PersonnelCoverage | null : null;
-  return <KpiDetailShell query="" title="Transport, Sortergården & Verkstad" breadcrumb="Humla Dashboard / Verksamhetsavstämning" extraNavigation={<Link href="/kpi/avstamning" prefetch={false}>Avstämning & regler</Link>}>
+  return <KpiDetailShell query="" title="Transport, Sortergården & Verkstad" breadcrumb="Humla Dashboard / Verksamhetsavstämning">
     <div className="content">
       <section className="panel"><h2>Avstämning per verksamhet</h2>
         <form method="get"><label>Från <input type="date" name="from" defaultValue={from} required /></label> <label>Till <input type="date" name="to" defaultValue={to} required /></label> <button type="submit">Visa perioden</button></form>

@@ -238,7 +238,7 @@ export default async function MachineFollowup({searchParams}:{searchParams:Promi
  const statusKey=text(raw.vehicle_link);
  const linkStatus=Object.hasOwn(vehicleLinkStatus,statusKey)?vehicleLinkStatus[statusKey]:undefined;
  const categories=[...new Set(report?.others.map(row=>row.category))];
- return <KpiDetailShell followup="machines" title="Maskinuppföljning" breadcrumb="Humla Dashboard / Entreprenad och maskinuthyrning / Maskiner" query={navQuery.toString()}>
+ return <KpiDetailShell title="Maskinuppföljning" breadcrumb="Humla Dashboard / Entreprenad och maskinuthyrning / Maskiner" query={navQuery.toString()}>
   <div className="content">
    <header className="panel">
     <div className="panel-head"><div><h2>{current?.name??'Entreprenad och maskinuthyrning'}</h2><p>Egna maskiner · NeXT Resursuppföljning</p>{current&&<MachineReference machine={current}/>}</div>

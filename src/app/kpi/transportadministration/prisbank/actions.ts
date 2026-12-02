@@ -2,7 +2,7 @@
 
 import {revalidatePath} from 'next/cache';
 import {priceBankAccess} from '@/lib/hub/material-price-bank-server';
-import {materialPriceBankPath, tonPricePath} from '@/app/_components/kpi-transport-administration-nav';
+import {materialPriceBankPath, tonPricePath} from '@/lib/kpi/transport-paths';
 
 export async function savePriceBankEntry(kind: 'site' | 'rate', data: Record<string, string>) {
   const access = await priceBankAccess();

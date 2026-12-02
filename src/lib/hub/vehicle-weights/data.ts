@@ -1,7 +1,7 @@
 import 'server-only';
 
 import {createClient} from '@/lib/supabase/server';
-import {transportWorkspaceAccess} from '@/lib/hub/transport-workspace-access';
+import {vehicleWeightsReadAccess} from './access';
 import type {Workspace} from './model';
 
 export async function vehicleWeightAccess() {
@@ -14,7 +14,7 @@ export async function vehicleWeightAccess() {
   const tenantId=member.tenant_id;
   const [manage,workspace]=await Promise.all([
     db.rpc('hub_has_permission',{p_tenant_id:tenantId,p_permission:'kpi.manage'}),
-    transportWorkspaceAccess(db,tenantId),
+    vehicleWeightsReadAccess(db,tenantId),
   ]);
   const canManage=manage.data===true;
   if (!canManage && !workspace) return {status:'forbidden'} as const;

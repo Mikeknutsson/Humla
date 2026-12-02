@@ -1,4 +1,4 @@
-import {tonPricePath} from '@/app/_components/kpi-transport-administration-nav';
+import {tonPricePath} from '@/lib/kpi/transport-paths';
 
 export const offerPdfUrl = (id: string, document: 'offert' | 'leveransplan') =>
   `${tonPricePath}/offertarkiv/${id}/${document}`;

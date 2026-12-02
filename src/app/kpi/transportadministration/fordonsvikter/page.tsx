@@ -10,10 +10,9 @@ export default async function Page() {
   const access=await vehicleWeightAccess();
   if (access.status==='signed-out') redirect('/kpi/login');
   const workspace=access.status==='ready' ? await readVehicleWeights(access).catch(()=>null) : null;
-  return <KpiDetailShell title="Fordonsvikter" query="" breadcrumb="Humla / Transportledning"
-    transportAdministration={access.status==='ready' ? 'vehicle-weights' : false} personal={access.status!=='ready'||!access.canManage}>
+  return <KpiDetailShell title="Fordonsvikter" query="" breadcrumb="Humla / Verktyg">
     {workspace && access.status==='ready' ? <VehicleWeights workspace={workspace} canManage={access.canManage} today={stockholmDate()}/> :
       <div className="content"><section className="panel"><p role="alert">{access.status==='ready' ?
-        'Fordonsunderlaget är tillfälligt otillgängligt.' : 'Behörighet för Transportledning krävs.'}</p></section></div>}
+        'Fordonsunderlaget är tillfälligt otillgängligt.' : 'Behörighet för Fordonsvikter krävs.'}</p></section></div>}
   </KpiDetailShell>;
 }
