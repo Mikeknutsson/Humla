@@ -13,6 +13,7 @@ type MapView = {
   addListener: (event: 'click', callback: (event: MapEvent) => void) => Listener;
   panTo: (point: Point) => void;
   setZoom: (zoom: number) => void;
+  fitBounds: (bounds: Bounds,padding?:number) => void;
 };
 type Marker = {
   addListener: (event: 'dragend', callback: (event: MapEvent) => void) => Listener;
@@ -28,10 +29,11 @@ type PlaceAutocomplete = HTMLElement & {value: string; placeholder: string; maxl
 type Places = {Place: new (options: {id: string}) => Place; PlaceAutocompleteElement: new (options: {includedRegionCodes: string[]}) => PlaceAutocomplete};
 type GoogleLocation = {address: string; id?: string; point?: Point};
 type GoogleWaypoint = string | Place | Point;
-type RoadMetrics = {distanceMeters?: number; durationMillis?: number};
+type RoadMetrics = {distanceMeters?: number; durationMillis?: number; path?: LatLng[]};
 type Routes = {
   Route: {computeRoutes(options: {
     origin: GoogleWaypoint; destination: GoogleWaypoint; travelMode: 'DRIVING'; fields: string[];
+    computeAlternativeRoutes?:boolean; polylineQuality?:'HIGH_QUALITY';
   }): Promise<{routes: RoadMetrics[]}>};
   RouteMatrix: {computeRouteMatrix(options: {
     origins: GoogleWaypoint[]; destinations: GoogleWaypoint[]; travelMode: 'DRIVING'; fields: string[];
@@ -61,7 +63,9 @@ type Maps = {
   }}>;
   importLibrary(name: 'maps'): Promise<{Map: new (host: HTMLElement, options: {
     center: Point; zoom: number; clickableIcons: boolean; streetViewControl: boolean;
-  }) => MapView}>;
+  }) => MapView; Polyline: new (options:{
+    map:MapView;path:Point[];strokeColor:string;strokeOpacity:number;strokeWeight:number;
+  })=>{setMap:(map:MapView|null)=>void}}>;
   importLibrary(name: 'marker'): Promise<{Marker: new (options: {
     draggable: boolean; title: string;
   }) => Marker}>;
@@ -153,6 +157,37 @@ export async function googleRoadEstimate(mapsKey: string, origin: GoogleLocation
   const estimate = roadEstimate(routes[0]);
   if (!estimate) throw new Error('Ingen rutt');
   return estimate;
+}
+
+export async function googleRouteAlternatives(mapsKey:string,origin:GoogleLocation,destination:GoogleLocation) {
+  const {Place}=await loadPlaces(mapsKey);
+  const {Route}=await (window as GoogleWindow).google!.maps.importLibrary('routes');
+  const {routes}=await Route.computeRoutes({
+    origin:waypoint(origin,Place),destination:waypoint(destination,Place),travelMode:'DRIVING',
+    fields:[...roadFields,'path'],computeAlternativeRoutes:true,polylineQuality:'HIGH_QUALITY',
+  });
+  return routes.slice(0,3).flatMap(route=>{
+    const estimate=roadEstimate(route);
+    const path=route.path?.map(point=>point.toJSON())??[];
+    return estimate&&path.length>=2?[{...estimate,path}]:[];
+  });
+}
+
+export async function googleBearingMap(mapsKey:string,host:HTMLElement,lines:{path:Point[];color:string}[],signal:AbortSignal){
+  await loadPlaces(mapsKey);
+  const {Map,Polyline}=await (window as GoogleWindow).google!.maps.importLibrary('maps');
+  if(signal.aborted)return;
+  const map=new Map(host,{center:lines[0].path[0],zoom:8,clickableIcons:false,streetViewControl:false});
+  const bounds:Bounds={north:-90,south:90,east:-180,west:180};
+  for(const {path,color} of lines){
+    const line=new Polyline({map,path,strokeColor:color,strokeOpacity:0.9,strokeWeight:5});
+    signal.addEventListener('abort',()=>line.setMap(null),{once:true});
+    for(const {lat,lng} of path){
+      bounds.north=Math.max(bounds.north,lat);bounds.south=Math.min(bounds.south,lat);
+      bounds.east=Math.max(bounds.east,lng);bounds.west=Math.min(bounds.west,lng);
+    }
+  }
+  map.fitBounds(bounds,28);
 }
 
 async function computeGoogleRouteMatrix(mapsKey: string, origins: GoogleLocation[], destinations: GoogleLocation[]) {
