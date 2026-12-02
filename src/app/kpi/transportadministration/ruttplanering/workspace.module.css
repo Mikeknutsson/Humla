@@ -83,3 +83,6 @@
 .candidate:has(>.candidateBody:only-child){grid-template-columns:minmax(0,1fr);align-items:start;border-left:4px solid #e29a32;background:#fffaf2;margin:8px 0}
 .candidate>.candidateBody:only-child>strong{display:block;font-size:1rem;color:#183d50;line-height:1.4;margin-bottom:4px}
 .candidate>.candidateBody:only-child>small{display:block;line-height:1.5}
+
+.bearingMap{height:320px;margin-top:16px;border:1px solid #dce5e9;border-radius:12px;overflow:hidden}
+.formActions{flex-wrap:wrap}
