@@ -1,11 +1,12 @@
 'use client';
 
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {googleBearingMap,googleRouteAlternatives} from '@/app/_components/google-address-field';
+import {GoogleAddressField,googleBearingMap,googleRouteAlternatives,type Point} from '@/app/_components/google-address-field';
 import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
 import type {BearingSection,RoadClass} from '@/lib/hub/route-bearing';
 import styles from './workspace.module.css';
 
+type Address={address:string;id?:string;point?:Point};
 type Vehicle={id:string;reg:string;kind:'truck'|'trailer';group:string;noTow:boolean;fixed?:string};
 type Result={
   sections:BearingSection[];problem?:string;
@@ -51,8 +52,8 @@ function BearingMap({mapsKey,result}:{mapsKey:string;result:Option}){
 export default function BearingPlanner(){
   const mapsKey=useGoogleMapsKey();
   const [vehicles,setVehicles]=useState<Vehicle[]|null>(null);
-  const [from,setFrom]=useState('');
-  const [to,setTo]=useState('');
+  const [from,setFrom]=useState<Address>({address:''});
+  const [to,setTo]=useState<Address>({address:''});
   const [truck,setTruck]=useState('');
   const [trailer,setTrailer]=useState('');
   const [busy,setBusy]=useState(false);
@@ -72,15 +73,25 @@ export default function BearingPlanner(){
   const trailers=vehicles?.filter(v=>v.kind==='trailer'&&(v.id===truckInfo?.fixed||!v.fixed))??[];
   const result=results[selected];
 
+  function changeAddress(setAddress:(address:Address)=>void,address:string,id?:string,point?:Point){
+    request.current?.abort();
+    setBusy(false);
+    setResults([]);
+    setError('');
+    setAddress({address,id,point});
+  }
+
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
-    if(!mapsKey||!from.trim()||!to.trim()||!truckInfo||busy)return;
+    if(!mapsKey||!from.address.trim()||!to.address.trim()||!truckInfo||busy)return;
     request.current?.abort();
     const controller=new AbortController();
     request.current=controller;
     setResults([]);setError('');setBusy(true);setSelected(0);
     try{
-      const routes=await googleRouteAlternatives(mapsKey,{address:inSweden(from)},{address:inSweden(to)});
+      const routes=await googleRouteAlternatives(mapsKey,
+        {...from,address:from.id||from.point?from.address:inSweden(from.address)},
+        {...to,address:to.id||to.point?to.address:inSweden(to.address)});
       if(controller.signal.aborted)return;
       if(!routes.length)throw Error('Google Maps hittade ingen rutt.');
       const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
@@ -94,8 +105,10 @@ export default function BearingPlanner(){
     <h2>Bärighet på rutten</h2>
     <form onSubmit={submit}>
       <div className={styles.formGrid}>
-        <label>Från<input required value={from} maxLength={240} placeholder="Sölvesborg" disabled={busy} onChange={e=>{setFrom(e.target.value);setResults([]);}}/></label>
-        <label>Till<input required value={to} maxLength={240} placeholder="Malmö" disabled={busy} onChange={e=>{setTo(e.target.value);setResults([]);}}/></label>
+        <GoogleAddressField label="Startadress" value={from.address} placeId={from.id} point={from.point}
+          placeholder="Gatuadress och ort" autocomplete onChange={(address,id,point)=>changeAddress(setFrom,address,id,point)}/>
+        <GoogleAddressField label="Stoppadress" value={to.address} placeId={to.id} point={to.point}
+          placeholder="Gatuadress och ort" autocomplete onChange={(address,id,point)=>changeAddress(setTo,address,id,point)}/>
         <label>Lastbil<select required disabled={busy||!vehicles} value={truck} onChange={e=>{setTruck(e.target.value);setTrailer('');setResults([]);}}>
           <option value="">Välj lastbil</option><Options items={vehicles?.filter(v=>v.kind==='truck')??[]}/>
         </select></label>
@@ -104,7 +117,7 @@ export default function BearingPlanner(){
           {truckInfo?.fixed&&!trailers.some(v=>v.id===truckInfo.fixed)&&<option value={truckInfo.fixed}>Fast släp utanför aktiv flotta</option>}
         </select></label>
       </div>
-      <div className={styles.formActions}><button type="submit" disabled={busy||!mapsKey||!truckInfo}>
+      <div className={styles.formActions}><button type="submit" disabled={busy||!mapsKey||!truckInfo||!from.address.trim()||!to.address.trim()}>
         {busy?'Kontrollerar vägar…':'Beräkna nyttolast'}
       </button></div>
     </form>
