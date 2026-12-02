@@ -34,6 +34,7 @@ type Routes = {
   Route: {computeRoutes(options: {
     origin: GoogleWaypoint; destination: GoogleWaypoint; travelMode: 'DRIVING'; fields: string[];
     computeAlternativeRoutes?:boolean; polylineQuality?:'HIGH_QUALITY';
+    intermediates?:{location:Point;via:true}[];
   }): Promise<{routes: RoadMetrics[]}>};
   RouteMatrix: {computeRouteMatrix(options: {
     origins: GoogleWaypoint[]; destinations: GoogleWaypoint[]; travelMode: 'DRIVING'; fields: string[];
@@ -159,12 +160,13 @@ export async function googleRoadEstimate(mapsKey: string, origin: GoogleLocation
   return estimate;
 }
 
-export async function googleRouteAlternatives(mapsKey:string,origin:GoogleLocation,destination:GoogleLocation) {
+export async function googleRouteAlternatives(mapsKey:string,origin:GoogleLocation,destination:GoogleLocation,via:Point[]=[]) {
   const {Place}=await loadPlaces(mapsKey);
   const {Route}=await (window as GoogleWindow).google!.maps.importLibrary('routes');
   const {routes}=await Route.computeRoutes({
     origin:waypoint(origin,Place),destination:waypoint(destination,Place),travelMode:'DRIVING',
-    fields:[...roadFields,'path'],computeAlternativeRoutes:true,polylineQuality:'HIGH_QUALITY',
+    fields:[...roadFields,'path'],computeAlternativeRoutes:via.length===0,polylineQuality:'HIGH_QUALITY',
+    ...(via.length?{intermediates:via.map(location=>({location,via:true as const}))}:{}),
   });
   return routes.slice(0,3).flatMap(route=>{
     const estimate=roadEstimate(route);
