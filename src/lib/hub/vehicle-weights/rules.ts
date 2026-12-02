@@ -1,6 +1,6 @@
-import type {BearingClass} from './model';
+import type {RoadBearingClass} from './model';
 
-// Trafikförordningen (1998:1276), 4 kap. 12–13 §§ och bilagorna 1 och 4.
+// Trafikförordningen (1998:1276), 4 kap. 12–13 §§ och bilagorna 1–4.
 // Avstånd anges i hela millimeter. Tabellens nedre gräns är inklusive.
 const common: [number, number][] = [[0,11500],[1000,16000],[1300,18000],[1800,20000],[2000,21000],
   [2600,24000],[4400,25000],[4700,26000],[5200,27000],[5400,28000],[5600,29000],[5800,30000],[6000,31000]];
@@ -15,12 +15,33 @@ const tables = {
 };
 const bk1Trailer: [number,number][] = [[6600,33000],[6800,34000],[7000,35000],[7200,36000],[7600,37000],[7800,38000]];
 
-export function tableKg(bk: BearingClass, mm: number, trailer = false) {
+export function tableKg(bk: RoadBearingClass, mm: number, trailer = false) {
+  if(bk==='BK2'){
+    if(mm<2000)return 16000;
+    if(mm<2600)return 20000;
+    if(mm<4800)return 22000;
+    if(mm<5000)return 22160;
+    if(mm<11400)return 22500+Math.floor((mm-5000)/200)*340;
+    if(mm<13400)return 38000;
+    if(mm<18500)return 38040+Math.floor((mm-13400)/200)*520;
+    return 51400;
+  }
+  if(bk==='BK3'){
+    if(mm<2000)return 12000;
+    if(mm<22000)return 12500+Math.floor((mm-2000)/400)*500;
+    return 37500+Math.floor((mm-22000)/200)*250;
+  }
   const exception = bk === 'BK1' && trailer && mm >= 6600 && bk1Trailer.findLast(([start]) => start <= mm);
   return exception ? exception[1] : tables[bk].findLast(([start]) => start <= mm)![1];
 }
 
-export function groupKg(count: number, mm: number, enhanced: boolean) {
+export function axleKg(bk:RoadBearingClass,driven:boolean) {
+  return bk==='BK3'?8000:bk==='BK2'||!driven?10000:11500;
+}
+
+export function groupKg(count: number, mm: number, enhanced: boolean, bk:RoadBearingClass='BK1') {
+  if(bk==='BK2')return count===2?(mm<1000?11500:16000):(mm<2600?20000:22000);
+  if(bk==='BK3')return count===2?(mm<1000?11500:12000):13000;
   if (count === 2) {
     if (mm < 1000) return 11500;
     if (mm < 1300) return 16000;
@@ -32,7 +53,9 @@ export function groupKg(count: number, mm: number, enhanced: boolean) {
   return mm < 4700 ? 25000 : 26000;
 }
 
-export function minimumGap(bk: BearingClass, rear: number, front: number) {
+export function minimumGap(bk: RoadBearingClass, rear: number, front: number) {
+  if (rear === 1 && front === 1) return 3000;
+  if (bk==='BK2'||bk==='BK3')return rear===1||front===1||(rear===2&&front===2)?4000:Infinity;
   if (rear === 1 || front === 1) return 3000;
   if (bk === 'BK4' || (rear === 2 && front === 2)) return 4000;
   return 5000;

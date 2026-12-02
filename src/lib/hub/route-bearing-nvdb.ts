@@ -1,4 +1,4 @@
-import {classifyBearing,type RoadClass,type RoadLine,type RoutePoint} from './route-bearing';
+import {classifyBearing,mostRestrictiveRoadClass,type RoadClass,type RoadLine,type RoutePoint} from './route-bearing';
 
 const endpoint='https://vektor.trafikverket.se/gis/rest/services/TVTF/Trafikverkets_b%C3%A4righetsklasser_extern/MapServer/0/query';
 type Feature={
@@ -37,7 +37,8 @@ export async function inspectBearing(path:RoutePoint[],signal:AbortSignal){
   const roads:RoadLine[]=[];
   for(const {attributes:a,geometry} of features.values()){
     const normal=classCode(a.Barighetsklass);
-    const roadClass=a.BarighetsklassVinter!=null&&a.BarighetsklassVinter!==normal?0:normal;
+    // The seasonal record cannot raise the planning limit or hide a documented BK2/BK3.
+    const roadClass=a.BarighetsklassVinter==null?normal:mostRestrictiveRoadClass([normal,classCode(a.BarighetsklassVinter)]);
     for(const coordinates of geometry?.paths??[]){
       const points=coordinates.filter(([lng,lat])=>Number.isFinite(lat)&&Number.isFinite(lng))
         .map(([lng,lat])=>({lat,lng}));

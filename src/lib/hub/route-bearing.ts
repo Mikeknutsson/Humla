@@ -3,6 +3,11 @@ export type RoadClass = 0 | 1 | 2 | 3 | 4 | 5;
 export type RoadLine = {roadClass:RoadClass; path:RoutePoint[]};
 export type BearingSection = RoadLine & {fromMeters:number; toMeters:number};
 
+export function mostRestrictiveRoadClass(codes:RoadClass[]):RoadClass {
+  // Unknown is planned as BK1. Retain any positively identified lower class.
+  return ([3,2,0,1,5,4] as const).find(code=>codes.includes(code))??0;
+}
+
 const metres = 111195;
 const cellSize = 40;
 const sampleSize = 15;
@@ -56,7 +61,7 @@ export function classifyBearing(path:RoutePoint[], roads:RoadLine[]):BearingSect
       // Adjacent connected segments may have different classes. Keep the more restrictive
       // candidate, or mark unknown when the source has conflicting or seasonal data.
       const candidates=closest.filter(([,d])=>d-closest[0][1]<=ambiguityDistance).map(([code])=>code);
-      return ([0,3,2,1,5,4] as const).find(code=>candidates.includes(code))??0;
+      return mostRestrictiveRoadClass(candidates);
     }
     return closest[0][0];
   }

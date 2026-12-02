@@ -18,9 +18,9 @@ function load(name) {
   }
   return modules.get(name);
 }
-const {calculate}=load('calculate');
+const {calculate,calculateRoadWeights}=load('calculate');
 const {assign,optimize,combinations}=load('optimize');
-const {tableKg,minimumGap}=load('rules');
+const {tableKg,minimumGap,axleKg,groupKg}=load('rules');
 const {extractCandidates}=load('import');
 const {defaultCarrier,inScope,vehiclePickerGroup}=load('model');
 
@@ -80,6 +80,41 @@ test('DFC86A + SDL07E: individuella axlar, boggi och registrerad last',()=>{
   const winter=calculate(w,scenario('DFC86A','SDL07E',{date:'2026-12-01'}));
   assert.equal(winter.BK4.grossKg,50000);
   assert.match(winter.BK4.factor,/Vinterkrav, släpvagnens vikt högst 1,5 gånger bilens/);
+});
+
+test('BK2 och BK3 beräknas för både verifierad och preliminär enkelbil',()=>{
+  const t=truck();
+  const w=workspace([asset('truck')],{truck:t});
+  const result=calculateRoadWeights(w,scenario('truck'));
+  assert.equal(result[0],result[1]);
+  assert.equal(result[2].status,'verified');
+  assert.equal(result[2].grossKg,18000);
+  assert.equal(result[3].grossKg,15000);
+  delete t.technical.profiles;
+  const preliminary=calculateRoadWeights(w,scenario('truck'));
+  assert.equal(preliminary[2].status,'preliminary');
+  assert.equal(preliminary[2].grossKg,18000);
+  assert.equal(preliminary[3].grossKg,15500);
+
+  const full=workspace([asset('truck'),asset('trailer','trailer')],{truck:truck(),trailer:trailer()},[pair('truck','trailer')]);
+  const combination=calculateRoadWeights(full,scenario('truck','trailer'));
+  assert.ok(combination[3].payloadKg < combination[2].payloadKg);
+  assert.ok(combination[2].payloadKg < combination[1].payloadKg);
+});
+
+test('BK2 och BK3 följer tabellstegen samt regler för axeltryck och kopplingsavstånd',()=>{
+  assert.deepEqual([4799,4800,4999,5000,11399,11400,13399,13400,18499,18500].map(mm=>tableKg('BK2',mm)),
+    [22000,22160,22160,22500,33040,38000,38000,38040,51040,51400]);
+  assert.deepEqual([1999,2000,2400,21999,22000,22199,22200].map(mm=>tableKg('BK3',mm)),
+    [12000,12500,13000,37000,37500,37500,37750]);
+  assert.equal(axleKg('BK2',true),10000);
+  assert.equal(axleKg('BK3',false),8000);
+  assert.equal(groupKg(2,999,false,'BK3'),11500);
+  assert.equal(groupKg(2,1300,false,'BK2'),16000);
+  assert.equal(groupKg(3,2600,false,'BK2'),22000);
+  assert.equal(groupKg(3,2600,false,'BK3'),13000);
+  assert.equal(minimumGap('BK2',1,2),4000);
+  assert.equal(minimumGap('BK3',2,3),Infinity);
 });
 
 test('Två boggier utan gruppintyg använder verifierade axelgränser preliminärt',()=>{

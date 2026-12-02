@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyBearing,pathMeters} from '../src/lib/hub/route-bearing.ts';
+import {classifyBearing,mostRestrictiveRoadClass,pathMeters} from '../src/lib/hub/route-bearing.ts';
 import {decodeRoutePath,encodeRoutePath,simplifyRoutePath,maxRoutePoints} from '../src/lib/hub/route-bearing-path.ts';
 
 const point=(east,north=0)=>({lat:56+north/111195,lng:14+east/(111195*Math.cos(56*Math.PI/180))});
@@ -57,4 +57,13 @@ test('three detailed road alternatives fit in the request without cutting the ro
 test('simplification keeps turns, loop backs, and starts and stops',()=>{
   const path=[point(0),point(60),point(20),point(100),point(100,50),point(100,100)];
   assert.deepEqual(simplifyRoutePath(path),[path[0],path[1],path[2],path[3],path.at(-1)]);
+});
+
+test('en dokumenterad BK2 eller BK3 gäller även nära en väg med okänd klass',()=>{
+  for(const lower of [2,3]){
+    assert.equal(mostRestrictiveRoadClass([0,lower,4]),lower);
+    const path=[point(0),point(100)];
+    assert.equal(classifyBearing(path,[{roadClass:0,path},{roadClass:lower,path}])[0].roadClass,lower);
+  }
+  assert.equal(mostRestrictiveRoadClass([0,4]),0);
 });

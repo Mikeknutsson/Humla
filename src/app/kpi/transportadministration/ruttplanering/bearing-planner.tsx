@@ -15,7 +15,7 @@ type Result={
 };
 type Option=Result&{miles:string;driveMinutes:string};
 const endpoint='/api/kpi/ruttbarighet';
-const labels:Record<RoadClass,string>={0:'Okänd bärighet',1:'BK1',2:'BK2',3:'BK3',4:'BK4',5:'BK4 med villkor'};
+const labels:Record<RoadClass,string>={0:'BK1 antagen',1:'BK1',2:'BK2',3:'BK3',4:'BK4',5:'BK4 med villkor'};
 const colors:Record<RoadClass,string>={0:'#617489',1:'#a34f00',2:'#ae1850',3:'#8f2827',4:'#167044',5:'#1a6499'};
 const number=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2});
 const inSweden=(text:string)=>text.includes(',')?text.trim():text.trim()+', Sverige';
@@ -130,7 +130,8 @@ export default function BearingPlanner(){
           <th><button type="button" aria-pressed={selected===i} onClick={()=>setSelected(i)}>{i===0?'Huvudrutt':'Alternativ '+i}</button></th>
           <td>{r.limit?<strong>{number.format(Math.floor(r.limit.payloadKg/10)/100)} t</strong>:'—'}</td>
           <td>{number.format(Number(r.miles))} mil</td><td>{number.format(Math.round(Number(r.driveMinutes)))} min</td>
-          <td>{r.limit?labels[r.limit.roadClass as RoadClass]+' · '+r.limit.factor:r.problem}</td>
+          <td>{r.limit?labels[r.limit.roadClass]+' · '+r.limit.factor:r.problem}
+            {r.sections.some(s=>s.roadClass===0)&&<small>BK1 antagen där vägklass saknas.</small>}</td>
         </tr>)}</tbody>
       </table>
     </div>}
