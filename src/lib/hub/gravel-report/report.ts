@@ -15,6 +15,7 @@ export type Shipment = {
 export type Weighing = Shipment & {
   facility: string | null;
   documentId: string | null;
+  receiptKey?: string | null;
   archive: {bundle: ReceiptBundle; libraryId: string; page: number} | null;
 };
 
@@ -24,6 +25,7 @@ export type GravelSource = {
   customer: string;
   address: string;
   invoices: Shipment[];
+  registered?: (Shipment & {status: 'readyforinvoicing' | 'reported'})[];
   weighings: Weighing[];
 };
 
@@ -87,15 +89,24 @@ export function prepareGravelDeliveries(source: GravelSource) {
     ambiguous.size ? 'Kvarvarande fakturarader på order med vågposter behöver stämmas av och ingår inte i summeringen.' : '',
     rows.some(row => row.evidence === 'Vågpost') ? 'Vissa invägda leveranser har en vågpost men saknar tillgänglig kvittofil och matchat fakturaunderlag.' : '',
   ].filter(Boolean);
-  return {rows,warnings,total:rows.reduce((sum,row) => sum + row.grams,0)};
+  const registered = (source.registered ?? []).flatMap(row => {
+    const grams = weightGrams(row.kg);
+    return grams === null ? [] : [{...row,grams}];
+  });
+  return {rows,warnings,total:rows.reduce((sum,row) => sum + row.grams,0),registered,
+    registeredTotal:registered.reduce((sum,row) => sum + row.grams,0)};
+
 }
 
 export function buildGravelReport(source: GravelSource, date: string, author: string, from: string, to: string,
   attachments: ReadonlyMap<Weighing,File>) {
-  const {rows,warnings,total} = prepareGravelDeliveries(source);
+  const {rows,warnings,total,registeredTotal} = prepareGravelDeliveries(source);
   if (!rows.length) throw new Error('Det finns inga leveranser att exportera.');
   const fields = {...blankReport(date,author),projectNumber:source.number,projectName:source.name,
-    customer:source.customer,address:source.address,note:warnings.join(' ')};
+    customer:source.customer,address:source.address,note:[
+      ...warnings,
+      registeredTotal ? 'Projektet har även mängder registrerade i Workify som behöver stämmas av mot kvitton och fakturaunderlag.' : '',
+    ].filter(Boolean).join(' ')};
   const receiptFiles = new Map<File,number>();
   const groups = new Map<string,{fraction:string;code:string;receiver:string;grams:number}>();
   const details: ReportRow[] = rows.map(row => {

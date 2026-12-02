@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {transportDocumentAccess} from '@/lib/hub/transport-document/access';
 import {projectNumberPattern} from '@/lib/hub/waste-report/lookup';
 import {validGravelDate, type GravelSource} from '@/lib/hub/gravel-report/report';
@@ -33,9 +34,39 @@ export async function GET(request: Request) {
   const documentId = query.get('kvitto');
   if (documentId === null) return reply(project);
   if (!project.weighings.some(row => row.documentId === documentId)) return reply({error:'Kvitto saknas för den valda perioden.'},404);
-  const {data:doc,error} = await access.db.from('hub_documents').select('storage_reference,mime_type')
+  const {data:doc,error} = await access.db.from('hub_documents').select('storage_reference,mime_type,storage_provider,sha256')
     .eq('tenant_id',access.tenantId).eq('id',documentId).maybeSingle();
   if (error || !doc) return reply({error:'Kvittofilen kunde inte hämtas.'},404);
+
+  if (doc.storage_provider === 'workify') {
+    const receiptUrl = /^https:\/\/app\.workifyit\.com\/uploads\/orderfiles\/[A-Za-z0-9_-]+\.(jpg|jpeg|png)$/;
+    if (!receiptUrl.test(doc.storage_reference) || !/^[a-f0-9]{64}$/.test(doc.sha256 ?? '')
+      || !['image/jpeg','image/png'].includes(doc.mime_type)) return reply({error:'Kvittofilen kunde inte verifieras.'},404);
+    try {
+      const file = await fetch(doc.storage_reference,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
+      if (!file.ok || !file.body) throw new Error();
+      const reader = file.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for (;;) {
+        const {done,value} = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 4_000_000) {
+          await reader.cancel();
+          throw new Error();
+        }
+        chunks.push(value);
+      }
+      const bytes = Buffer.concat(chunks,size);
+      if (createHash('sha256').update(bytes).digest('hex') !== doc.sha256) throw new Error();
+      return new Response(new Uint8Array(bytes),{
+        headers:{...noStore,'Content-Type':doc.mime_type,'X-Content-Type-Options':'nosniff'},
+      });
+    } catch {
+      return reply({error:'Originalkvittot från Workify kunde inte hämtas eller verifieras.'},502);
+    }
+  }
 
   const {data:blob,error:downloadError} = await access.db.storage.from('hub-documents').download(doc.storage_reference);
   if (downloadError || !blob || blob.size > 4_000_000) return reply({error:'Kvittofilen kunde inte hämtas eller är för stor.'},502);
