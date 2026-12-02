@@ -22,7 +22,7 @@ const {calculate}=load('calculate');
 const {assign,optimize,combinations}=load('optimize');
 const {tableKg,minimumGap}=load('rules');
 const {extractCandidates}=load('import');
-const {defaultCarrier,inScope}=load('model');
+const {defaultCarrier,inScope,vehiclePickerGroup}=load('model');
 
 const evidence={origin:'manual',reference:'Syntetiskt testunderlag',verifiedOn:'2026-01-01'};
 const date='2026-05-01';
@@ -131,6 +131,29 @@ test('Materialsläp får två containrar på fyra eller fem axlar, ett flak på 
   assert.equal(calculate(w,scenario('LMT31J','RLW15A',{trailerCarrierKg:5400})).units[1].carrierAddedKg,0);
   assert.equal(calculate(w,scenario('LMT31J','BXR446',{transport:'machine'})).units[1].carrierAddedKg,undefined);
 });
+test('Maskinsläp och jiggar får inget löst flak och fordonslistorna använder teknisk typ',()=>{
+  const vehicles={
+    DFC86A:verified({...truck().technical,body:'09',carrierIncluded:false,groups:[{count:2}]}),
+    HGL39H:verified({...truck().technical,body:'09',carrierIncluded:false,groups:[{count:3}]}),
+    CXS239:truck(),
+    ZPN318:verified({...trailer().technical,body:'01',carrierIncluded:undefined},{machineOnly:true}),
+    ULK38U:verified({...trailer().technical,axleCount:3,hitchDcKn:134.5}),
+    BDR12L:trailer(),
+    SDL07E:verified({...trailer().technical,body:'07',carrierIncluded:undefined}),
+  };
+  const assets=Object.keys(vehicles).map((reg,index)=>asset(reg,index<3?'truck':'trailer'));
+  const w=workspace(assets,vehicles,[]);
+  assert.deepEqual(assets.map(a=>vehiclePickerGroup(w,a)),
+    ['Boggi','Tridem','Fast flak','Maskinsläp','Jiggar med fast flak','Tippsläp','2-burkars släp']);
+  for (const [reg,transport] of [['ZPN318','machine'],['ULK38U','material']]) {
+    const calculation=calculate(w,scenario('DFC86A',reg,{transport,trailerCarrier:'grus',trailerCarrierKg:6000}));
+    assert.equal(calculation.units[1].carrierKg,undefined);
+    assert.equal(calculation.units[1].carrierAddedKg,0);
+  }
+  assert.equal(defaultCarrier(w,'DFC86A','machine'),'grus');
+  assert.equal(calculate(w,scenario('DFC86A','ZPN318')).BK4.status,'blocked');
+});
+
 test('CXS239 + BDR12L och LMT31J + RLW15A hålls ihop',()=>{
   const specs=[pair('CXS239','BDR12L',{rule:'fixed'}),pair('LMT31J','RLW15A',{rule:'fixed'})];
   const w=workspace([asset('CXS239'),asset('LMT31J'),asset('BDR12L','trailer'),asset('RLW15A','trailer')],
