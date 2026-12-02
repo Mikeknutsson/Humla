@@ -23,10 +23,12 @@ export type Material = {
   bankRateId?: string; bankSiteId?: string; bankKind?: 'purchase' | 'tip';
   listPrice: string; discount: string; purchase: string; markup: string; sale: string; tonnes: string;
 };
+export const quarryVehicles = {trailer:'Bil + släp',truck:'Bil'} as const;
+export type QuarryVehicleId = keyof typeof quarryVehicles;
 export type TonPriceDraft = {
   customer: string; project: string; validity: string; terms: string;
   offerTermsInitialized?: true;
-  priceDate?: string; specialCassette?: boolean; showBk4?: boolean;
+  priceDate?: string; quarryVehicleId?: QuarryVehicleId; specialCassette?: boolean; showBk4?: boolean;
   profile: 'reference' | 'bk1' | 'bk4';
   rounds: Round[]; vehicles: Vehicle[]; materials: Material[];
 };
@@ -41,6 +43,11 @@ export const defaultOfferTerms = [
   'Övriga villkor enligt Alltrans 2007. Faktura förfaller till betalning på i densamma angiven förfallodag, såvida annat ej överenskommits.',
   'Efter förfallodagen debiteras dröjsmålsränta med diskontot + 8 %. Lagstadgad mervärdesskatt tillkommer.',
 ].join('\n\n');
+
+export function quarryOfferTerms(terms: string, vehicleId: QuarryVehicleId) {
+  return terms.replace(/^I priset ingår 10 min lastning med (?:bil \+ släp|enkelbil)\.$/m,
+    vehicleId === 'truck' ? 'I priset ingår 10 min lastning med enkelbil.' : 'I priset ingår 10 min lastning med bil + släp.');
+}
 
 function number(value: string, max: number, min = 0) {
   if (typeof value !== 'string' || !/^-?\d{1,9}(?:[,.]\d{1,6})?$/.test(value.trim())) return null;
@@ -111,7 +118,7 @@ function vehicleLoad(vehicle: Vehicle, profile: TonPriceDraft['profile']) {
 }
 
 export function quickReferenceLoad(draft: TonPriceDraft): number | null {
-  const vehicle = draft.vehicles.find(item => item.id === 'trailer');
+  const vehicle = draft.vehicles.find(item => item.id === (draft.quarryVehicleId ?? 'trailer'));
   if (!vehicle || draft.profile === 'reference' || vehicleLoad(vehicle,draft.profile).load !== null ||
     number(vehicle.hourly,100000) === null) return null;
   return vehicleLoad(vehicle,'reference').load;

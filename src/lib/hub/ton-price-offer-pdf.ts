@@ -1,6 +1,6 @@
 import {PDFDocument, StandardFonts, rgb, type PDFPage} from 'pdf-lib';
 import {elleholmsLogoJpeg} from '@/lib/kpi/internal-economy-logo';
-import {offerMoney, truckSupplementArticles, type OfferDetails, type OfferLine, type OfferSection} from './ton-price-offer';
+import {offerMoney, type OfferDetails, type OfferLine, type OfferSection} from './ton-price-offer';
 import type {DeliveryPlanLine} from './ton-price-delivery-plan';
 
 const ink = rgb(.08,.11,.10);
@@ -12,7 +12,7 @@ const clean = (text: string) => text.replace(/[\u2010-\u2015\u2212]/g,'-').repla
 const left = 44;
 const right = 551;
 
-export async function tonPriceOfferPdf(delivery: string, date: string, details: OfferDetails, lines: OfferLine[], plan?: DeliveryPlanLine[], priceDate?: string, source?: {date: string; id: string}, sections?: OfferSection[]) {
+export async function tonPriceOfferPdf(delivery: string, date: string, details: OfferDetails, lines: OfferLine[], plan?: DeliveryPlanLine[], priceDate?: string, source?: {date: string; id: string}, sections?: OfferSection[], offerVehicle?: string) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -115,6 +115,7 @@ export async function tonPriceOfferPdf(delivery: string, date: string, details: 
     field('Kund',details.customer);
     field('Projekt',details.project);
     field('Giltig till',details.validity);
+    if (offerVehicle) field('Ekipage',offerVehicle);
 
     const jobs = sections?.length ? sections : [{
       kind:lines.length > 0 && lines.every(item => item.isTip) ? 'tip' as const : 'purchase' as const,
@@ -144,39 +145,7 @@ export async function tonPriceOfferPdf(delivery: string, date: string, details: 
         y -= height;
       }
 
-      const supplements = truckSupplementArticles(job.lines);
-      const supplementPrice = (price: number | null) => price === null ? 'Beräknas separat' : offerMoney.format(price)+' kr/ton';
-      if (y < 134) {
-        newPage();
-        text(title,left,y,13,true,green);
-        y -= 20;
-        field(tip ? 'Hämtningsplats' : 'Leveransplats',job.address);
-      }
-      y -= 9;
-      text('Tillägg enkelbil',left,y,13,true,green);
-      if (supplements.length === 1) number(supplementPrice(supplements[0].price),priceEdge,y,true);
-      y -= 18;
-      text('Gäller när bil + släp ersätts med enkelbil.',left,y,9,false,muted);
-      y -= 23;
-      if (supplements.length > 1) {
-        for (const item of supplements) {
-          const rows = wrapped(item.label,priceEdge-left-150);
-          for (const [index,value] of rows.entries()) {
-            if (y < 64) {
-              newPage();
-              text(title,left,y,13,true,green);
-              y -= 20;
-              field(tip ? 'Hämtningsplats' : 'Leveransplats',job.address);
-              text('Tillägg enkelbil',left,y,13,true,green);
-              y -= 24;
-            }
-            text(value,left+8,y);
-            if (index === 0) number(supplementPrice(item.price),priceEdge,y,true);
-            y -= 14;
-          }
-          y -= 10;
-        }
-      }
+      y -= 14;
     }
 
     const paragraphs = details.terms.trim().split(/\r?\n/);
