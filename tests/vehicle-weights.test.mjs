@@ -82,6 +82,26 @@ test('DFC86A + SDL07E: individuella axlar, boggi och registrerad last',()=>{
   assert.match(winter.BK4.factor,/Vinterkrav, släpvagnens vikt högst 1,5 gånger bilens/);
 });
 
+test('Två boggier utan gruppintyg använder verifierade axelgränser preliminärt',()=>{
+  const roadTrailer=trailer();
+  const {groups,...technical}=roadTrailer.technical;
+  const machineTrailer=verified({...technical,axles:[9000,9000,10000,10000].map(technicalKg=>({technicalKg})),
+    axleGapsMm:[1360,6378,1810]}, {machineOnly:true});
+  const w=workspace([asset('truck'),asset('ZPN318','trailer')],{truck:truck(),ZPN318:machineTrailer},[]);
+  const input=scenario('truck','ZPN318',{transport:'machine'});
+  const actual=calculate(w,input);
+  assert.deepEqual(actual.units[1].estimatedBogieCapsKg,[18000,20000]);
+  assert.equal(actual.BK1.status,'preliminary');
+  assert.equal(actual.BK4.status,'preliminary');
+  assert.ok(actual.BK4.missing.includes('ZPN318: verifierad axelgrupper'));
+  machineTrailer.technical.axleGapsMm=[1250,6378,1810];
+  const narrow=calculate(w,input);
+  assert.deepEqual(narrow.units[1].estimatedBogieCapsKg,[16000,20000]);
+  assert.equal(narrow.BK4.grossKg,actual.BK4.grossKg-2000);
+  delete machineTrailer.evidence.axleGapsMm;
+  assert.equal(calculate(w,input).units[1].estimatedBogieCapsKg,undefined);
+});
+
 test('Materialsläp får två containrar på fyra eller fem axlar, ett flak på tre och inget tillägg för fasta flak',()=>{
   const vehicles={
     LMT31J:truck(),

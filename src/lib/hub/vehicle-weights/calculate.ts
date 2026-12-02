@@ -15,7 +15,7 @@ export type WeightResult = {
 export type Calculation = {
   truck: string;
   trailer?: string;
-  units: {reg: string; tareKg?: number; carrierKg?: number; carrierAddedKg?: number; carrierAssumed?: boolean; equipmentKg?: number; registeredKg?: number; registeredPayloadKg?: number}[];
+  units: {reg: string; tareKg?: number; carrierKg?: number; carrierAddedKg?: number; carrierAssumed?: boolean; equipmentKg?: number; registeredKg?: number; registeredPayloadKg?: number; estimatedBogieCapsKg?: [number, number]}[];
   tareKg: number | null;
   registeredKg: number | null;
   axles: number | null;
@@ -59,6 +59,7 @@ function unit(asset: Asset, details: VehicleDetails | undefined, config: Config,
   const output = {
     reg:asset.reg,tareKg:technical.tareKg,carrierKg,carrierAddedKg,carrierAssumed,equipmentKg,
     registeredKg:technical.registeredKg,registeredPayloadKg:technical.registeredPayloadKg,
+    estimatedBogieCapsKg:trailer ? estimatedBogieCaps(details) : undefined,
   };
   return {asset,details,technical,carrierAddedKg,profile,empty,output};
 }
@@ -74,6 +75,18 @@ const spans = (indices: number[], positions: number[]) => positions[indices[indi
 const last = <T>(a: T[]) => a[a.length-1];
 const indices = (length: number, offset = 0) => Array.from({length},(_,i) => offset+i);
 const axleRange = (first: number,count: number) => indices(count,first);
+
+function estimatedBogieCaps(details?: VehicleDetails): [number, number] | undefined {
+  const {axles,axleCount,axleGapsMm,groups} = details?.technical ?? {};
+  if (groups !== undefined || axles?.length !== 4 || (axleCount ?? axles.length) !== 4 ||
+      axleGapsMm?.length !== 3 || !verified(details?.evidence.axles) || !verified(details?.evidence.axleGapsMm)) return;
+  const [front,middle,rear] = axleGapsMm;
+  if (front >= 2000 || middle < 2000 || rear >= 2000) return;
+  return [
+    Math.min(axles[0].technicalKg+axles[1].technicalKg,groupKg(2,front,false)),
+    Math.min(axles[2].technicalKg+axles[3].technicalKg,groupKg(2,rear,false)),
+  ];
+}
 
 function usableProfile(unit: Unit): unit is Unit & {profile: Profile; empty: number} {
   const {profile,technical,empty,carrierAddedKg} = unit;
@@ -114,8 +127,9 @@ function missingUnit(unit: Unit) {
 function preliminary(units: Unit[], bk: BearingClass, missing: string[], pair?: Pair) {
   const knownSpan = (t: Technical) => t.axleGapsMm?.length && (t.axleCount ?? t.axles?.length) === t.axleGapsMm.length+1
     ? sum(t.axleGapsMm) : undefined;
-  const caps = units.map(({technical:t},index) => {
+  const caps = units.map(({technical:t,output},index) => {
     const bounds = [t.registeredKg,t.technicalKg,t.specialLimitKg];
+    if (output.estimatedBogieCapsKg) bounds.push(sum(output.estimatedBogieCapsKg));
     const span=knownSpan(t);
     if (span!==undefined) bounds.push(tableKg(bk,span,index===1));
     if (index===0 && bk==='BK1' && t.axleCount) bounds.push(t.axleCount===2?18000:t.axleCount===3?28000:32000);
