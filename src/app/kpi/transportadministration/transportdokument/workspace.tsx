@@ -7,23 +7,30 @@ import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
 import {elleholms, emptyParty, emptyLocation, emptyWaste, municipalityFor, municipalityOptions, receiverOptions,
   type DocumentFields, type HubChoice, type Location, type Party, type Waste} from '@/lib/hub/transport-document/fields';
 import {wasteChoices} from '@/lib/hub/transport-document/waste-options';
+import {formatPartyRegistration} from '@/lib/hub/transport-document/party-registration';
 import {SearchField, type Choice} from './search-field';
-import {loadConsignorDetails, searchConsignorDetails} from './actions';
-import {searchableCompany, type CompanyWebDetails} from '@/lib/hub/transport-document/company-web-evidence';
+import {loadConsignorDetails} from './actions';
 import styles from './workspace.module.css';
 
-function PartyFields({party,onChange,choices,onSelect}: {
+function PartyFields({party,onChange,choices,onSelect,savedParty}: {
   party: Party; onChange: (party: Party) => void; choices?: readonly Choice[]; onSelect?: (choice: Choice) => void;
+  savedParty?: Party;
 }) {
+  const changeName = (name: string) => onChange(name === party.name ? party : {...emptyParty,name});
   return <div className={styles.grid}>
     {choices?.length ? <SearchField label="Namn eller företagsnamn" value={party.name} choices={choices}
       placeholder="Sök eller skriv företagsnamn" maxLength={110} required
-      onChange={name => onChange({...party,name})}
-      onSelect={onSelect ?? (choice => onChange({...party,name:choice.value}))}/> :
+      onChange={changeName}
+      onSelect={onSelect ?? (choice => changeName(choice.value))}/> :
       <label>Namn eller företagsnamn<input value={party.name} maxLength={110} required
-        onChange={event => onChange({...party,name:event.target.value})}/></label>}
+        onChange={event => changeName(event.target.value)}/></label>}
     <label>Organisations-, person- eller skatteregistreringsnummer<input value={party.organisation} maxLength={30} required
-      onChange={event => onChange({...party,organisation:event.target.value})}/></label>
+      onChange={event => {
+        const organisation = event.target.value;
+        const address = savedParty && party.address === savedParty.address &&
+          formatPartyRegistration(organisation) !== savedParty.organisation ? '' : party.address;
+        onChange({...party,organisation,address});
+      }}/></label>
     <label>Postadress<input value={party.address} maxLength={220} required
       onChange={event => onChange({...party,address:event.target.value})}/></label>
   </div>;
@@ -138,9 +145,8 @@ export function DocumentWorkspace({vehicles,customers,customersFailed,profileNam
   const lastConsignor = useRef<Party>(emptyParty);
   const selectedCustomer = useRef('');
   const lookupVersion = useRef(0);
-  const [lookup,setLookup] = useState<{name:string; description:string; source?:string; web?:CompanyWebDetails; pending?:boolean}>();
-  const webLookups = useRef(new Map<string,Awaited<ReturnType<typeof searchConsignorDetails>>>());
-  const webDetails = lookup?.name === form.consignor?.name ? lookup?.web : undefined;
+  const [lookup,setLookup] = useState<{name:string; description:string; party?:Party; source?:string; pending?:boolean}>();
+  const registeredReceiver = receiverOptions.find(option => option.name === form.receiver.name);
   const update = <K extends keyof DocumentFields>(key: K, value: DocumentFields[K]) =>
     setForm(draft => ({...draft,[key]:value}));
   const setMunicipality = (field: 'origin' | 'destination') => (value: string, code: string) => setForm(draft =>
@@ -158,32 +164,17 @@ export function DocumentWorkspace({vehicles,customers,customersFailed,profileNam
       const result = await loadConsignorDetails(name);
       if (version !== lookupVersion.current) return;
       if (result.status === 'found') {
-        setForm(draft => draft.consignor?.name === name ? {...draft,consignor:{
-          ...draft.consignor, organisation:draft.consignor.organisation || result.organisation,
-          address:draft.consignor.address || result.address,
-        }} : draft);
-        if (result.organisation && result.address) {
-          setLookup({name,description:'Kunduppgifter hämtade från Humla Hub.',source:result.source});
-          return;
-        }
-      } else if (result.status === 'unavailable') {
-        setLookup({name,description:'Kundregistret kunde inte nås just nu.'});
-        return;
-      }
-      if (!searchableCompany(name)) {
-        setLookup({name,description:'Fyll i de uppgifter som saknas.'});
-        return;
-      }
-      setLookup({name,description:'Söker företagsuppgifter på nätet…',pending:true});
-      const web = webLookups.current.get(name) ?? await searchConsignorDetails(name);
-      if (web.status === 'found' || web.status === 'missing') webLookups.current.set(name,web);
-      if (version !== lookupVersion.current) return;
-      const knownNumber = result.status === 'found' ? result.organisation.replace(/\D/g,'') : '';
-      if (web.status === 'found' && (!knownNumber || knownNumber === web.details.organisation.replace(/\D/g,''))) {
-        setLookup({name,description:'Företagsuppgifter hittade på nätet.',web:web.details});
+        const entry = {name,organisation:result.organisation,address:result.address};
+        setForm(draft => {
+          const current = draft.consignor;
+          if (current?.name !== name || (current.organisation.trim() &&
+              formatPartyRegistration(current.organisation) !== entry.organisation)) return draft;
+          return {...draft,consignor:{...entry,address:current.address || entry.address}};
+        });
+        setLookup({name,description:'Kunduppgifter finns i Humla Hub.',party:entry,source:result.source});
       } else {
-        setLookup({name,description:web.status === 'unavailable' ? 'Webbsökningen kunde inte nås just nu.' :
-          'Webbsökningen gav ingen entydig uppgift som stämmer med kundregistret.'});
+        setLookup({name,description:result.status === 'unavailable' ? 'Kundregistret kunde inte nås just nu.' :
+          'Kundregistret saknar ett känt registreringsnummer eller en postadress för lämnaren.'});
       }
     } catch {
       if (version === lookupVersion.current) setLookup({name,description:'Kunduppgifterna kunde inte hämtas just nu.'});
@@ -244,7 +235,8 @@ export function DocumentWorkspace({vehicles,customers,customersFailed,profileNam
       <h2>Parter</h2>
       <fieldset className={styles.fieldset}>
         <legend>Transportör</legend>
-        <PartyFields party={form.carrier} onChange={value => update('carrier',value)}/>
+        <PartyFields party={form.carrier} savedParty={form.carrier.name === elleholms.name ? elleholms : undefined}
+          onChange={value => update('carrier',value)}/>
       </fieldset>
       <fieldset className={styles.fieldset}>
         <legend>Lämnare</legend>
@@ -259,20 +251,7 @@ export function DocumentWorkspace({vehicles,customers,customersFailed,profileNam
           {lookup?.name === form.consignor.name && <p role="status">{lookup.description}
             {lookup.source && <> <a href={lookup.source} target="_blank" rel="noreferrer">Visa källa</a></>}
           </p>}
-          {webDetails && <div>
-            <p>{webDetails.organisation} · {webDetails.address} <a href={webDetails.source} target="_blank" rel="noreferrer">Visa webbkällan</a></p>
-            <button type="button" className="secondary" onClick={() => {
-              setForm(draft => {
-                const party = draft.consignor;
-                if (!party || party.name !== lookup?.name ||
-                  (party.organisation && party.organisation.replace(/\D/g,'') !== webDetails.organisation.replace(/\D/g,''))) return draft;
-                return {...draft,consignor:{...party,organisation:party.organisation || webDetails.organisation,
-                  address:party.address || webDetails.address}};
-              });
-              setLookup({name:lookup?.name ?? '',description:'Kontrollera lämnaren före utskrift.',source:webDetails.source});
-            }}>Använd uppgifterna</button>
-          </div>}
-          <PartyFields party={form.consignor} choices={customerChoices} onChange={value => {
+          <PartyFields party={form.consignor} choices={customerChoices} savedParty={lookup?.party} onChange={value => {
             if (value.name !== form.consignor?.name) {
               lookupVersion.current += 1;
               selectedCustomer.current = '';
@@ -280,14 +259,18 @@ export function DocumentWorkspace({vehicles,customers,customersFailed,profileNam
             }
             update('consignor',value);
           }} onSelect={({value}) => void chooseConsignor(value)}/>
-          {form.consignor.name.trim() && (!form.consignor.organisation || !form.consignor.address) && !webDetails &&
+          {form.consignor.name.trim() && (!formatPartyRegistration(form.consignor.organisation) || !form.consignor.address) &&
             <button type="button" className={`secondary ${styles.fit}`} disabled={lookup?.pending}
-              onClick={() => void chooseConsignor(form.consignor?.name ?? '',true)}>Sök företagsuppgifter</button>}
+              onClick={() => void chooseConsignor(form.consignor?.name ?? '',true)}>Hämta från kundregistret</button>}
         </>}
       </fieldset>
       <fieldset className={styles.fieldset}>
         <legend>Slutlig mottagare</legend>
-        <PartyFields party={form.receiver} choices={facilities} onChange={value => update('receiver',value)}
+        <PartyFields party={form.receiver} choices={facilities} savedParty={registeredReceiver}
+          onChange={receiver => setForm(draft => ({...draft,receiver,
+            destination:registeredReceiver && draft.destination.value === registeredReceiver.address && !receiver.address
+              ? emptyLocation : draft.destination,
+          }))}
           onSelect={({value}) => {
             const option = receiverOptions.find(receiver => receiver.name === value);
             if (!option) return;
