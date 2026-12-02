@@ -132,7 +132,7 @@ export async function renderWasteReport(report: WasteReport | null, archivedRece
   ]);
   top += 8;
   label('SYFTE OCH UNDERLAG');
-  paragraph(gravel ? 'Rapporten sammanställer levererat grusmaterial för vald period. Vågsedlar och följesedlar bifogas när de finns. Fakturerade mängder redovisas med ett separat utdrag.'
+  paragraph(gravel ? 'Rapporten sammanställer levererat grusmaterial för vald period.'
     : 'Rapporten sammanställer avfallsmängder enligt projektets våg- och mottagningsunderlag. Mängder anges som nettovikt. Bifogade underlag återfinns sist i rapporten.',width);
   top += 4;
   label('SAMMANSTÄLLNING');
