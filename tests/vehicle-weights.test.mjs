@@ -22,7 +22,7 @@ const {calculate}=load('calculate');
 const {assign,optimize,combinations}=load('optimize');
 const {tableKg,minimumGap}=load('rules');
 const {extractCandidates}=load('import');
-const {inScope}=load('model');
+const {defaultCarrier,inScope}=load('model');
 
 const evidence={origin:'manual',reference:'Syntetiskt testunderlag',verifiedOn:'2026-01-01'};
 const date='2026-05-01';
@@ -80,6 +80,36 @@ test('DFC86A + SDL07E: individuella axlar, boggi och registrerad last',()=>{
   const winter=calculate(w,scenario('DFC86A','SDL07E',{date:'2026-12-01'}));
   assert.equal(winter.BK4.grossKg,50000);
   assert.match(winter.BK4.factor,/Vinterkrav, släpvagnens vikt högst 1,5 gånger bilens/);
+});
+
+test('Materialsläp får två containrar på fyra eller fem axlar, ett flak på tre och inget tillägg för fasta flak',()=>{
+  const vehicles={
+    LMT31J:truck(),
+    RLW15A:verified({...trailer().technical,body:'07',carrierIncluded:true}),
+    ULK38U:verified({...trailer().technical,body:'10',axleCount:3}),
+    ANK13R:verified({...trailer().technical,body:'08',carrierIncluded:undefined,axleCount:3}),
+    BXR446:verified({...trailer().technical,body:undefined,carrierIncluded:undefined}),
+    OTG33J:verified({...trailer().technical,body:'07',carrierIncluded:undefined,axleCount:5}),
+  };
+  const assets=[asset('LMT31J'),...Object.keys(vehicles).slice(1).map(reg=>asset(reg,'trailer'))];
+  const w=workspace(assets,vehicles,[]);
+  w.config.carriers.push({id:'container-35-38-pair',name:'2 × container 35–38 m³',kg:6000,assumed:true});
+  const fleet=combinations(w,{transport:'material',date,specialBk4:true});
+  for (const [reg,preset,kg] of [
+    ['RLW15A',undefined,0],['ULK38U',undefined,0],['ANK13R','grus',2500],
+    ['BXR446','container-35-38-pair',6000],['OTG33J','container-35-38-pair',6000],
+  ]) {
+    assert.equal(defaultCarrier(w,reg,'material'),preset);
+    const r=calculate(w,scenario('LMT31J',reg));
+    assert.equal(r.units[1].carrierAddedKg,kg);
+    assert.equal(fleet.results.find(row=>row.trailer===reg).units[1].carrierAddedKg,kg);
+    if (kg) assert.equal(r.units[1].carrierAssumed,true);
+  }
+  const actual=calculate(w,scenario('LMT31J','BXR446',{trailerCarrierKg:5400}));
+  assert.equal(actual.units[1].carrierAddedKg,5400);
+  assert.equal(actual.units[1].carrierAssumed,false);
+  assert.equal(calculate(w,scenario('LMT31J','RLW15A',{trailerCarrierKg:5400})).units[1].carrierAddedKg,0);
+  assert.equal(calculate(w,scenario('LMT31J','BXR446',{transport:'machine'})).units[1].carrierAddedKg,undefined);
 });
 test('CXS239 + BDR12L och LMT31J + RLW15A hålls ihop',()=>{
   const specs=[pair('CXS239','BDR12L',{rule:'fixed'}),pair('LMT31J','RLW15A',{rule:'fixed'})];

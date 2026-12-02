@@ -135,3 +135,24 @@ export const inScope = (asset: Asset, config: Config) => {
   return scope === 'include' || (scope !== 'exclude' && asset.suggested);
 };
 export const defaultDetails = (): VehicleDetails => ({technical:{},evidence:{}});
+
+export function materialTrailerCarrier(config: Config, details?: VehicleDetails) {
+  const technical = details?.technical;
+  if (!technical || details?.machineOnly || (technical.carrierIncluded ?? technical.body === '10') ||
+      !config.carriers.some(carrier => carrier.id === 'container-35-38-pair')) return;
+  const axles = technical.axleCount ?? technical.axles?.length;
+  if (axles === 4 || axles === 5) return 'container-35-38-pair';
+  if (axles === 3) return 'grus';
+}
+
+export function defaultCarrier(workspace: Workspace, id: string, transport: Transport) {
+  if (transport !== 'material') return;
+  const details = workspace.config.vehicles[id];
+  if (details?.technical.carrierIncluded === true) return;
+  if (workspace.assets.find(asset => asset.id === id)?.kind === 'trailer') {
+    const preset = materialTrailerCarrier(workspace.config, details);
+    if (preset) return preset;
+  }
+  const body = details?.technical.body;
+  if (body === '07' || body === '09') return 'grus';
+}

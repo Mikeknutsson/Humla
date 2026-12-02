@@ -2,9 +2,9 @@
 
 import {useEffect,useMemo,useState} from 'react';
 import {Calculator,ClipboardList,Settings,Truck} from 'lucide-react';
-import {inScope,fieldLabels,type Scenario,type Workspace,type Asset,type BearingClass,type Transport} from '@/lib/hub/vehicle-weights/model';
+import {defaultCarrier,inScope,fieldLabels,type Scenario,type Workspace,type Asset,type BearingClass,type Transport} from '@/lib/hub/vehicle-weights/model';
 import type {Calculation,WeightResult} from '@/lib/hub/vehicle-weights/calculate';
-import {defaultCarrier,type optimize} from '@/lib/hub/vehicle-weights/optimize';
+import type {optimize} from '@/lib/hub/vehicle-weights/optimize';
 import {callWeights} from './api';
 import {Administration} from './administration';
 import styles from './weights.module.css';
@@ -140,7 +140,7 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
         <label>Lastbärare på bil<select value={selectedCarrier} onChange={e=>setCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
         <label>Faktisk flakvikt på bil (kg)<input type="number" min="0" max="30000" step="1" value={override} onChange={e=>setOverride(e.target.value)}/></label>
         {attached&&<><label>Lastbärare på släp<select value={selectedTrailerCarrier} onChange={e=>setTrailerCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
-          <label>Faktisk flakvikt på släp (kg)<input type="number" min="0" max="30000" step="1" value={trailerOverride} onChange={e=>setTrailerOverride(e.target.value)}/></label></>}
+          <label>Flakens eller containrarnas sammanlagda vikt på släp (kg)<input type="number" min="0" max="30000" step="1" value={trailerOverride} onChange={e=>setTrailerOverride(e.target.value)}/></label></>}
       </section>
       {calc?.error&&<p role="alert">{calc.error}</p>}
       {truck&&date&&!calc&&<p role="status">Beräknar vikter…</p>}
