@@ -2,7 +2,7 @@
 
 import {useEffect,useMemo,useState} from 'react';
 import {Calculator,ClipboardList,Settings,Truck} from 'lucide-react';
-import {defaultCarrier,inScope,fieldLabels,type Scenario,type Workspace,type Asset,type BearingClass,type Transport} from '@/lib/hub/vehicle-weights/model';
+import {defaultCarrier,inScope,fieldLabels,hasNoSeparateCarrier,vehiclePickerGroup,type Scenario,type Workspace,type Asset,type BearingClass} from '@/lib/hub/vehicle-weights/model';
 import type {Calculation,WeightResult} from '@/lib/hub/vehicle-weights/calculate';
 import type {optimize} from '@/lib/hub/vehicle-weights/optimize';
 import {callWeights} from './api';
@@ -31,6 +31,17 @@ function ResultCard({bk,result}: {bk:BearingClass;result:WeightResult}) {
     {result.missing.length>0&&<details><summary>Underlag att komplettera ({result.missing.length})</summary>
       <ul>{result.missing.map((m,i)=><li key={i}>{m}</li>)}</ul></details>}
   </section>;
+}
+
+function groupedOptions(workspace:Workspace,assets:Asset[]) {
+  const groups=new Map<string,Asset[]>();
+  for (const asset of [...assets].sort((a,b)=>a.reg.localeCompare(b.reg,'sv'))) {
+    const group=vehiclePickerGroup(workspace,asset);
+    groups.set(group,[...(groups.get(group)??[]),asset]);
+  }
+  return [...groups].sort(([a],[b])=>a.localeCompare(b,'sv')).map(([label,vehicles])=>
+    <optgroup key={label} label={label}>{vehicles.map(a=>
+      <option key={a.id} value={a.id}>{a.reg} · {a.make} {a.model}</option>)}</optgroup>);
 }
 
 type Fleet = {results:Calculation[];optimized:ReturnType<typeof optimize>};
@@ -74,9 +85,7 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
   const names=new Map(assets.map(a=>[a.id,a.reg]));
   const [truck,setTruck]=useState(trucks[0]?.id??'');
   const [trailer,setTrailer]=useState('');
-  const [transport,setTransport]=useState<Transport>('material');
   const [specialBk4,setSpecialBk4]=useState(true);
-  const [date,setDate]=useState(today);
   const [carrier,setCarrier]=useState<string>();
   const [trailerCarrier,setTrailerCarrier]=useState<string>();
   const [override,setOverride]=useState('');
@@ -93,31 +102,41 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
   const fixed=workspace.config.pairs.find(p=>p.rule==='fixed'&&p.truck===truck);
   const attached=fixed?.trailer ?? trailer;
   const noTow=workspace.config.vehicles[truck]?.noTow;
-  const selectedCarrier=carrier??defaultCarrier(workspace,truck,transport)??'';
-  const selectedTrailerCarrier=trailerCarrier??defaultCarrier(workspace,attached,transport)??'';
-  const scenario: Scenario={truck,trailer:attached||undefined,transport,date,specialBk4,
+  const truckDetails=workspace.config.vehicles[truck];
+  const trailerDetails=workspace.config.vehicles[attached];
+  const transport=trailerDetails?.machineOnly?'machine':'material';
+  const truckCarrierLocked=hasNoSeparateCarrier(truckDetails);
+  const trailerCarrierLocked=hasNoSeparateCarrier(trailerDetails);
+  const selectedCarrier=truckCarrierLocked?'':carrier??defaultCarrier(workspace,truck,transport)??'';
+  const selectedTrailerCarrier=trailerCarrierLocked?'':trailerCarrier??defaultCarrier(workspace,attached,transport)??'';
+  const scenario: Scenario={truck,trailer:attached||undefined,transport,date:today,specialBk4,
     truckCarrier:selectedCarrier||undefined,trailerCarrier:selectedTrailerCarrier||undefined,
-    truckCarrierKg:override===''?undefined:Number(override),
-    trailerCarrierKg:trailerOverride===''?undefined:Number(trailerOverride)};
-  const calc=useResult<Calculation>(tab===0&&truck&&date?JSON.stringify({action:'calculate',input:scenario}):'');
-  const fleet=useResult<Fleet>((tab===1||tab===2)&&date?JSON.stringify({action:'fleet',input:{
-    transport,date,specialBk4,excluded:tab===2?exclude:[],
+    truckCarrierKg:truckCarrierLocked||override===''?undefined:Number(override),
+    trailerCarrierKg:trailerCarrierLocked||trailerOverride===''?undefined:Number(trailerOverride)};
+  const calc=useResult<Calculation>(tab===0&&truck?JSON.stringify({action:'calculate',input:scenario}):'');
+  const fleet=useResult<Fleet>((tab===1||tab===2)?JSON.stringify({action:'fleet',input:{
+    transport:'material',date:today,specialBk4,excluded:tab===2?exclude:[],
     locks:tab===2?Object.entries(locks).map(([truck,trailer])=>({truck,trailer})):[],
   }}):'');
+  const machineFleet=useResult<Fleet>((tab===1||tab===2)&&trailers.some(a=>workspace.config.vehicles[a.id]?.machineOnly)
+    ?JSON.stringify({action:'fleet',input:{transport:'machine',date:today,specialBk4,excluded:tab===2?exclude:[],locks:[]}}):'');
+  const machineRows=machineFleet?.result?.results.filter(r=>r.trailer&&workspace.config.vehicles[r.trailer]?.machineOnly)??[];
   const allRows=fleet?.result?.results??[];
-  const startRows=allRows.filter(r=>r.trailer).sort((a,b)=>
+  const startRows=[...allRows,...machineRows].filter(r=>r.trailer).sort((a,b)=>
     Number(b[classSort].status==='verified')-Number(a[classSort].status==='verified')||
     (b[classSort].payloadKg??-1)-(a[classSort].payloadKg??-1));
   const overview=assets.filter(a=>[a.reg,a.internal,a.model,a.make].join(' ').toLowerCase().includes(query.trim().toLowerCase())).map(asset=>{
-    const candidates=allRows.filter(r=>asset.kind==='truck'?r.truck===asset.id&&!r.trailer:r.trailer===asset.id);
+    const candidates=[...allRows,...machineRows].filter(r=>asset.kind==='truck'?r.truck===asset.id&&!r.trailer:r.trailer===asset.id);
     const capacity=(bk:BearingClass)=>candidates.reduce<number|null>((n,r)=>r[bk].status==='verified'?Math.max(n??0,r[bk].payloadKg??0):n,null);
     return {asset,details:workspace.config.vehicles[asset.id],bk1:capacity('BK1'),bk4:capacity('BK4')};
   }).sort((a,b)=>overviewSort==='BK1'?(b.bk1??-1)-(a.bk1??-1):overviewSort==='BK4'?(b.bk4??-1)-(a.bk4??-1):
     overviewSort==='type'?a.asset.kind.localeCompare(b.asset.kind)||a.asset.reg.localeCompare(b.asset.reg):a.asset.reg.localeCompare(b.asset.reg));
 
-  const truckOptions=trucks.map(a=><option key={a.id} value={a.id}>{a.reg} · {a.make} {a.model}</option>);
-  const trailerOptions=trailers.filter(a=>a.id===fixed?.trailer||!workspace.config.pairs.some(p=>p.rule==='fixed'&&p.trailer===a.id))
-    .map(a=><option key={a.id} value={a.id}>{a.reg} · {a.make} {a.model}</option>);
+  const truckOptions=groupedOptions(workspace,trucks);
+  const availableTrailers=trailers.filter(a=>a.id===fixed?.trailer||!workspace.config.pairs.some(p=>p.rule==='fixed'&&p.trailer===a.id));
+  const trailerOptions=groupedOptions(workspace,availableTrailers);
+  const materialLockOptions=groupedOptions(workspace,trailers.filter(a=>!workspace.config.vehicles[a.id]?.machineOnly&&
+    !workspace.config.pairs.some(p=>p.rule==='fixed'&&p.trailer===a.id)));
   const carriers=workspace.config.carriers.map(c=><option key={c.id} value={c.id}>{c.name} · {kg(c.kg)}{c.assumed?' (standard)':''}</option>);
   return <div className={`content ${styles.workspace}`}>
     <nav className={styles.tabs} aria-label="Fordonsvikter">{tabs.map(([label,Icon],i)=>(i!==3||canManage)&&
@@ -125,9 +144,6 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
         <Icon size={16}/> {label}
       </button>)}</nav>
     {tab!==3&&<section className={`panel ${styles.controls}`}>
-      <label>Transporttyp<select value={transport} onChange={e=>{setTransport(e.target.value as Transport);setCarrier(undefined);setTrailerCarrier(undefined);}}>
-        <option value="material">Materialtransport</option><option value="machine">Maskintransport</option></select></label>
-      <label>Transportdatum<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
       <label className={styles.check}><input type="checkbox" checked={specialBk4} onChange={e=>setSpecialBk4(e.target.checked)}/> BK4 med särskilda villkor</label>
     </section>}
     {tab===0&&<>
@@ -137,13 +153,14 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
         <label>Släpvagn<select value={attached} disabled={!!fixed||!!noTow} onChange={e=>{setTrailer(e.target.value);setTrailerCarrier(undefined);setTrailerOverride('');}}>
           <option value="">Enkelbil</option>{trailerOptions}{fixed&&!trailers.some(a=>a.id===fixed.trailer)&&<option value={fixed.trailer}>Fast släp utanför aktiv flotta</option>}</select>
           {fixed&&<small>Fast kombination · {fixed.label}</small>}{noTow&&<small>Lastbilen saknar drag</small>}</label>
-        <label>Lastbärare på bil<select value={selectedCarrier} onChange={e=>setCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
-        <label>Faktisk flakvikt på bil (kg)<input type="number" min="0" max="30000" step="1" value={override} onChange={e=>setOverride(e.target.value)}/></label>
-        {attached&&<><label>Lastbärare på släp<select value={selectedTrailerCarrier} onChange={e=>setTrailerCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
-          <label>Flakens eller containrarnas sammanlagda vikt på släp (kg)<input type="number" min="0" max="30000" step="1" value={trailerOverride} onChange={e=>setTrailerOverride(e.target.value)}/></label></>}
+        {truck&&(!truckCarrierLocked?<><label>Lastbärare på bil<select value={selectedCarrier} onChange={e=>setCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
+        <label>Faktisk flakvikt på bil (kg)<input type="number" min="0" max="30000" step="1" value={override} onChange={e=>setOverride(e.target.value)}/></label></>:<p>Lastbäraren på bilen ingår i tjänstevikten.</p>)}
+        {attached&&(!trailerCarrierLocked?<><label>Lastbärare på släp<select value={selectedTrailerCarrier} onChange={e=>setTrailerCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
+          <label>Flakens eller containrarnas sammanlagda vikt på släp (kg)<input type="number" min="0" max="30000" step="1" value={trailerOverride} onChange={e=>setTrailerOverride(e.target.value)}/></label></>:
+          <p>{transport==='machine'?'Maskinsläp · inget flaktillägg':'Lastbäraren på släpet ingår i tjänstevikten.'}</p>)}
       </section>
       {calc?.error&&<p role="alert">{calc.error}</p>}
-      {truck&&date&&!calc&&<p role="status">Beräknar vikter…</p>}
+      {truck&&!calc&&<p role="status">Beräknar vikter…</p>}
       {calc?.result&&<>
         <div className={styles.cards}>{classes.map(bk=><ResultCard key={bk} bk={bk} result={calc.result![bk]}/>)}</div>
         <section className="panel"><h2>Fordon och egenvikt</h2><div className={styles.scroll}><table className={styles.table}>
@@ -159,7 +176,7 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
     {tab===1&&<section className="panel">
       <div className={styles.controls}><label>Sök fordon<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
         <label>Sortera efter<select value={overviewSort} onChange={e=>setOverviewSort(e.target.value)}><option value="registration">Registreringsnummer</option><option value="type">Fordonstyp</option><option>BK1</option><option>BK4</option></select></label></div>
-      <p>Lastbilar visar kapacitet som enkelbil och släp visar bästa verifierade hela ekipage för valt transportslag.</p>
+      <p>Lastbilar visar kapacitet som enkelbil och släp visar bästa verifierade hela ekipage för respektive släptyp.</p>
       <div className={styles.scroll}><table className={styles.table}><thead><tr>{['Regnr','Internt nr','Typ','Axlar','Kaross','Tjänstevikt','Totalvikt','Flakvikt','Nyttolast BK1','Nyttolast BK4','Datastatus'].map(s=><th key={s}>{s}</th>)}</tr></thead>
         <tbody>{overview.map(({asset:a,details,bk1,bk4})=>{
           const t=details?.technical;
@@ -172,12 +189,12 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
     </section>}
     {tab===1&&selected&&<Details asset={selected} workspace={workspace} close={()=>setDetail('')}/>}
     {tab===2&&<>
-      <section className="panel"><h2>Optimera hela fordonsflottan</h2>
+      <section className="panel"><h2>Optimera materialtransporter</h2>
         <details><summary>Välj bort fordon ({exclude.length})</summary><div className={styles.exclude}>{active.map(a=>
           <label className={styles.check} key={a.id}><input type="checkbox" checked={exclude.includes(a.id)} onChange={e=>setExclude(prev=>e.target.checked?[...prev,a.id]:prev.filter(x=>x!==a.id))}/>{a.reg}</label>)}</div></details>
         <div className={styles.controls}>
           <label>Lastbil att låsa<select value={lockTruck} onChange={e=>setLockTruck(e.target.value)}><option value="">Välj lastbil</option>{truckOptions}</select></label>
-          <label>Släp att låsa<select value={lockTrailer} onChange={e=>setLockTrailer(e.target.value)}><option value="">Välj släp</option>{trailerOptions}</select></label>
+          <label>Släp att låsa<select value={lockTrailer} onChange={e=>setLockTrailer(e.target.value)}><option value="">Välj släp</option>{materialLockOptions}</select></label>
           <button type="button" className="secondary" disabled={!lockTruck||!lockTrailer} onClick={()=>setLocks(prev=>({...prev,[lockTruck]:lockTrailer}))}>Lås kombination</button>
         </div>
         {Object.entries(locks).map(([truck,trailer])=><button className="secondary" key={truck} onClick={()=>setLocks(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>id!==truck)))}>
@@ -201,7 +218,8 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
       </section>
     </>}
     {(tab===1||tab===2)&&fleet?.error&&<p role="alert">{fleet.error}</p>}
-    {(tab===1||tab===2)&&date&&!fleet&&<p role="status">Hämtar fordonsvikter…</p>}
+    {(tab===1||tab===2)&&!fleet&&<p role="status">Hämtar fordonsvikter…</p>}
+    {(tab===1||tab===2)&&machineFleet?.error&&<p role="alert">Maskinsläp: {machineFleet.error}</p>}
     {tab===3&&canManage&&<Administration workspace={workspace} today={today}/>}
     {tab!==3&&<p className={styles.note}>Kontrollera vägens bärighetsklass och lokala begränsningar före färd. Verifierade vikter gäller den redovisade lastfördelningen och utrustningen.</p>}
   </div>;

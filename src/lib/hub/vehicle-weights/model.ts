@@ -136,9 +136,33 @@ export const inScope = (asset: Asset, config: Config) => {
 };
 export const defaultDetails = (): VehicleDetails => ({technical:{},evidence:{}});
 
+export function hasNoSeparateCarrier(details?: VehicleDetails) {
+  return Boolean(details?.machineOnly || (details?.technical.carrierIncluded ?? details?.technical.body === '10'));
+}
+
+export function vehiclePickerGroup(workspace: Workspace, asset: Asset) {
+  const details = workspace.config.vehicles[asset.id];
+  const technical = details?.technical;
+  const axles = technical?.axleCount ?? technical?.axles?.length;
+  if (asset.kind === 'truck') {
+    if (hasNoSeparateCarrier(details)) return 'Fast flak';
+    if (technical?.groups?.some(group => group.count === 3)) return 'Tridem';
+    if (technical?.groups?.some(group => group.count === 2)) return 'Boggi';
+    return 'Övriga lastbilar';
+  }
+  if (details?.machineOnly) return 'Maskinsläp';
+  if (technical?.body === '10') {
+    return axles === 3 && technical.hitchDcKn !== undefined ? 'Jiggar med fast flak' : 'Tippsläp';
+  }
+  if (hasNoSeparateCarrier(details)) return 'Släp med fast lastbärare';
+  if (axles === 4 || axles === 5) return '2-burkars släp';
+  if (axles === 3) return 'En lastbärare';
+  return 'Övriga släp';
+}
+
 export function materialTrailerCarrier(config: Config, details?: VehicleDetails) {
   const technical = details?.technical;
-  if (!technical || details?.machineOnly || (technical.carrierIncluded ?? technical.body === '10') ||
+  if (!technical || hasNoSeparateCarrier(details) ||
       !config.carriers.some(carrier => carrier.id === 'container-35-38-pair')) return;
   const axles = technical.axleCount ?? technical.axles?.length;
   if (axles === 4 || axles === 5) return 'container-35-38-pair';
@@ -146,10 +170,10 @@ export function materialTrailerCarrier(config: Config, details?: VehicleDetails)
 }
 
 export function defaultCarrier(workspace: Workspace, id: string, transport: Transport) {
-  if (transport !== 'material') return;
   const details = workspace.config.vehicles[id];
-  if (details?.technical.carrierIncluded === true) return;
+  if (hasNoSeparateCarrier(details)) return;
   if (workspace.assets.find(asset => asset.id === id)?.kind === 'trailer') {
+    if (transport !== 'material') return;
     const preset = materialTrailerCarrier(workspace.config, details);
     if (preset) return preset;
   }
