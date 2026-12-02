@@ -1,4 +1,4 @@
-import {inScope, type Asset, type BearingClass, type Config, type Evidence, type Pair, type Profile, type Scenario, type Technical, type VehicleDetails, type Workspace} from './model';
+import {inScope, materialTrailerCarrier, type Asset, type BearingClass, type Config, type Evidence, type Pair, type Profile, type Scenario, type Technical, type VehicleDetails, type Workspace} from './model';
 import {groupKg, inWinter, minimumGap, tableKg} from './rules';
 
 type Constraint = {x: number; y: number; max: number; label: string};
@@ -43,12 +43,13 @@ export function companyRestriction(config: Config, truck: Asset, trailer: Asset 
 
 function unit(asset: Asset, details: VehicleDetails | undefined, config: Config, scenario: Scenario, trailer: boolean) {
   const technical = details?.technical ?? {};
-  const carrierId = trailer ? scenario.trailerCarrier : scenario.truckCarrier;
+  const trailerPreset = trailer && scenario.transport === 'material' ? materialTrailerCarrier(config, details) : undefined;
+  const carrierId = trailer ? scenario.trailerCarrier || trailerPreset : scenario.truckCarrier;
   const override = trailer ? scenario.trailerCarrierKg : scenario.truckCarrierKg;
   const carrier = config.carriers.find(c => c.id === carrierId);
   const included = technical.carrierIncluded ?? (technical.body === '10' ? true : undefined);
   const carrierKg = override ?? (!carrier || carrier.assumed ? technical.carrierKg : carrier.kg) ?? carrier?.kg;
-  const presumedSeparate=technical.body==='07'||technical.body==='09';
+  const presumedSeparate=technical.body==='07'||technical.body==='09'||trailerPreset!==undefined;
   const carrierAddedKg = included === true ? 0 : included === false || presumedSeparate ? carrierKg : undefined;
   const carrierAssumed = carrierAddedKg !== 0 && override===undefined && Boolean(carrier?.assumed &&
     (technical.carrierKg===undefined || !verified(details?.evidence.carrierKg)));

@@ -1,5 +1,5 @@
 import {calculate, companyRestriction, type Calculation} from './calculate';
-import {inScope, type BearingClass, type Scenario, type Workspace} from './model';
+import {defaultCarrier, inScope, type BearingClass, type Scenario, type Workspace} from './model';
 
 export type FleetInput = Pick<Scenario,'transport'|'date'|'specialBk4'> & {
   excluded?: string[];
@@ -22,11 +22,6 @@ export function combinations(workspace: Workspace, input: FleetInput) {
     })!);
   }
   return {results,truckIds:trucks.map(t=>t.id),trailerIds:trailers.map(t=>t.id)};
-}
-
-export function defaultCarrier(workspace: Workspace, id: string, transport: Scenario['transport']) {
-  const body = workspace.config.vehicles[id]?.technical.body;
-  return transport === 'material' && (body==='07'||body==='09') ? 'grus' : undefined;
 }
 
 // Ungerska algoritmen, rektangulär minimering med minst en kolumn per rad.
