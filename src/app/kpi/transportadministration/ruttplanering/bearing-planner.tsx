@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {GoogleAddressField,googleBearingMap,googleRouteAlternatives,type Point} from '@/app/_components/google-address-field';
 import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
+import {encodeRoutePath} from '@/lib/hub/route-bearing-path';
 import type {BearingSection,RoadClass} from '@/lib/hub/route-bearing';
 import styles from './workspace.module.css';
 
@@ -95,7 +96,7 @@ export default function BearingPlanner(){
       if(controller.signal.aborted)return;
       if(!routes.length)throw Error('Google Maps hittade ingen rutt.');
       const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({truck,trailer:attached||undefined,paths:routes.map(r=>r.path)}),signal:controller.signal});
+        body:JSON.stringify({truck,trailer:attached||undefined,encodedPaths:routes.map(r=>encodeRoutePath(r.path))}),signal:controller.signal});
       const evaluated=await readJson<Result[]>(response);
       if(!controller.signal.aborted)setResults(evaluated.map((r,i)=>({...r,miles:routes[i].miles,driveMinutes:routes[i].driveMinutes})));
     }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Bärigheten kunde inte kontrolleras.');}
