@@ -27,24 +27,6 @@ export type OfferLine = {
 
 export type OfferSection = {address: string; kind: 'purchase' | 'tip'; lines: OfferLine[]};
 
-export function truckSupplementArticles(lines: OfferLine[]) {
-  const groups = new Map<string, {price: number | null; materials: Set<string>}>();
-  for (const line of lines) {
-    const key = JSON.stringify([line.pickupKey,line.truckSupplement]);
-    let group = groups.get(key);
-    if (!group) {
-      group = {price:line.truckSupplement,materials:new Set()};
-      groups.set(key,group);
-    }
-    group.materials.add(line.material);
-  }
-  return [...groups].map(([key,group]) => ({
-    key,
-    price:group.price,
-    label:groups.size > 1 ? [...group.materials].join(', ') : '',
-  }));
-}
-
 export type WorkifyOfferPrice = {article: string; label: string; material: string; price: number; includesFreight: boolean};
 export type QuarryPricing = {
   mode: 'markup' | 'workify';
@@ -71,8 +53,11 @@ export function priceQuarryOffer(comparison: QuarryComparison, pricing: QuarryPr
       const price = source ? matches.find(price => source === 'workify:' + price.article) :
         matches.find(price => !price.includesFreight) ?? matches[0];
       if (!price) return {error:'Workify-pris saknas för fraktionen'};
-      materialPrice = price.price - (price.includesFreight ? winner.freight - winner.startFreight : 0);
-      deliveredPrice = price.price + (price.includesFreight ? winner.startFreight : winner.freight);
+      if (price.includesFreight && winner.includedTrailerFreight === null) {
+        return {error:'Fyll i viktunderlaget för Bil + släp för att räkna om Workifys levererade pris.'};
+      }
+      materialPrice = price.price - (price.includesFreight ? (winner.includedTrailerFreight ?? 0) : 0);
+      deliveredPrice = materialPrice + winner.freight;
       pricingSource = `Workify STD · ${price.article} · ${price.includesFreight ? 'inkl. transport' : 'materialpris'}`;
     } else {
       const markup = parseOfferMarkup(source === 'markup' && override?.markup.trim() ? override.markup : pricing.markup);

@@ -9,7 +9,7 @@ import {compareMaterialFractions, materialGroups, sortergardenSiteIds, standardM
 import {priorJobMaterials, quotedMaterial, type ProjectLocation, type OfferRevision, type QuarryOfferJob, type QuarryOfferSettings} from '@/lib/hub/ton-price-offer-revision';
 import {materialPriceBankPath} from '@/lib/kpi/transport-paths';
 import type {QuarryComparison} from '@/lib/hub/quarry-comparison';
-import {emptyReturnLoad, newRound, pukavikStartAddress, zeroStartLeg, type Leg, type ReturnLoad, type TonPriceDraft} from '@/lib/hub/ton-price';
+import {emptyReturnLoad, newRound, pukavikStartAddress, quarryVehicles, zeroStartLeg, type Leg, type ReturnLoad, type TonPriceDraft} from '@/lib/hub/ton-price';
 import MaterialMultiSelect from './material-multi-select';
 import {calculateQuarryComparison} from './actions';
 import styles from './workspace.module.css';
@@ -71,7 +71,7 @@ export function ReturnLoadFields({value, rates, onChange}: {
 }
 
 export type RatedMaterial = {material: string; option: Option};
-export type QuarryJobState = {comparison?: RatedMaterial[];selected: boolean; job?: QuarryOfferJob};
+export type QuarryJobState = {vehicleId:NonNullable<TonPriceDraft['quarryVehicleId']>;comparison?: RatedMaterial[];selected: boolean; job?: QuarryOfferJob};
 
 export default function QuarryComparisonWorkspace({sites, rates, workifyPrices, draft, date, onApply,
   revision, saved, kind, destination, addressConfirmed, refresh, onQuoteChange}: {
@@ -138,7 +138,7 @@ export default function QuarryComparisonWorkspace({sites, rates, workifyPrices, 
   const hasAddress = Boolean(destination.address.trim());
   const isTestAddress = destination.address === testProjectAddress;
   const ready = Boolean(addressConfirmed && materials.length && routesAvailable);
-  const inputKey = JSON.stringify([date,kind,destination,materials,manual,returnLoad,withoutReturn,draft.profile,draft.vehicles,
+  const inputKey = JSON.stringify([date,kind,destination,materials,manual,returnLoad,withoutReturn,draft.profile,draft.quarryVehicleId,draft.vehicles,
     candidates.map(site => [site.id,site.address,site.mapPlaceId]),retry,refresh,Boolean(mapsKey)]);
   const current = request?.key === inputKey && ready ? request : undefined;
   const result = current?.comparison;
@@ -155,6 +155,7 @@ export default function QuarryComparisonWorkspace({sites, rates, workifyPrices, 
     lines.every(line => Number.isFinite(line.unitPrice) && (line.isTip || line.unitPrice >= 0));
 
   const publishQuote = useEffectEvent(() => onQuoteChange({
+    vehicleId:draft.quarryVehicleId ?? 'trailer',
     selected:materials.length > 0,
     comparison:result?.flatMap(row => row.options[0] ? [{material:row.material,option:row.options[0]}] : []),
     job:complete && current?.rounds ? {
@@ -365,7 +366,7 @@ export default function QuarryComparisonWorkspace({sites, rates, workifyPrices, 
         !candidates.length ? 'Prisbanken saknar en plats med tonpris för de valda materialen på prisdatumet.' :
         !routesAvailable ? 'Ange körsträcka för minst en plats för att räkna fram priset.' :
         !addressConfirmed ? 'Bekräfta projektadressen med Beräkna pris ovan eller välj ett adressförslag.' :
-        busy ? (isTipping ? 'Jämför tippavgift och frakt med bil + kärra…' : 'Jämför materialpris och frakt med bil + kärra…') : null}
+        busy ? `Jämför ${isTipping ? 'tippavgift' : 'materialpris'} och frakt med ${quarryVehicles[draft.quarryVehicleId ?? 'trailer'].toLowerCase()}…` : null}
     </div>
     {current?.error && <div className={styles.actions}><p role="alert">{current.error}</p>
       <button type="button" className="secondary" onClick={() => setRetry(value => value+1)}>Försök igen</button></div>}

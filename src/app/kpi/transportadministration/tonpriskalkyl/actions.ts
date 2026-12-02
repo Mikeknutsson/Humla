@@ -13,7 +13,7 @@ import {tonPriceAccess} from './access';
 import {readPriceBank} from '@/lib/hub/material-price-bank-server';
 import {effectiveSiteRates, stockholmDate, type MaterialPriceBank, type MaterialSite, type SiteRate} from '@/lib/hub/material-price-bank';
 import {compareQuarries} from '@/lib/hub/quarry-comparison';
-import {calculateStartLeg, calculateTonPrices, offerTermsMaxLength, type Round, type TonPriceDraft} from '@/lib/hub/ton-price';
+import {calculateStartLeg, calculateTonPrices, offerTermsMaxLength, quarryOfferTerms, quarryVehicles, type Round, type TonPriceDraft} from '@/lib/hub/ton-price';
 
 type Access = NonNullable<Awaited<ReturnType<typeof tonPriceAccess>>>;
 
@@ -93,12 +93,13 @@ async function offerDocuments(access: Access, priceDate: string, details: OfferD
   const allMaterials = [...new Set([...(source?.materials ?? []),...lines.map(line => line.material)])];
   if (allMaterials.length > 100) return {error:'En offert kan innehålla högst 100 olika material inklusive kompletteringar.'};
   const reference = source ? {date:source.offer_date,id:source.id} : undefined;
-  const fingerprint = offerFingerprint([date,priceDate,customer,project,validity,terms,sections,plan,snapshot,reference,...(access.canManage ? [] : [access.userId])]);
+  const fingerprint = offerFingerprint([2,date,priceDate,customer,project,validity,terms,sections,plan,snapshot,reference,...(access.canManage ? [] : [access.userId])]);
+  const offerVehicle = snapshot.mode === 'quick' ? quarryVehicles[snapshot.draft.quarryVehicleId ?? 'trailer'] : undefined;
   try {
     let id = await findArchivedOffer(access,fingerprint);
     if (!id) {
       const [pdf, deliveryPlan] = await Promise.all([
-        tonPriceOfferPdf('',date,details,lines,undefined,undefined,reference,sections),
+        tonPriceOfferPdf('',date,details,lines,undefined,undefined,reference,sections,offerVehicle),
         tonPriceOfferPdf('',date,details,[],plan,priceDate,reference),
       ]);
       id = await archiveOffer(access,{
@@ -131,6 +132,7 @@ type QuarryMaterial = {name: string; tonnes: string};
 
 function compareBank(bank: MaterialPriceBank, date: string, materials: QuarryMaterial[], rounds: Round[], draft: TonPriceDraft, kind: SiteRate['kind']) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || materials.length > 100 || rounds.length > 100 ||
+    (draft.quarryVehicleId !== undefined && draft.quarryVehicleId !== 'trailer' && draft.quarryVehicleId !== 'truck') ||
     !['reference','bk1','bk4'].includes(draft.profile) || draft.vehicles.length !== 3 ||
     (kind !== 'tip' && kind !== 'purchase')) return {error:'Ogiltigt jämförelseunderlag.'};
   try {return {comparison:compareQuarries(bank,date,materials,rounds,draft,kind)};}
@@ -180,7 +182,7 @@ function prepareQuarryJob(
     lines.some((line,index) => line.unitPrice !== expectedPrices[index])) {
     return {error:'Offertpriserna har ändrats. Räkna om kalkylen och kontrollera priserna.'};
   }
-  const vehicle = draft.vehicles.find(row => row.id === 'trailer')?.name ?? 'Bil + kärra';
+  const vehicle = quarryVehicles[draft.quarryVehicleId ?? 'trailer'];
   const plan = result.comparison.map((row,index) => {
     const winner = row.options[0];
     const {site,round,time,rate,freight} = winner;
@@ -245,9 +247,11 @@ export async function downloadQuarryOffer(date: string, jobs: QuarryOfferJob[], 
     else settings[matching] = result.settings;
   }
   const [quick,...additionalJobs] = settings;
-  return offerDocuments(access,date,details,sections,plan,{
+  const vehicleId = draft.quarryVehicleId ?? 'trailer';
+  const offerDetails = {...details,terms:quarryOfferTerms(details.terms,vehicleId)};
+  return offerDocuments(access,date,offerDetails,sections,plan,{
     mode:'quick',quick,additionalJobs,workifyPrices:workifyPrices ?? [],
-    draft:{...draft,...details,priceDate:date,materials:[],rounds:[]},
+    draft:{...draft,...offerDetails,quarryVehicleId:vehicleId,priceDate:date,materials:[],rounds:[]},
   },source);
 }
 

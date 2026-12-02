@@ -10,15 +10,15 @@ import styles from './workspace.module.css';
 
 const decimals = new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2});
 
-export default function CombinedTripSection({delivery,tipping,hourly}: {
-  delivery?: RatedMaterial[]; tipping?: RatedMaterial[]; hourly:number;
+export default function CombinedTripSection({delivery,tipping,hourly,vehicleLabel}: {
+  delivery?: RatedMaterial[]; tipping?: RatedMaterial[]; hourly:number; vehicleLabel:string;
 }) {
   const [open,setOpen] = useState(false);
   const ready = delivery?.length && tipping?.length;
 
   if (!open && !ready) return null;
   return <details className={styles.card} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Jämför samkörning med bil + kärra</summary>
+    <summary>Jämför samkörning med {vehicleLabel}</summary>
     {ready
       ? <CombinedTrip key={JSON.stringify([delivery,tipping])} delivery={delivery} tipping={tipping} hourly={hourly}/>
       : <p role="status">Samkörning kräver ett beräknat alternativ för både leverans och bortkörning.</p>}

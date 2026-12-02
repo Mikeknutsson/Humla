@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {Calculator, ExternalLink, Plus, Trash2} from 'lucide-react';
-import {defaultOfferTerms, initialTonPriceDraft, newMaterial, newRound, pukavikStartAddress, quickReferenceLoad, zeroStartLeg, type calculateTonPrices, type Material, type Round, type TonPriceDraft, type Vehicle} from '@/lib/hub/ton-price';
+import {defaultOfferTerms, initialTonPriceDraft, newMaterial, newRound, pukavikStartAddress, quickReferenceLoad, quarryOfferTerms, quarryVehicles, zeroStartLeg, type calculateTonPrices, type Material, type Round, type TonPriceDraft, type Vehicle} from '@/lib/hub/ton-price';
 import {GoogleAddressField, googleRoadEstimate} from '@/app/_components/google-address-field';
 import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
 import {materialPriceBankPath} from '@/lib/kpi/transport-paths';
@@ -13,7 +13,7 @@ import {offerPdfUrl} from './offer-pdf-url';
 import type {QuarryComparison} from '@/lib/hub/quarry-comparison';
 import QuarryComparisonWorkspace, {ReturnLoadFields, testProjectAddress, type QuarryJobState} from './quarry-comparison';
 import MaterialMultiSelect from './material-multi-select';
-import {advancedOfferLines, offerMoney, truckSupplementArticles, type WorkifyOfferPrice} from '@/lib/hub/ton-price-offer';
+import {advancedOfferLines, offerMoney, type WorkifyOfferPrice} from '@/lib/hub/ton-price-offer';
 import {downloadAdvancedOffer, downloadQuarryOffer, recalculateTonPrices} from './actions';
 import OfferDownloads from './offer-downloads';
 import CombinedTripSection from './combined-trip';
@@ -255,6 +255,9 @@ export default function TonPriceWorkspace({draftKey, bank, workifyPrices, today,
       customer:revision?.customer ?? '',project:revision?.project ?? ''};
   });
   const canSave = !revision || Boolean(snapshot) || reviewed;
+  const quickVehicleId = draft.quarryVehicleId ?? 'trailer';
+  const quickVehicleLabel = quarryVehicles[quickVehicleId];
+  const quickTerms = quarryOfferTerms(draft.terms,quickVehicleId);
   const referenceLoad = quickReferenceLoad(draft);
   const quickDraft: TonPriceDraft = referenceLoad === null ? draft : {...draft,profile:'reference'};
   const quoted = revision?.materials ?? [];
@@ -262,7 +265,7 @@ export default function TonPriceWorkspace({draftKey, bank, workifyPrices, today,
   const [jobStates,setJobStates] = useState<Record<string,QuarryJobState>>({});
   const [refresh,setRefresh] = useState(0);
   const included = Object.values(jobStates).filter(state => state.selected);
-  const jobs = included.flatMap(state => state.job ? [state.job] : []);
+  const jobs = included.flatMap(state => state.vehicleId === quickVehicleId && state.job ? [state.job] : []);
   const latestDraft = useRef(draft);
   const activeRates = effectiveSiteRates(bank?.rates ?? [], draft.priceDate || today).filter(rate => rate.unit === 'ton');
   const specialCassette = Boolean(draft.specialCassette || draft.materials.some(item => item.vehicleId === 'cassette'));
@@ -331,7 +334,7 @@ export default function TonPriceWorkspace({draftKey, bank, workifyPrices, today,
     const referencedRounds = new Set(draft.materials.map(row => row.roundId));
     const previousRounds = draft.rounds.filter(round => referencedRounds.has(round.id) || round.pickup || round.delivery || round.outbound.miles);
     const materials = options.map(option => ({
-      ...newMaterial(crypto.randomUUID(),option.round.id,'trailer'), bankRateId:option.rate.id,
+      ...newMaterial(crypto.randomUUID(),option.round.id,quickVehicleId), bankRateId:option.rate.id,
       bankSiteId:option.site.id,bankKind:option.rate.kind,name:option.rate.material,purchase:String(option.rate.price),tonnes:option.tonnes,
       markup:option.rate.kind === 'tip' ? '0' : '10',
     }));
@@ -377,8 +380,16 @@ export default function TonPriceWorkspace({draftKey, bank, workifyPrices, today,
       </>}
     </section>}
     {bank && snapshot?.mode !== 'advanced' && <>
+      <section className="panel" aria-label="Ekipage i offerten">
+        <label className={styles.field}>Ekipage i offerten
+          <select value={quickVehicleId} onChange={event => change({quarryVehicleId:event.target.value === 'truck' ? 'truck' : 'trailer'})}>
+            <option value="trailer">{quarryVehicles.trailer}</option>
+            <option value="truck">{quarryVehicles.truck}</option>
+          </select>
+        </label>
+      </section>
       {referenceLoad !== null && <section className="panel" aria-label="Viktunderlag för tonpriset">
-        <p role="status">Viktuppgifter för {draft.profile.toUpperCase()} saknas eller är ogiltiga. Tonpriset som visas är preliminärt och använder Excel-last på {referenceLoad.toLocaleString('sv-SE')} ton för bil + kärra.</p>
+        <p role="status">Viktuppgifter för {draft.profile.toUpperCase()} saknas eller är ogiltiga. Tonpriset som visas är preliminärt och använder Excel-last på {referenceLoad.toLocaleString('sv-SE')} ton för {quickVehicleLabel}.</p>
         <button type="button" className="secondary" onClick={() => change({profile:'reference'})}>
           Använd Excel-last i offerten
         </button>
@@ -388,11 +399,13 @@ export default function TonPriceWorkspace({draftKey, bank, workifyPrices, today,
         onQuoteChange={(kind,state) => setJobStates(previous => ({...previous,[index+'-'+kind]:state}))}
         onApply={referenceLoad === null ? useCheapest : undefined}/>)}
       {groups.map((_,index) => {
-        const delivery = jobStates[index+'-purchase']?.comparison;
-        const tipping = jobStates[index+'-tip']?.comparison;
-        const vehicle = draft.vehicles.find(vehicle => vehicle.id === 'trailer');
+        const purchase = jobStates[index+'-purchase'];
+        const tip = jobStates[index+'-tip'];
+        const delivery = purchase?.vehicleId === quickVehicleId ? purchase.comparison : undefined;
+        const tipping = tip?.vehicleId === quickVehicleId ? tip.comparison : undefined;
+        const vehicle = draft.vehicles.find(vehicle => vehicle.id === quickVehicleId);
         if (!vehicle) return null;
-        return <CombinedTripSection key={index} delivery={delivery} tipping={tipping}
+        return <CombinedTripSection key={index} delivery={delivery} tipping={tipping} vehicleLabel={quickVehicleLabel}
           hourly={Number(vehicle.hourly.replace(',', '.'))}/>;
       })}
       {included.length > 0 && <section className="panel">
@@ -404,16 +417,16 @@ export default function TonPriceWorkspace({draftKey, bank, workifyPrices, today,
               <CustomerField value={draft.customer} onChange={customer => change({customer})}/>
               <Field label="Projekt" value={draft.project} onChange={project => change({project})}/>
               <Field label="Giltig till" type="date" value={draft.validity} onChange={validity => change({validity})}/>
-              <OfferTermsField value={draft.terms} onChange={terms => change({terms})}/>
+              <OfferTermsField value={quickTerms} onChange={terms => change({terms})}/>
             </div>
           </details>
           {jobs.length !== included.length && <p role="status">Kontrollera att alla uppdrag med valda material har ett offertpris.</p>}
           {referenceLoad !== null && <p>Välj Excel-last ovan eller fyll i lastvikt och totalvikt innan du sparar offerten.</p>}
-          <OfferDownloads key={JSON.stringify([jobs,draft.customer,draft.project,draft.validity,draft.terms,draft.priceDate])}
+          <OfferDownloads key={JSON.stringify([jobs,quickVehicleId,draft.customer,draft.project,draft.validity,quickTerms,draft.priceDate])}
             disabled={!jobs.length || jobs.length !== included.length || !canSave || referenceLoad !== null} supplement={Boolean(revision)}
             onRetry={() => setRefresh(value => value+1)}
             create={() => downloadQuarryOffer(draft.priceDate || today,jobs,draft,
-              {customer:draft.customer,project:draft.project,validity:draft.validity,terms:draft.terms},revision?.id)}/>
+              {customer:draft.customer,project:draft.project,validity:draft.validity,terms:quickTerms},revision?.id)}/>
       </section>}
     </>}
     <details className={styles.advanced} open={snapshot?.mode === 'advanced' ? true : undefined}>
@@ -532,10 +545,6 @@ export default function TonPriceWorkspace({draftKey, bank, workifyPrices, today,
       <div className={styles.table}><table><thead><tr><th>Fraktion</th><th>Pris kr/ton</th></tr></thead>
         <tbody>{offer.map((line,index) => <tr key={draft.materials[index].id}>
           <td>{line.material}{line.quotedVehicle && <small> · {line.quotedVehicle}</small>}</td><td>{offerMoney.format(line.unitPrice)}</td>
-        </tr>)}
-        {truckSupplementArticles(offer).map(article => <tr key={article.key}>
-          <td>Tillägg enkelbil{article.label && <small> · {article.label}</small>}</td>
-          <td>{article.price === null ? 'Beräknas separat' : offerMoney.format(article.price)}</td>
         </tr>)}</tbody>
       </table></div>
       {draft.terms && <p className={styles.termsPreview}>{draft.terms}</p>}

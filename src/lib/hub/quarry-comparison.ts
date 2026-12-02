@@ -1,9 +1,10 @@
 import {comparisonMaterial, effectiveSiteRates, sortergardenSiteIds, type MaterialPriceBank, type SiteRate} from './material-price-bank';
 import {roundOfferMoney} from './ton-price-offer';
-import {calculateRound, calculateStartLeg, calculateTonPrices, newMaterial, type Round, type TonPriceDraft} from './ton-price';
+import {calculateRound, calculateStartLeg, calculateTonPrices, newMaterial, quarryVehicles, type Round, type TonPriceDraft} from './ton-price';
 
 export function compareQuarries(bank: MaterialPriceBank, date: string, materials: {name: string; tonnes: string}[],
   rounds: Round[], draft: TonPriceDraft, kind: SiteRate['kind'] = 'purchase') {
+  const vehicleId = draft.quarryVehicleId ?? 'trailer';
   const sites = new Map(bank.sites.filter(site => site.kind !== (kind === 'tip' ? 'quarry' : 'tip')).map(site => [site.id,site]));
   const sortergardenIds = sortergardenSiteIds(bank.sites,bank.rates);
   const active = effectiveSiteRates(bank.rates,date).filter(rate => rate.kind === kind && rate.unit === 'ton' && sites.has(rate.siteId));
@@ -19,7 +20,7 @@ export function compareQuarries(bank: MaterialPriceBank, date: string, materials
         failures.set(site.id,'Kontrollera startsträckan från Pukavik');
         return [];
       }
-      const row = {...newMaterial(rate.id, round.id, 'trailer'), name:rate.material,purchase:String(rate.price),bankKind:kind,markup:'0',tonnes};
+      const row = {...newMaterial(rate.id, round.id, vehicleId), name:rate.material,purchase:String(rate.price),bankKind:kind,markup:'0',tonnes};
       const calculation = calculateTonPrices({...draft, rounds:[{...round,autoHandling:true}], materials:[row]});
       const result = calculation.materials[0];
       const time = calculation.rounds[0].result;
@@ -27,7 +28,7 @@ export function compareQuarries(bank: MaterialPriceBank, date: string, materials
         const reason = !time && round.returnLoad && calculateRound({...round,returnLoad:undefined})
           ? 'Kontrollera returlastens ton, nettointäkt och extra körning'
           : !time ? 'Kontrollera körsträcka och körtid'
-          : !result.selected ? 'Kontrollera timpris, lastvikt och valt viktunderlag för bil + kärra'
+          : !result.selected ? 'Kontrollera timpris, lastvikt och valt viktunderlag för ' + quarryVehicles[vehicleId].toLocaleLowerCase('sv-SE')
           : result.status ?? 'Kontrollera kalkylunderlaget';
         failures.set(site.id,reason);
         return [];
@@ -37,8 +38,12 @@ export function compareQuarries(bank: MaterialPriceBank, date: string, materials
         : option.freight;
       const freight = quotedFreight(result.selected);
       const truck = result.options.find(option => option.id === 'truck')?.prices[draft.profile];
-      const truckSupplement = truck ? roundOfferMoney(quotedFreight(truck) - freight) : null;
-      return [{site, rate, round, time, tonnes, trips:result.selected.trips, freight, startFreight:result.selected.startFreight, truckSupplement, preferred:sortergardenIds.has(site.id), total:rate.price + freight}];
+      const trailer = result.options.find(option => option.id === 'trailer')?.prices[draft.profile];
+      const trailerFreight = trailer ? quotedFreight(trailer) : null;
+      const includedTrailerFreight = trailer && trailerFreight !== null ? trailerFreight - trailer.startFreight : null;
+      const truckSupplement = truck && trailerFreight !== null ? roundOfferMoney(quotedFreight(truck) - trailerFreight) : null;
+      return [{site, rate, round, time, tonnes, trips:result.selected.trips, freight, startFreight:result.selected.startFreight,
+        truckSupplement, includedTrailerFreight, preferred:sortergardenIds.has(site.id), total:rate.price + freight}];
     }).sort((a,b) => Number(b.preferred)-Number(a.preferred) || a.total-b.total || a.site.name.localeCompare(b.site.name,'sv'));
     const availableSites = new Set<string>();
     const bestPerSite = options.filter(option => {
