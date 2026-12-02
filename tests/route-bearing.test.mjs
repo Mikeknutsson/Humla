@@ -1,3 +1,4 @@
+import {transferSearchPoint,transferTrips} from '../src/lib/hub/route-bearing-transfer.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {classifyBearing,mostRestrictiveRoadClass,pathMeters} from '../src/lib/hub/route-bearing.ts';
@@ -66,4 +67,23 @@ test('en dokumenterad BK2 eller BK3 gäller även nära en väg med okänd klass
     assert.equal(classifyBearing(path,[{roadClass:0,path},{roadClass:lower,path}])[0].roadClass,lower);
   }
   assert.equal(mostRestrictiveRoadClass([0,4]),0);
+});
+
+test('omlastning söks före den första BK2- eller BK3-sträckan',()=>{
+  const sections=[
+    {roadClass:4,path:[point(0),point(100)]},
+    {roadClass:2,path:[point(100),point(120)]},
+    {roadClass:3,path:[point(120),point(180)]},
+  ];
+  assert.deepEqual(transferSearchPoint(sections),point(100));
+  assert.deepEqual(transferSearchPoint(sections.slice(1)),point(100));
+  assert.equal(transferSearchPoint(sections.slice(0,1)),null);
+});
+
+test('antalet lass avrundas uppåt och redovisas bara vid positiva lasttak',()=>{
+  assert.equal(transferTrips(40000,15000),3);
+  assert.equal(transferTrips(40000,20000),2);
+  assert.equal(transferTrips(15000,40000),1);
+  assert.equal(transferTrips(40000,0),null);
+  assert.equal(transferTrips(40000,null),null);
 });

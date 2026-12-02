@@ -6,6 +6,8 @@ import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
 import {encodeRoutePath} from '@/lib/hub/route-bearing-path';
 import type {BearingSection,RoadClass} from '@/lib/hub/route-bearing';
 import styles from './workspace.module.css';
+import BearingTransfer from './bearing-transfer';
+import {transferSearchPoint} from '@/lib/hub/route-bearing-transfer';
 
 type Address={address:string;id?:string;point?:Point};
 type Vehicle={id:string;reg:string;kind:'truck'|'trailer';group:string;noTow:boolean;fixed?:string};
@@ -84,6 +86,10 @@ export default function BearingPlanner(){
   const trailers=vehicles?.filter(v=>v.kind==='trailer'&&(v.id===truckInfo?.fixed||!v.fixed))??[];
   const result=results[selected];
   const proposed=bestBk4(results);
+  const directOptions=results.filter(r=>!r.detour);
+  const restrictive=directOptions.find(r=>r.sections.some(s=>s.roadClass===2||s.roadClass===3));
+  const centre=restrictive&&transferSearchPoint(restrictive.sections);
+  const directKg=directOptions.reduce<number|null>((best,r)=>r.limit?Math.max(best??0,r.limit.payloadKg):best,null);
 
   function changeAddress(setAddress:(address:Address)=>void,address:string,id?:string,point?:Point){
     request.current?.abort();
@@ -176,6 +182,9 @@ export default function BearingPlanner(){
         </tr>)}</tbody>
       </table>
     </div>}
+    {!busy&&proposed<0&&mapsKey&&centre&&truckInfo&&
+      <BearingTransfer mapsKey={mapsKey} origin={from} destination={to} centre={centre}
+        vehicle={{truck,trailer:attached||undefined}} trucks={vehicles?.filter(v=>v.kind==='truck')??[]} directKg={directKg}/>}
     {result&&mapsKey&&result.sections.length>0&&<>
       <BearingMap key={selected} mapsKey={mapsKey} result={result}/>
       <div className={styles.formActions}>{[...new Set(result.sections.map(s=>s.roadClass))].sort().map(code=>

@@ -23,10 +23,16 @@ type Marker = {
 type PointChoice = {address: string; placeId?: string; point?: Point};
 const regionalCenter = {lat:56.174, lng:14.77};
 
-type Place = {id?: string; formattedAddress?: string; location?: LatLng | null; fetchFields: (options: {fields: string[]}) => Promise<unknown>};
+type Place = {id?: string; displayName?:string; formattedAddress?: string; location?: LatLng | null; fetchFields: (options: {fields: string[]}) => Promise<unknown>};
 type SelectEvent = Event & {placePrediction: {toPlace: () => Place}};
 type PlaceAutocomplete = HTMLElement & {value: string; placeholder: string; maxlength: number};
-type Places = {Place: new (options: {id: string}) => Place; PlaceAutocompleteElement: new (options: {includedRegionCodes: string[]}) => PlaceAutocomplete};
+type PlaceSearchRequest={
+  textQuery:string;fields:string[];locationRestriction:Bounds;maxResultCount:number;language:string;region:string;
+};
+type Places = {Place: {
+  new (options:{id:string}):Place;
+  searchByText:(options:PlaceSearchRequest)=>Promise<{places:Place[]}>;
+}; PlaceAutocompleteElement: new (options: {includedRegionCodes: string[]}) => PlaceAutocomplete};
 type GoogleLocation = {address: string; id?: string; point?: Point};
 type GoogleWaypoint = string | Place | Point;
 type RoadMetrics = {distanceMeters?: number; durationMillis?: number; path?: LatLng[]};
@@ -160,12 +166,12 @@ export async function googleRoadEstimate(mapsKey: string, origin: GoogleLocation
   return estimate;
 }
 
-export async function googleRouteAlternatives(mapsKey:string,origin:GoogleLocation,destination:GoogleLocation,via:Point[]=[]) {
+export async function googleRouteAlternatives(mapsKey:string,origin:GoogleLocation,destination:GoogleLocation,via:Point[]=[],includeAlternatives=true) {
   const {Place}=await loadPlaces(mapsKey);
   const {Route}=await (window as GoogleWindow).google!.maps.importLibrary('routes');
   const {routes}=await Route.computeRoutes({
     origin:waypoint(origin,Place),destination:waypoint(destination,Place),travelMode:'DRIVING',
-    fields:[...roadFields,'path'],computeAlternativeRoutes:via.length===0,polylineQuality:'HIGH_QUALITY',
+    fields:[...roadFields,'path'],computeAlternativeRoutes:includeAlternatives&&via.length===0,polylineQuality:'HIGH_QUALITY',
     ...(via.length?{intermediates:via.map(location=>({location,via:true as const}))}:{}),
   });
   return routes.slice(0,3).flatMap(route=>{
@@ -173,6 +179,19 @@ export async function googleRouteAlternatives(mapsKey:string,origin:GoogleLocati
     const path=route.path?.map(point=>point.toJSON())??[];
     return estimate&&path.length>=2?[{...estimate,path}]:[];
   });
+}
+
+export async function googleFreightSites(mapsKey:string,centre:Point) {
+  const {Place}=await loadPlaces(mapsKey);
+  const lat=5000/111195,lng=lat/Math.cos(centre.lat*Math.PI/180);
+  const {places}=await Place.searchByText({
+    textQuery:'Godsterminal eller logistikterminal',fields:['id','displayName','formattedAddress','location'],
+    locationRestriction:{north:centre.lat+lat,south:centre.lat-lat,east:centre.lng+lng,west:centre.lng-lng},
+    maxResultCount:3,language:'sv',region:'se',
+  });
+  return places.flatMap(place=>place.id&&place.location&&place.formattedAddress?[{
+    id:place.id,point:place.location.toJSON(),address:place.formattedAddress,name:place.displayName||place.formattedAddress,
+  }]:[]);
 }
 
 export async function googleBearingMap(mapsKey:string,host:HTMLElement,lines:{path:Point[];color:string}[],signal:AbortSignal){
