@@ -1,7 +1,8 @@
 import {stockholmDate} from '@/lib/hub/material-price-bank';
-import {pathMeters,type RoutePoint} from '@/lib/hub/route-bearing';
+import {pathMeters,type BearingSection,type RoutePoint} from '@/lib/hub/route-bearing';
 import {decodeRoutePath,maxRoutePoints,simplifyRoutePath} from '@/lib/hub/route-bearing-path';
 import {inspectBearing,searchBk4Waypoints} from '@/lib/hub/route-bearing-nvdb';
+import {finalBearingRestrictionStart} from '@/lib/hub/route-bearing-transfer';
 import {calculateRoadWeights} from '@/lib/hub/vehicle-weights/calculate';
 import {readVehicleWeights,vehicleWeightAccess} from '@/lib/hub/vehicle-weights/data';
 import {defaultCarrier,inScope,vehiclePickerGroup,type Workspace} from '@/lib/hub/vehicle-weights/model';
@@ -18,6 +19,18 @@ function parsePath(value:unknown){
   if(!Array.isArray(path)||path.length<2||path.length>maxRoutePoints||!path.every(validPoint))return null;
   const length=pathMeters(path);
   return length>0&&length<=650000?simplifyRoutePath(path):null;
+}
+
+function summarizeBearing(sections:BearingSection[],weights:NonNullable<ReturnType<typeof calculateRoadWeights>>){
+  const codes=[...new Set(sections.map(s=>s.roadClass))].sort((a,b)=>a-b);
+  const limits=codes.map(code=>({code,weight:weights[code]}));
+  const unresolved=limits.find(l=>l.weight.payloadKg===null);
+  const problem=unresolved?unresolved.weight.factor:!limits.length?'Vägunderlag saknas för rutten.':undefined;
+  const lowest=limits.sort((a,b)=>a.weight.payloadKg!-b.weight.payloadKg!)[0];
+  return {problem,limit:!problem&&lowest?{
+    roadClass:lowest.code,payloadKg:lowest.weight.payloadKg,grossKg:lowest.weight.grossKg,
+    factor:lowest.weight.factor,vehicleStatus:lowest.weight.status,
+  }:null};
 }
 
 export async function GET(){
@@ -71,15 +84,11 @@ export async function POST(request:Request){
       }
       try{
         const sections=await inspectBearing(path,signal);
-        const codes=[...new Set(sections.map(s=>s.roadClass))].sort((a,b)=>a-b);
-        const limits=codes.map(code=>({code,weight:weights[code]}));
-        const unresolved=limits.find(l=>l.weight.payloadKg===null);
-        const problem=unresolved?unresolved.weight.factor:!limits.length?'Vägunderlag saknas för rutten.':undefined;
-        const lowest=limits.sort((a,b)=>a.weight.payloadKg!-b.weight.payloadKg!)[0];
-        return {sections,problem,limit:!problem&&lowest?{
-          roadClass:lowest.code,payloadKg:lowest.weight.payloadKg,grossKg:lowest.weight.grossKg,
-          factor:lowest.weight.factor,vehicleStatus:lowest.weight.status,
-        }:null};
+        const startIndex=finalBearingRestrictionStart(sections);
+        const beforeFinalRestriction=startIndex===null?undefined:{
+          startIndex,...summarizeBearing(sections.slice(0,startIndex),weights),
+        };
+        return {sections,...summarizeBearing(sections,weights),beforeFinalRestriction};
       }catch{return {sections:[],problem:'Vägdata kunde inte hämtas för rutten. Försök igen.',limit:null};}
     }));
     return Response.json(routes);

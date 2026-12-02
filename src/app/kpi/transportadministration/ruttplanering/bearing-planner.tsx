@@ -11,9 +11,13 @@ import {transferSearchPoint} from '@/lib/hub/route-bearing-transfer';
 
 type Address={address:string;id?:string;point?:Point};
 type Vehicle={id:string;reg:string;kind:'truck'|'trailer';group:string;noTow:boolean;fixed?:string};
-type Result={
-  sections:BearingSection[];problem?:string;
+type BearingLimit={
+  problem?:string;
   limit:{roadClass:RoadClass;payloadKg:number;grossKg:number;factor:string;vehicleStatus:string}|null;
+};
+type Result=BearingLimit&{
+  sections:BearingSection[];
+  beforeFinalRestriction?:BearingLimit&{startIndex:number};
 };
 type Option=Result&{miles:string;driveMinutes:string;detour?:boolean};
 const continuousBk4=(r:Option)=>r.limit!==null&&r.sections.length>0&&r.sections.every(s=>s.roadClass===4||s.roadClass===5);
@@ -28,7 +32,10 @@ function bestBk4(options:Option[]){
 const endpoint='/api/kpi/ruttbarighet';
 const labels:Record<RoadClass,string>={0:'BK1 antagen',1:'BK1',2:'BK2',3:'BK3',4:'BK4',5:'BK4 med villkor'};
 const colors:Record<RoadClass,string>={0:'#617489',1:'#a34f00',2:'#ae1850',3:'#8f2827',4:'#167044',5:'#1a6499'};
+const omittedColor='#84919a';
 const number=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2});
+const tonnes=(kg:number)=>number.format(Math.floor(kg/10)/100)+' t';
+const mapPoint=(p:Point)=>'https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:p.lat+','+p.lng});
 const inSweden=(text:string)=>text.includes(',')?text.trim():text.trim()+', Sverige';
 
 async function readJson<T>(response:Response):Promise<T>{
@@ -45,18 +52,18 @@ function Options({items}:{items:Vehicle[]}){
       <option key={v.id} value={v.id}>{v.reg}</option>)}</optgroup>);
 }
 
-function BearingMap({mapsKey,result}:{mapsKey:string;result:Option}){
+function BearingMap({mapsKey,result,omittedFrom}:{mapsKey:string;result:Option;omittedFrom?:number}){
   const host=useRef<HTMLDivElement>(null);
   const [unavailable,setUnavailable]=useState(false);
   useEffect(()=>{
     if(!host.current||!result.sections.length)return;
     const controller=new AbortController();
-    const lines=result.sections.map(s=>({path:s.path,color:colors[s.roadClass]}));
+    const lines=result.sections.map((s,i)=>({path:s.path,color:i>=(omittedFrom??Infinity)?omittedColor:colors[s.roadClass]}));
     void googleBearingMap(mapsKey,host.current,lines,controller.signal).catch(()=>{
       if(!controller.signal.aborted)setUnavailable(true);
     });
     return ()=>controller.abort();
-  },[mapsKey,result]);
+  },[mapsKey,result,omittedFrom]);
   if(unavailable)return <p>Kartan kunde inte visas. Delsträckorna finns i listan nedan.</p>;
   return <div className={styles.bearingMap} ref={host} aria-label="Ruttkarta med bärighetsklasser"/>;
 }
@@ -73,6 +80,7 @@ export default function BearingPlanner(){
   const [bk4Notice,setBk4Notice]=useState('');
   const [results,setResults]=useState<Option[]>([]);
   const [selected,setSelected]=useState(0);
+  const [ignoreFinalRestriction,setIgnoreFinalRestriction]=useState(false);
   const request=useRef<AbortController|null>(null);
   useEffect(()=>{
     const controller=new AbortController();
@@ -85,6 +93,8 @@ export default function BearingPlanner(){
   const attached=truckInfo?.fixed??trailer;
   const trailers=vehicles?.filter(v=>v.kind==='trailer'&&(v.id===truckInfo?.fixed||!v.fixed))??[];
   const result=results[selected];
+  const partial=ignoreFinalRestriction?result?.beforeFinalRestriction:undefined;
+  const cutoff=partial?result.sections[partial.startIndex]:undefined;
   const proposed=bestBk4(results);
   const directOptions=results.filter(r=>!r.detour);
   const restrictive=directOptions.find(r=>r.sections.some(s=>s.roadClass===2||s.roadClass===3));
@@ -106,7 +116,7 @@ export default function BearingPlanner(){
     request.current?.abort();
     const controller=new AbortController();
     request.current=controller;
-    setResults([]);setError('');setBk4Notice('');setBusy(true);setSelected(0);
+    setResults([]);setError('');setBk4Notice('');setBusy(true);setSelected(0);setIgnoreFinalRestriction(false);
     try{
       const origin={...from,address:from.id||from.point?from.address:inSweden(from.address)};
       const destination={...to,address:to.id||to.point?to.address:inSweden(to.address)};
@@ -169,32 +179,54 @@ export default function BearingPlanner(){
     {!mapsKey&&<p role="status">Google Maps behöver vara anslutet för att hämta rutter.</p>}
     {error&&<p role="alert" className={styles.notice}>{error}</p>}
     {bk4Notice&&<p role="status" className={styles.notice}>{bk4Notice}</p>}
-    {proposed>=0&&<p className={styles.notice}><strong>BK4-förslag</strong> · {number.format(Math.floor(results[proposed].limit!.payloadKg/10)/100)} t preliminärt lasttak
+    {proposed>=0&&<p className={styles.notice}><strong>BK4-förslag</strong> · {tonnes(results[proposed].limit!.payloadKg)} preliminärt lasttak
       {results[proposed].sections.some(s=>s.roadClass===5)&&' · BK4 med villkor ingår'}</p>}
+    {results.some(r=>r.beforeFinalRestriction)&&<label className={styles.bearingOverride}>
+      <input type="checkbox" checked={ignoreFinalRestriction} onChange={e=>setIgnoreFinalRestriction(e.target.checked)}/>
+      Undanta sista BK2/BK3-sträckan från lastberäkningen
+    </label>}
     {results.length>0&&<div className={styles.tableScroll}>
-      <table className={styles.table}><thead><tr><th>Färdväg</th><th>Preliminärt lasttak</th><th>Avstånd</th><th>Körtid</th><th>Begränsning</th></tr></thead>
-        <tbody>{results.map((r,i)=><tr key={i} className={selected===i?styles.selected:undefined}>
-          <th><button type="button" aria-pressed={selected===i} onClick={()=>setSelected(i)}>{i===proposed?'BK4-förslag':i===0?'Huvudrutt':r.detour?'BK4-omväg':'Alternativ '+i}</button></th>
-          <td>{r.limit?<strong>{number.format(Math.floor(r.limit.payloadKg/10)/100)} t</strong>:'—'}</td>
-          <td>{number.format(Number(r.miles))} mil</td><td>{number.format(Math.round(Number(r.driveMinutes)))} min</td>
-          <td>{r.limit?labels[r.limit.roadClass]+' · '+r.limit.factor:r.problem}
-            {r.sections.some(s=>s.roadClass===0)&&<small>BK1 antagen där vägklass saknas.</small>}</td>
-        </tr>)}</tbody>
+      <table className={styles.table}><thead><tr><th>Färdväg</th><th>Preliminärt lasttak</th><th>Avstånd</th><th>{ignoreFinalRestriction?'Körtid hela rutten':'Körtid'}</th><th>Begränsning</th></tr></thead>
+        <tbody>{results.map((r,i)=>{
+          const shortened=ignoreFinalRestriction?r.beforeFinalRestriction:undefined;
+          const weight=shortened??r;
+          const includedSections=r.sections.slice(0,shortened?.startIndex??r.sections.length);
+          return <tr key={i} className={selected===i?styles.selected:undefined}>
+            <th><button type="button" aria-pressed={selected===i} onClick={()=>setSelected(i)}>{i===proposed?'BK4-förslag':i===0?'Huvudrutt':r.detour?'BK4-omväg':'Alternativ '+i}</button></th>
+            <td>{weight.limit?<strong>{tonnes(weight.limit.payloadKg)}</strong>:'—'}
+              {shortened&&<><small>Fram till sista BK2/BK3-sträckan</small>
+                <small>Hela rutten {r.limit?tonnes(r.limit.payloadKg):'—'}</small></>}</td>
+            <td>{shortened
+              ?number.format(r.sections[shortened.startIndex].fromMeters/10000)
+              :number.format(Number(r.miles))} mil</td>
+            <td>{number.format(Math.round(Number(r.driveMinutes)))} min</td>
+            <td>{weight.limit?labels[weight.limit.roadClass]+' · '+weight.limit.factor:weight.problem}
+              {includedSections.some(s=>s.roadClass===0)&&<small>BK1 antagen där vägklass saknas.</small>}</td>
+          </tr>;
+        })}</tbody>
       </table>
     </div>}
     {!busy&&proposed<0&&mapsKey&&centre&&truckInfo&&
       <BearingTransfer mapsKey={mapsKey} origin={from} destination={to} centre={centre}
         vehicle={{truck,trailer:attached||undefined}} trucks={vehicles?.filter(v=>v.kind==='truck')??[]} directKg={directKg}/>}
     {result&&mapsKey&&result.sections.length>0&&<>
-      <BearingMap key={selected} mapsKey={mapsKey} result={result}/>
-      <div className={styles.formActions}>{[...new Set(result.sections.map(s=>s.roadClass))].sort().map(code=>
-        <span key={code}><span style={{color:colors[code]}} aria-hidden="true">● </span>{labels[code]}</span>)}</div>
+      {cutoff&&<p className={styles.notice}>
+        Lasttaket gäller fram till km {number.format(cutoff.fromMeters/1000)}.
+        {' '}<a href={mapPoint(cutoff.path[0])} target="_blank" rel="noreferrer">Visa gränsen på kartan</a>
+      </p>}
+      <BearingMap key={selected} mapsKey={mapsKey} result={result} omittedFrom={partial?.startIndex}/>
+      <div className={styles.formActions}>{[...new Set(result.sections.slice(0,partial?.startIndex??result.sections.length).map(s=>s.roadClass))].sort().map(code=>
+        <span key={code}><span style={{color:colors[code]}} aria-hidden="true">● </span>{labels[code]}</span>)}
+        {partial&&<span><span style={{color:omittedColor}} aria-hidden="true">● </span>Undantagen sträcka</span>}
+      </div>
       <details className={styles.notice}><summary>Delsträckor och bärighet</summary>
-        <ol>{result.sections.map(s=>{
+        <ol>{result.sections.map((s,i)=>{
           const p=s.path[Math.floor(s.path.length/2)];
-          const href='https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:p.lat+','+p.lng});
+          const omitted=partial&&i>=partial.startIndex;
+          const limit=(partial??result).limit;
           return <li key={s.fromMeters}>{number.format(s.fromMeters/1000)}–{number.format(s.toMeters/1000)} km · {labels[s.roadClass]}
-            {s.roadClass===result.limit?.roadClass&&' · Begränsar vikten'} · <a href={href} target="_blank" rel="noreferrer">Visa på kartan</a>
+            {omitted?' · Undantagen från lastberäkningen':s.roadClass===limit?.roadClass?' · Begränsar vikten':''}
+            {' · '}<a href={mapPoint(p)} target="_blank" rel="noreferrer">Visa på kartan</a>
           </li>;
         })}</ol>
       </details>
