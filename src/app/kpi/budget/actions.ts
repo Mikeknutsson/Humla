@@ -31,7 +31,7 @@ export async function changeBudget(form: FormData) {
     result = await context.run(action,{...edit,scope:value('scope'),value:value('scope_value'),category:value('category'),percent:decimal('percent'),note:value('note')});
   } else if (action === 'investment' || action === 'manual') {
     result = await context.run(action,{...edit,object_id:value('object_id'),period:value('period'),kind:value('kind'),
-      category:value('category'),direction:value('line_direction'),amount:decimal('amount'),note:value('note')});
+      category:value('category'),direction:value('line_direction'),cost_center:value('line_center'),amount:decimal('amount'),note:value('note')});
   } else {
     redirect('/kpi/budget');
   }
