@@ -147,6 +147,10 @@ function NewLine({detail,search,investment=false}: Props & {investment?:boolean}
           <option value="">Välj enhet</option>
           {units.map(u=><option key={u.object_id} value={u.object_id!}>{u.unit_name}</option>)}
         </select></label>
+        <label>Kostnadsställe<select name="line_center" defaultValue={search.center??''} required>
+          <option value="">Välj kostnadsställe</option>
+          {Object.entries(centers).map(([code,name])=><option key={code} value={code}>{code} · {name}</option>)}
+        </select></label>
         <label>Månad<select name="period" required>{monthsFor(detail.fiscal_year).map(m=><option key={m.period} value={m.period}>{m.label}</option>)}</select></label>
         {investment?<><input type="hidden" name="kind" value="cost"/><input type="hidden" name="line_direction" value="external"/></>
           :<><label>Typ<select name="kind"><option value="cost">Kostnad</option><option value="revenue">Intäkt</option></select></label>
