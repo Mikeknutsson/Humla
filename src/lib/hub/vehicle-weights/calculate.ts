@@ -1,4 +1,4 @@
-import {inScope, hasNoSeparateCarrier, materialTrailerCarrier, type Asset, type RoadBearingClass, type Config, type Evidence, type Pair, type Profile, type Scenario, type Technical, type VehicleDetails, type Workspace} from './model';
+import {carrierFits, inScope, hasNoSeparateCarrier, materialTrailerCarrier, type Asset, type RoadBearingClass, type Config, type Evidence, type Pair, type Profile, type Scenario, type Technical, type VehicleDetails, type Workspace} from './model';
 import {axleKg, groupKg, inWinter, minimumGap, tableKg} from './rules';
 
 type Constraint = {x: number; y: number; max: number; label: string};
@@ -47,13 +47,16 @@ function unit(asset: Asset, details: VehicleDetails | undefined, config: Config,
   const fixedCarrier=hasNoSeparateCarrier(details);
   const carrierId = fixedCarrier ? undefined : trailer ? scenario.trailerCarrier || trailerPreset : scenario.truckCarrier;
   const override = fixedCarrier ? undefined : trailer ? scenario.trailerCarrierKg : scenario.truckCarrierKg;
-  const carrier = config.carriers.find(c => c.id === carrierId);
+  const carrier = config.carriers.find(c => c.id === carrierId && carrierFits(c,asset.kind));
   const included = fixedCarrier ? true : technical.carrierIncluded;
-  const carrierKg = override ?? (!carrier || carrier.assumed ? technical.carrierKg : carrier.kg) ?? carrier?.kg;
+  // Legacy standards can fall back to the vehicle's registered flak weight.
+  // A selected vehicle-specific carrier describes the actual type being modeled.
+  const usesVehicleWeight = !carrier || (carrier.assumed && !carrier.vehicleKind && technical.carrierKg!==undefined);
+  const carrierKg = override ?? (usesVehicleWeight ? technical.carrierKg : carrier?.kg);
   const presumedSeparate=technical.body==='07'||technical.body==='09'||trailerPreset!==undefined;
   const carrierAddedKg = included === true ? 0 : included === false || presumedSeparate ? carrierKg : undefined;
   const carrierAssumed = carrierAddedKg !== 0 && override===undefined && Boolean(carrier?.assumed &&
-    (technical.carrierKg===undefined || !verified(details?.evidence.carrierKg)));
+    (!usesVehicleWeight || !verified(details?.evidence.carrierKg)));
   const profile = technical.profiles?.[scenario.transport];
   const equipmentKg = technical.equipmentKg;
   const empty = total([technical.tareKg,carrierAddedKg,equipmentKg]);

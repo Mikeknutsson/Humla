@@ -46,7 +46,9 @@ function isPair(v: unknown): v is Pair {
 
 export function validConfig(config: unknown, workspace: Workspace): config is Config {
   if (!record(config)||!record(config.vehicles)||!array(config.pairs,3500,isPair)||
-      !array(config.carriers,100,v=>record(v)&&str(v.id,36)&&!!v.id&&str(v.name,100)&&!!String(v.name).trim()&&integer(v.kg,0,30000)&&bool(v.assumed))) return false;
+      !array(config.carriers,100,v=>record(v)&&str(v.id,36)&&!!v.id&&str(v.name,100)&&!!String(v.name).trim()&&integer(v.kg,0,30000)&&bool(v.assumed)&&
+        optional(v.vehicleKind,x=>enumOf(x,'truck','trailer'))&&optional(v.transport,x=>enumOf(x,'material','machine'))&&
+        optional(v.source,x=>str(x,500)))) return false;
   const c=config as Config;
   const asset=new Map(workspace.assets.map(v=>[v.id,v]));
   const known=new Set([...asset.keys(),...Object.keys(workspace.config.vehicles)]);

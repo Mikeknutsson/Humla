@@ -76,7 +76,7 @@ export type VehicleDetails = {
   evidence: Partial<Record<keyof Technical, Evidence>>;
 };
 
-export type Carrier = {id: string; name: string; kg: number; assumed: boolean};
+export type Carrier = {id: string; name: string; kg: number; assumed: boolean; vehicleKind?: Asset['kind']; transport?: Transport; source?: string};
 export type Pair = {
   truck: string;
   trailer: string;
@@ -161,12 +161,19 @@ export function vehiclePickerGroup(workspace: Workspace, asset: Asset) {
   return 'Övriga släp';
 }
 
+const pairedContainerId = 'container-35-38-pair';
+
+export function carrierFits(carrier: Carrier, kind: Asset['kind']) {
+  const appliesTo = carrier.id === pairedContainerId ? 'trailer' : carrier.vehicleKind;
+  return appliesTo === undefined || kind === appliesTo;
+}
+
 export function materialTrailerCarrier(config: Config, details?: VehicleDetails) {
   const technical = details?.technical;
   if (!technical || hasNoSeparateCarrier(details) ||
-      !config.carriers.some(carrier => carrier.id === 'container-35-38-pair')) return;
+      !config.carriers.some(carrier => carrier.id === pairedContainerId)) return;
   const axles = technical.axleCount ?? technical.axles?.length;
-  if (axles === 4 || axles === 5) return 'container-35-38-pair';
+  if (axles === 4 || axles === 5) return pairedContainerId;
   if (axles === 3) return 'grus';
 }
 
