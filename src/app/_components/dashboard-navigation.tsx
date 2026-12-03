@@ -63,6 +63,9 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
       link(report('/kpi/projekt',{center:'10'}),'Projektuppföljning',BarChart3,access.read),
       link(report('/kpi/fordon'),'Fordon & TCO',Gauge,access.fleet),
     ]},
+    {label:'Styrning & Ekonomi',icon:Gauge,links:[
+      link('/kpi/budget','Budget & prognos',Gauge,access.manage),
+    ]},
     {label:'Rapporter',icon:FileSpreadsheet,links:[
       link(withQuery('/kpi/manadsrapport',selection),'Månadsrapport',FileSpreadsheet,access.read,'monthly'),
       link(internalHref??'/kpi?view=internal','Interna körningar',Truck,access.read,'internal'),

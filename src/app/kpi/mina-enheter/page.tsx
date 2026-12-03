@@ -1,3 +1,4 @@
+import {ForemanBudgetComparison} from '@/app/kpi/budget/foreman-comparison';
 import { KpiDriverCount, type DriverCount } from '@/app/_components/kpi-driver-count';
 import Link from 'next/link';
 import {Suspense} from 'react';
@@ -86,6 +87,7 @@ export default async function MyUnits({searchParams}:{searchParams:Promise<Recor
 
  <section className="metrics-grid">{(['revenue','cost','result']as const).map((key,i)=><article className="metric-card" key={key}><span>{['Intäkter','Kostnader','Resultat'][i]}</span><strong>{report.summary[key]==null?'Underlag saknas':money.format(report.summary[key]!)}</strong></article>)}<article className="metric-card"><span>Resultat %</span><strong>{report.summary.margin_percent==null?'–':new Intl.NumberFormat('sv-SE',{maximumFractionDigits:1}).format(report.summary.margin_percent)+' %'}</strong></article></section>
  {combinedTransport&&<TransportReview report={report} args={args} fiscalYear={chosen.fiscalYear}/>}
+ {!combinedTransport&&<Suspense fallback={null}><ForemanBudgetComparison tenant={member.tenant_id} user={target} year={chosen.fiscalYear} from={from} to={to} months={args.p_months} query={base}/></Suspense>}
  {!combinedTransport&&<ForemanSawBreakdown value={(report as TransportScorecard &{saw_breakdown?:SawBreakdown|null}).saw_breakdown}/>}
  <Suspense key={base+report.generation} fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar enheter och nyckeltal …</p></section>}>
   <ForemanDetails db={db} args={args} overview={report} base={base} continuous={continuous} historyTo={historyTo} groupUnits={groupUnits} hideSoldVehicle={olaView}/>
