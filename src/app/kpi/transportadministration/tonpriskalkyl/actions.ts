@@ -93,7 +93,7 @@ async function offerDocuments(access: Access, priceDate: string, details: OfferD
   const allMaterials = [...new Set([...(source?.materials ?? []),...lines.map(line => line.material)])];
   if (allMaterials.length > 100) return {error:'En offert kan innehålla högst 100 olika material inklusive kompletteringar.'};
   const reference = source ? {date:source.offer_date,id:source.id} : undefined;
-  const fingerprint = offerFingerprint([2,date,priceDate,customer,project,validity,terms,sections,plan,snapshot,reference,...(access.canManage ? [] : [access.userId])]);
+  const fingerprint = offerFingerprint([3,date,priceDate,customer,project,validity,terms,sections,plan,snapshot,reference,...(access.canManage ? [] : [access.userId])]);
   const offerVehicle = snapshot.mode === 'quick' ? quarryVehicles[snapshot.draft.quarryVehicleId ?? 'trailer'] : undefined;
   try {
     let id = await findArchivedOffer(access,fingerprint);

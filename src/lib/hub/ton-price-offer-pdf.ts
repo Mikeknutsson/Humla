@@ -1,5 +1,6 @@
 import {PDFDocument, StandardFonts, rgb, type PDFPage} from 'pdf-lib';
 import {elleholmsLogoJpeg} from '@/lib/kpi/internal-economy-logo';
+import {quarryVehicles} from './ton-price';
 import {offerMoney, type OfferDetails, type OfferLine, type OfferSection} from './ton-price-offer';
 import type {DeliveryPlanLine} from './ton-price-delivery-plan';
 
@@ -121,11 +122,26 @@ export async function tonPriceOfferPdf(delivery: string, date: string, details: 
       kind:lines.length > 0 && lines.every(item => item.isTip) ? 'tip' as const : 'purchase' as const,
       address:delivery,lines,
     }];
-    for (const job of jobs) {
+    const soilConditionSection = jobs.some(job => job.lines.some(item => /\bschak(?:t|mass)/i.test(item.material)))
+      ? Math.max(0,jobs.findIndex(job => job.kind === 'purchase')) : -1;
+    for (const [index,job] of jobs.entries()) {
       const tip = job.kind === 'tip';
       const title = tip ? 'Bortkörning och tippning' : 'Leverans av material';
-      function sectionHeading() {
+      const withTrailer = offerVehicle ? offerVehicle === quarryVehicles.trailer : job.lines.every(item => !item.quotedVehicle);
+      const conditions: string[] = [];
+      if (!tip && withTrailer) conditions.push(
+        'Priset förutsätter transport med bil + släp enligt ekipagets',
+        'fulla lastförmåga och fri passage in genom grindar/vakt.',
+      );
+      if (index === soilConditionSection) conditions.push('Schaktmassor ska vara provtagna och fria från föroreningar och invasiva arter.');
+      const conditionRows = conditions.flatMap(condition => wrapped(condition,right-left));
+      function sectionHeading(notes: string[] = []) {
         y -= 14;
+        notes.forEach(row => {
+          text(row,left,y);
+          y -= 14;
+        });
+        if (notes.length) y -= 6;
         text(title,left,y,13,true,green);
         y -= 20;
         field(tip ? 'Hämtningsplats' : 'Leveransplats',job.address);
@@ -133,8 +149,8 @@ export async function tonPriceOfferPdf(delivery: string, date: string, details: 
         heading(tip);
       }
       const addressHeight = wrapped(job.address,right-left-126).length*14;
-      if (y < 165+addressHeight) newPage();
-      sectionHeading();
+      if (y < 165+addressHeight+(conditionRows.length ? conditionRows.length*14+6 : 0)) newPage();
+      sectionHeading(conditionRows);
       for (const item of job.lines) {
         const rows = wrapped(item.quotedVehicle ? item.material+' · '+item.quotedVehicle : item.material,priceEdge-left-150);
         const height = Math.max(24,rows.length*14+10);
