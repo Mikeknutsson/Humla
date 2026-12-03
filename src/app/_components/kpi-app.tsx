@@ -192,7 +192,7 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
 
   useEffect(() => { if(view==='internal')return; localStorage.setItem("humla:kpi:period", JSON.stringify({ from, to })); document.cookie = `humla_kpi_from=${from}; Path=/; Max-Age=31536000; SameSite=Lax`; document.cookie = `humla_kpi_to=${to}; Path=/; Max-Age=31536000; SameSite=Lax`; }, [from, to, view]);
   const scopedOperationsUnavailable = Boolean(dashboard.scoped_operational_unavailable);
-  const costCenter = dashboard.cost_center_scope ?? activeFilters.cost_center ?? "";
+  const costCenter = activeFilters.cost_center ?? dashboard.cost_center_scope ?? "";
   const scopeQuery = costCenter ? `&cost_center=${encodeURIComponent(costCenter)}` : "";
   const filterQuery = new URLSearchParams(Object.entries(activeFilters).filter(([k])=>k!=="cost_center")).toString();
   const periodQuery = view==='monthly' ? selectionFromQuery(new URLSearchParams(liveQuery.toString())).toString() : (monthPeriod ? monthPeriodQuery(monthPeriod) : `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)+scopeQuery+(filterQuery?`&${filterQuery}`:"");
@@ -260,6 +260,9 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
     {label:'Resultat', value:displayMoney(metrics.result), detail:previousMoney('result'), href:kpiHref('kpi')},
     {label:'Resultatmarginal', value:percentDisplay(resultMargin),
       detail:previousMargin == null ? 'Jämförelseunderlag saknas' : `Fg. år ${percentDisplay(previousMargin)}`, href:kpiHref('kpi')},
+    {label:'Diesel och övrigt bränsle', value:displayMoney(dashboard.cost_categories?.fuel),
+      detail:metrics.diesel_share == null ? 'Andel av omsättningen saknas' : `${percentDisplay(metrics.diesel_share)} av omsättningen`,
+      href:analysisHref(periodQuery,{category:'fuel',kind:'cost'})},
   ];
   const operatingMetricCards = [
     { label: "Intäkt per lastbil", value: metrics.revenue_per_vehicle==null?"–":currency.format(numeric(metrics.revenue_per_vehicle)), icon: Truck, tone: "blue", detail: "Inhyrda bilar exkluderade" },
@@ -401,7 +404,7 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
       {view === "review" && <div className="content"><WorkifyNameRules canManage={canManage}/><KpiReviewQueue key={`${from}-${to}`} from={from} to={to} canManage={canManage}/><HubReview initial={hubReviews as never[]}/></div>}
       {view==='kpi'&&<div className="content"><KpiYearComparison key={periodQuery} query={periodQuery}/></div>}
       {view === "overview" && <div className={`content ${overviewStyles.overview}`}>
-        <section className="overview-pulse" aria-label="Ekonomi i valt urval">
+        <section className={`overview-pulse ${overviewStyles.financialCards}`} aria-label="Ekonomi i valt urval">
           {financialCards.map(({label,value,detail,href})=><Link key={label} prefetch={false} href={href}>
             <span>{label}</span><strong>{value}</strong><small>{detail}</small>
           </Link>)}
@@ -413,7 +416,7 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
           <Link className="secondary" prefetch={false} href={kpiHref("review")}>Granskning <ChevronRight size={15}/></Link>
         </nav>
         <KpiMonthChart points={overviewMonthly} query={periodQuery}/>
-        <div id="faktureringsbalans" className={overviewStyles.anchor}><KpiBillingBalance key={periodQuery} query={periodQuery}/></div>
+        <div id="faktureringsbalans" className={overviewStyles.anchor}><KpiBillingBalance key={periodQuery} query={periodQuery} costCenters={dashboard.cost_centers??[]}/></div>
         <details className="panel"><summary>Jämför med föregående år</summary>
           <KpiYearComparison key={periodQuery} query={periodQuery}/>
         </details>
@@ -427,7 +430,7 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
         {materialBasis}
         </details>
         <details className="panel"><summary>Drift, personal och övriga nyckeltal</summary>
-        <section className="metrics-grid">{operatingMetricCards.map(({label,value,icon:Icon,tone,detail})=><Link prefetch={false} className="metric-card overview-card" href={label==="Närvaro chaufförer"?(scopedOperationsUnavailable?analysisHref(periodQuery,{category:"personnel",kind:"cost"}):"#narvaro"):label==="Genomsnittlig faktureringstid"?`/kpi/fakturering?${periodQuery}&invoice_customer=external`:label==="Faktureringstid · Elleholms Maskin"?`/kpi/fakturering?${periodQuery}&invoice_customer=internal`:analysisHref(periodQuery,label==="Kostnader"?{kind:"cost"}:label==="Omsättning"?{kind:"revenue"}:{})} key={label}><div className={`metric-icon ${tone}`}><Icon size={20}/></div><span>{label}</span><strong>{value}</strong><small>{detail??"Beräknat i Humla Hub"}</small></Link>)}</section>
+        <section className="metrics-grid">{operatingMetricCards.filter(card=>card.label!=="Dieselkostnad av omsättning").map(({label,value,icon:Icon,tone,detail})=><Link prefetch={false} className="metric-card overview-card" href={label==="Närvaro chaufförer"?(scopedOperationsUnavailable?analysisHref(periodQuery,{category:"personnel",kind:"cost"}):"#narvaro"):label==="Genomsnittlig faktureringstid"?`/kpi/fakturering?${periodQuery}&invoice_customer=external`:label==="Faktureringstid · Elleholms Maskin"?`/kpi/fakturering?${periodQuery}&invoice_customer=internal`:analysisHref(periodQuery,label==="Kostnader"?{kind:"cost"}:label==="Omsättning"?{kind:"revenue"}:{})} key={label}><div className={`metric-icon ${tone}`}><Icon size={20}/></div><span>{label}</span><strong>{value}</strong><small>{detail??"Beräknat i Humla Hub"}</small></Link>)}</section>
         {!scopedOperationsUnavailable&&<section className="overview-operations"><div className="panel"><div className="panel-head"><div><span className="section-kicker">Drift & fordon</span><h2>Kapacitet och nyttjande</h2></div></div><div className="mini-kpi-grid"><Link prefetch={false} href={kpiHref("kpi")} onClick={switchFinancialView}><span>Beläggningsgrad</span><strong>{percentDisplay(utilization)}</strong><small>{number.format(reportedHours)} av {number.format(availableHours)} h</small></Link><Link prefetch={false} href={kpiHref("kpi")} onClick={switchFinancialView}><span>Fordon i underlaget</span><strong>{number.format(vehicleCount)}</strong><small>Fordon med TransPA-tid</small></Link><Link prefetch={false} href={kpiHref("kpi")} onClick={switchFinancialView}><span>Inhyrd kapacitet</span><strong>{percentDisplay(hiredShare)}</strong><small>{currency.format(numeric(hiredCapacity?.hired_revenue))} omsättning</small></Link><Link prefetch={false} href={kpiHref("kpi")} onClick={switchFinancialView}><span>Intäkt / lastbil</span><strong>{metrics.revenue_per_vehicle == null ? "–" : currency.format(numeric(metrics.revenue_per_vehicle))}</strong><small>Inhyrda bilar exkluderade</small></Link></div></div><div className="panel" id="narvaro"><div className="panel-head"><div><span className="section-kicker">Personal</span><h2>Närvaro och frånvaro</h2></div><Users size={20}/></div><div className="mini-kpi-grid">{[{label:'Närvaro',value:attendance?.attendance_percent},{label:'Sjukfrånvaro',value:attendance?.sick_percent},{label:'VAB',value:attendance?.vab_percent},{label:'Semester',value:attendance?.vacation_percent},{label:'Övrig frånvaro',value:attendance?.other_absence_percent}].map(({label,value})=><div key={label}><span>{label}</span><strong>{percentDisplay(value)}</strong></div>)}</div><details className="kpi-help"><summary>Om frånvarounderlaget</summary><p>{attendance?.basis??'Inväntar frånvarodata och verifierad schematid från TransPA.'}</p></details></div></section>}
         <section className="panel cost-efficiency-panel"><div className="panel-head"><div><span className="section-kicker">Kostnad & effektivitet</span><h2>Kostnad per arbetad timme</h2></div><small>{workedHours>0?`${number.format(workedHours)} arbetade timmar i underlaget`:"Inväntar TransPA-tid"}</small></div><div className="cost-kpi-grid">{costCards.map((item)=><Link prefetch={false} href={analysisHref(periodQuery,{kind:"cost",category:item.category??null})} className="cost-kpi" key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.detail}</small></Link>)}</div></section>
         </details>
