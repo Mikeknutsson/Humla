@@ -8,6 +8,7 @@ const ink = rgb(.08,.11,.10);
 const muted = rgb(.31,.37,.35);
 const line = rgb(.82,.85,.84);
 const green = rgb(.09,.29,.22);
+const lightGreen = rgb(.95,.97,.96);
 const white = rgb(1,1,1);
 const clean = (text: string) => text.replace(/[\u2010-\u2015\u2212]/g,'-').replace(/[^\u0020-\u007e\u00a0-\u00ff]/g,' ').trim();
 const left = 44;
@@ -16,6 +17,17 @@ const right = 551;
 export type OfferSignature = {name: string; phone: string; signature_png: string};
 
 export async function tonPriceOfferPdf(delivery: string, date: string, details: OfferDetails, lines: OfferLine[], plan?: DeliveryPlanLine[], priceDate?: string, source?: {date: string; id: string}, sections?: OfferSection[], offerVehicle?: string, signature?: OfferSignature) {
+  const render = (compact: boolean) => renderTonPriceOfferPdf(
+    compact,delivery,date,details,lines,plan,priceDate,source,sections,offerVehicle,signature);
+  const standard = await render(false);
+  if (!plan && standard.getPageCount() > 1) {
+    const compact = await render(true);
+    if (compact.getPageCount() < standard.getPageCount()) return compact.save();
+  }
+  return standard.save();
+}
+
+async function renderTonPriceOfferPdf(compact: boolean, delivery: string, date: string, details: OfferDetails, lines: OfferLine[], plan?: DeliveryPlanLine[], priceDate?: string, source?: {date: string; id: string}, sections?: OfferSection[], offerVehicle?: string, signature?: OfferSignature) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -65,20 +77,25 @@ export async function tonPriceOfferPdf(delivery: string, date: string, details: 
   }
 
   const priceEdge = right-9;
+  const tableHeadingHeight = compact ? 23 : 28;
+  const lineHeight = compact ? 12 : 14;
+  const fieldGap = compact ? 3 : 5;
+  const textSize = compact ? 9.5 : 10;
+  const contentBottom = compact ? 57 : 64;
   function heading(tip = false) {
-    page.drawRectangle({x:left,y:y-7,width:right-left,height:24,color:green});
+    page.drawRectangle({x:left,y:y-(compact ? 8 : 10),width:right-left,height:tableHeadingHeight,color:green});
     text('Fraktion',left+8,y,10,true,white);
     number(tip ? 'Pris för bortkörning (kr/ton)' : 'Levererat pris (kr/ton)',priceEdge,y,true,white);
-    y -= 24;
+    y -= tableHeadingHeight;
   }
 
   function field(label: string, value: string, indent = 0) {
     if (!value.trim()) return;
-    const rows = wrapped(value,right-left-126-indent);
-    if (y - rows.length*14 < 58) newPage();
+    const rows = wrapped(value,right-left-126-indent,textSize);
+    if (y - rows.length*lineHeight < contentBottom-6) newPage();
     text(label,left+indent,y,9,true,muted);
-    rows.forEach((row,index) => text(row,left+126+indent,y-index*14));
-    y -= Math.max(1,rows.length)*14+5;
+    rows.forEach((row,index) => text(row,left+126+indent,y-index*lineHeight,textSize));
+    y -= Math.max(1,rows.length)*lineHeight+fieldGap;
   }
 
   newPage();
@@ -136,54 +153,66 @@ export async function tonPriceOfferPdf(delivery: string, date: string, details: 
         'fulla lastförmåga och fri passage in genom grindar/vakt.',
       );
       if (index === soilConditionSection) conditions.push('Schaktmassor ska vara provtagna och fria från föroreningar och invasiva arter.');
-      const conditionRows = conditions.flatMap(condition => wrapped(condition,right-left));
+      const noteLineHeight = compact ? 12 : 15;
+      const notePadding = compact ? 14 : 22;
+      const conditionRows = conditions.flatMap(condition => wrapped(condition,right-left-28,textSize));
+      const conditionHeight = conditionRows.length ? conditionRows.length*noteLineHeight+notePadding : 0;
+      const materialRows = (item: OfferLine) => wrapped(
+        item.quotedVehicle ? item.material+' · '+item.quotedVehicle : item.material,priceEdge-left-150,textSize);
+      const rowHeight = (rows: string[]) => rows.length*lineHeight+(compact ? 5 : 10);
+      const addressHeight = job.address.trim() ? wrapped(job.address,right-left-126,textSize).length*lineHeight+fieldGap : 0;
+      const sectionSpacing = compact ? {start:9,afterCondition:16,afterTitle:21,beforeTable:13}
+        : {start:14,afterCondition:20,afterTitle:26,beforeTable:18};
       function sectionHeading(notes: string[] = []) {
-        y -= 14;
-        notes.forEach(row => {
-          text(row,left,y);
-          y -= 14;
-        });
-        if (notes.length) y -= 6;
-        text(title,left,y,13,true,green);
-        y -= 20;
+        y -= sectionSpacing.start;
+        if (notes.length) {
+          page.drawRectangle({x:left,y:y-conditionHeight,width:right-left,height:conditionHeight,color:lightGreen});
+          page.drawRectangle({x:left,y:y-conditionHeight,width:2,height:conditionHeight,color:green});
+          notes.forEach((row,index) => text(row,left+14,y-(compact ? 15 : 20)-index*noteLineHeight,textSize,false,muted));
+          y -= conditionHeight+sectionSpacing.afterCondition;
+        }
+        text(title,left,y,compact ? 13 : 15,true,green);
+        y -= sectionSpacing.afterTitle;
         field(tip ? 'Hämtningsplats' : 'Leveransplats',job.address);
-        y -= 7;
+        y -= sectionSpacing.beforeTable;
         heading(tip);
       }
-      const addressHeight = wrapped(job.address,right-left-126).length*14;
-      if (y < 165+addressHeight+(conditionRows.length ? conditionRows.length*14+6 : 0)) newPage();
+      const sectionHeight = sectionSpacing.start+sectionSpacing.afterTitle+addressHeight+
+        sectionSpacing.beforeTable+tableHeadingHeight+(conditionHeight ? conditionHeight+sectionSpacing.afterCondition : 0);
+      const firstRowHeight = job.lines.length ? rowHeight(materialRows(job.lines[0])) : 0;
+      if (y-sectionHeight-firstRowHeight < contentBottom) newPage();
       sectionHeading(conditionRows);
       for (const item of job.lines) {
-        const rows = wrapped(item.quotedVehicle ? item.material+' · '+item.quotedVehicle : item.material,priceEdge-left-150);
-        const height = Math.max(24,rows.length*14+10);
-        if (y-height < 64) {newPage();sectionHeading();}
-        rows.forEach((row,index) => text(row,left+8,y-index*14));
+        const rows = materialRows(item);
+        const height = rowHeight(rows);
+        if (y-height < contentBottom) {newPage();sectionHeading();}
+        rows.forEach((row,index) => text(row,left+8,y-index*lineHeight,textSize));
         number(offerMoney.format(item.unitPrice),priceEdge,y,true);
-        page!.drawLine({start:{x:left,y:y-height+14},end:{x:right,y:y-height+14},color:line,thickness:.6});
+        page!.drawLine({start:{x:left,y:y-height+lineHeight-4},end:{x:right,y:y-height+lineHeight-4},color:line,thickness:.6});
         y -= height;
       }
 
-      y -= 14;
+      y -= compact ? 10 : 14;
     }
 
     const paragraphs = details.terms.trim().split(/\r?\n/);
-    if (details.terms.trim() && y < 100) newPage();
+    if (details.terms.trim() && y < (compact ? 76 : 100)) newPage();
     for (const paragraph of paragraphs) {
       if (!paragraph.trim()) {
-        y -= 7;
+        y -= compact ? 4 : 7;
         continue;
       }
-      for (const row of wrapped(paragraph,right-left)) {
-        if (y < 64) newPage();
-        text(row,left,y,10,row === 'Förutsättningar:');
-        y -= 14;
+      for (const row of wrapped(paragraph,right-left,textSize)) {
+        if (y < contentBottom) newPage();
+        text(row,left,y,textSize,row === 'Förutsättningar:');
+        y -= lineHeight;
       }
     }
     if (signature) {
       const signatureImage = await pdf.embedPng(signature.signature_png);
-      const imageSize = signatureImage.scaleToFit(138,48);
+      const imageSize = signatureImage.scaleToFit(138,compact ? 36 : 48);
       const nameRows = wrapped(signature.name,right-left);
-      const phoneY = 70;
+      const phoneY = compact ? 60 : 70;
       const nameY = phoneY+16+(nameRows.length-1)*14;
       const imageY = nameY+10;
       const ruleY = imageY+imageSize.height+10;
@@ -203,5 +232,5 @@ export async function tonPriceOfferPdf(delivery: string, date: string, details: 
   });
   pdf.setTitle(plan ? 'Leveransplan - internt underlag' : 'Offert - material och transport');
   pdf.setAuthor('Elleholms Maskin AB');
-  return pdf.save();
+  return pdf;
 }
