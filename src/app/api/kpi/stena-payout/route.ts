@@ -1,3 +1,4 @@
+import {revalidateTag} from 'next/cache';
 import {createClient} from '@/lib/supabase/server';
 import {stenaPdfPayoutDate} from '@/lib/hub/stena-payout-pdf';
 
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
   if(saved.error?.code==='23505')throw Error('Ett annat datum är redan registrerat för fakturan.');
   if(saved.error)throw Error('Utbetalningsdatumet kunde inte sparas.');
   if(!saved.data)throw Error('Fakturanumret har ingen match i Avräknade transporter.');
+  revalidateTag(`kpi-tenant-report:${member.tenant_id}`,{expire:0});
   return Response.json({date,invoice:number,bookings:saved.data});
  }catch(error){return Response.json({error:error instanceof Error?error.message:'PDF-filen kunde inte läsas.'},{status:422});}
 }
