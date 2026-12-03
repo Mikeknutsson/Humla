@@ -75,8 +75,23 @@
 .deleteOffer { margin-top: 8px; }
 .deleteOffer p { margin: 6px 0; }
 .deleteOffer [role="alert"] { color: #a62922; }
-.archiveGroups { display: grid; gap: 12px; margin-top: 16px; }
-.archiveGroups h3 { margin: 0; }
+.archive { min-width: 0; scroll-margin-top: 16px; }
+.workspace .archiveSummary { display: flex; align-items: center; gap: 10px; margin: 0; list-style: none; font-weight: 700; }
+.archiveSummary::-webkit-details-marker { display: none; }
+.archiveSummary:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; border-radius: 4px; }
+.archiveChevron { margin-inline-start: auto; flex: none; }
+details[open] > .archiveSummary .archiveChevron { transform: rotate(180deg); }
+.archiveBody { display: grid; gap: 16px; margin-top: 16px; }
+.archiveToolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.archiveToolbar label { flex: 1 1 230px; max-width: 400px; }
+.archiveToolbar > a { margin-bottom: 8px; }
+.archiveGroups { display: grid; gap: 8px; min-width: 0; }
+.archiveGroup { min-width: 0; border: 1px solid #87909a65; border-radius: 8px; }
+.archiveGroup > .archiveSummary { padding: 10px 12px; }
+.archiveGroupTitle { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.archiveGroupTitle small { font-weight: 400; }
+.archiveGroup[open] > .archiveSummary { background: #87909a18; border-radius: 8px 8px 0 0; }
+.archiveGroup > .table { padding: 0 12px 8px; }
 
 .priceBreakdown { display: grid; gap: 3px; margin: 0; font-size: .85rem; }
 .priceBreakdown dd { margin: 0 0 5px; font-weight: 650; }

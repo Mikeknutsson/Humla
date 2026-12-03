@@ -47,7 +47,10 @@ export default function OfferDownloads({disabled, create, onRetry, supplement = 
         <Download size={16}/>{busy ? 'Sparar offert och leveransplan…' : supplement ? 'Skapa och spara komplettering' : 'Skapa och spara offert'}
       </button>}
     </div>
-    {id && <p role="status">Offerten och leveransplanen är sparade i <a href="#offertarkiv">offertarkivet</a>.</p>}
+    {id && <p role="status">Offerten och leveransplanen är sparade i <a href="#offertarkiv" onClick={() => {
+      const archive = document.getElementById('offertarkiv');
+      if (archive instanceof HTMLDetailsElement) archive.open = true;
+    }}>offertarkivet</a>.</p>}
     {error && <div className={styles.actions}><p role="alert">{error}</p>
       {onRetry && <button type="button" className="secondary" onClick={() => {setError('');onRetry();}}>Räkna om</button>}
     </div>}

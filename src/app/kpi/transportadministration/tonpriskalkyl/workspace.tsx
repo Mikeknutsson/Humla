@@ -363,7 +363,7 @@ export default function TonPriceWorkspace({draftKey, bank, workifyPrices, today,
     return quotedMaterial(prior,line.material);
   });
   return <div className={`content ${styles.workspace}`}>
-    <div className={styles.actions}><a href="#offertarkiv">Öppna offertarkivet</a></div>
+    {children}
     {revision && <section className="panel" id="komplettering">
       <h2>Komplettera offert</h2>
       <p>{[revision.customer,revision.project,revision.offer_date].filter(Boolean).join(' · ')}</p>
@@ -549,6 +549,5 @@ export default function TonPriceWorkspace({draftKey, bank, workifyPrices, today,
       </table></div>
       {draft.terms && <p className={styles.termsPreview}>{draft.terms}</p>}
     </section>}
-    {children}
   </div>;
 }

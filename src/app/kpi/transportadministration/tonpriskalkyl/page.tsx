@@ -30,7 +30,8 @@ export default async function Page({searchParams}: {searchParams: Promise<{offer
         bank={bank} workifyPrices={revision?.calculation_snapshot?.mode === 'quick'
           ? revision.calculation_snapshot.workifyPrices : workifyPrices ?? []}
         today={stockholmDate()} draftKey={`humla:tonpris:v1:${access.tenantId}:${access.userId}${revision ? ':'+revision.id : ''}`}>
-      <OfferArchive offers={offers} page={archivePage} openedId={revisionId} search={search} trash={trash}/>
+      <OfferArchive offers={offers} page={archivePage} openedId={revisionId} search={search} trash={trash}
+        initiallyOpen={!revision && (trash || typeof params.offertSida === 'string' || typeof params.offertSok === 'string')}/>
     </TonPriceWorkspace></GoogleMapsProvider>
       : <div className="content"><section className="panel"><p>Behörighet saknas för tonpriskalkylen.</p></section></div>}
   </KpiDetailShell>;
