@@ -2,7 +2,7 @@
 
 import {useEffect,useMemo,useState} from 'react';
 import {Calculator,ClipboardList,Settings,Truck} from 'lucide-react';
-import {defaultCarrier,inScope,fieldLabels,hasNoSeparateCarrier,vehiclePickerGroup,type Scenario,type Workspace,type Asset,type BearingClass} from '@/lib/hub/vehicle-weights/model';
+import {carrierFits,defaultCarrier,inScope,fieldLabels,hasNoSeparateCarrier,vehiclePickerGroup,type Scenario,type Workspace,type Asset,type BearingClass} from '@/lib/hub/vehicle-weights/model';
 import type {Calculation,WeightResult} from '@/lib/hub/vehicle-weights/calculate';
 import type {optimize} from '@/lib/hub/vehicle-weights/optimize';
 import {callWeights} from './api';
@@ -102,9 +102,10 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
   const noTow=workspace.config.vehicles[truck]?.noTow;
   const truckDetails=workspace.config.vehicles[truck];
   const trailerDetails=workspace.config.vehicles[attached];
-  const transport=trailerDetails?.machineOnly?'machine':'material';
   const truckCarrierLocked=hasNoSeparateCarrier(truckDetails);
   const trailerCarrierLocked=hasNoSeparateCarrier(trailerDetails);
+  const usesMachineCarrier=!truckCarrierLocked&&workspace.config.carriers.some(c=>c.id===carrier&&c.transport==='machine');
+  const transport=trailerDetails?.machineOnly||usesMachineCarrier?'machine':'material';
   const selectedCarrier=truckCarrierLocked?'':carrier??defaultCarrier(workspace,truck,transport)??'';
   const selectedTrailerCarrier=trailerCarrierLocked?'':trailerCarrier??defaultCarrier(workspace,attached,transport)??'';
   const scenario: Scenario={truck,trailer:attached||undefined,transport,date:today,specialBk4,
@@ -135,7 +136,7 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
   const trailerOptions=groupedOptions(workspace,availableTrailers);
   const materialLockOptions=groupedOptions(workspace,trailers.filter(a=>!workspace.config.vehicles[a.id]?.machineOnly&&
     !workspace.config.pairs.some(p=>p.rule==='fixed'&&p.trailer===a.id)));
-  const carriers=workspace.config.carriers.map(c=><option key={c.id} value={c.id}>{c.name} · {kg(c.kg)}{c.assumed?' (standard)':''}</option>);
+  const carrierOptions=(kind:Asset['kind'])=>workspace.config.carriers.filter(c=>carrierFits(c,kind)).map(c=><option key={c.id} value={c.id}>{c.name} · {kg(c.kg)}{c.assumed?' (standard)':''}</option>);
   return <div className={`content ${styles.workspace}`}>
     <nav className={styles.tabs} aria-label="Fordonsvikter">{tabs.map(([label,Icon],i)=>(i!==3||canManage)&&
       <button key={label} type="button" className={i===tab?'primary':'secondary'} aria-pressed={i===tab} onClick={()=>setTab(i)}>
@@ -151,9 +152,9 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
         <label>Släpvagn<select value={attached} disabled={!!fixed||!!noTow} onChange={e=>{setTrailer(e.target.value);setTrailerCarrier(undefined);setTrailerOverride('');}}>
           <option value="">Enkelbil</option>{trailerOptions}{fixed&&!trailers.some(a=>a.id===fixed.trailer)&&<option value={fixed.trailer}>Fast släp utanför aktiv flotta</option>}</select>
           {fixed&&<small>Fast kombination · {fixed.label}</small>}{noTow&&<small>Lastbilen saknar drag</small>}</label>
-        {truck&&(!truckCarrierLocked?<><label>Lastbärare på bil<select value={selectedCarrier} onChange={e=>setCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
+        {truck&&(!truckCarrierLocked?<><label>Lastbärare på bil<select value={selectedCarrier} onChange={e=>setCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carrierOptions('truck')}</select></label>
         <label>Faktisk flakvikt på bil (kg)<input type="number" min="0" max="30000" step="1" value={override} onChange={e=>setOverride(e.target.value)}/></label></>:<p>Bilens flak ingår.</p>)}
-        {attached&&(!trailerCarrierLocked?<><label>Lastbärare på släp<select value={selectedTrailerCarrier} onChange={e=>setTrailerCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carriers}</select></label>
+        {attached&&(!trailerCarrierLocked?<><label>Lastbärare på släp<select value={selectedTrailerCarrier} onChange={e=>setTrailerCarrier(e.target.value)}><option value="">Enligt fordonsuppgift</option>{carrierOptions('trailer')}</select></label>
           <label>Flakens eller containrarnas sammanlagda vikt på släp (kg)<input type="number" min="0" max="30000" step="1" value={trailerOverride} onChange={e=>setTrailerOverride(e.target.value)}/></label></>:
           <p>{transport==='machine'?'Maskinsläp · inget flaktillägg':'Släpets flak ingår.'}</p>)}
       </section>

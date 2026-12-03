@@ -252,6 +252,7 @@ export function Administration({workspace,today}: {workspace:Workspace;today:str
         <label>Lastbärare<input value={c.name} maxLength={100} onChange={e=>{setConfig(prev=>({...prev,carriers:prev.carriers.map(x=>x.id===c.id?{...x,name:e.target.value}:x)}));setConfirm(false);}}/></label>
         <label>Vikt (kg)<input type="number" min="0" max="30000" value={c.kg} onChange={e=>{setConfig(prev=>({...prev,carriers:prev.carriers.map(x=>x.id===c.id?{...x,kg:e.target.valueAsNumber}:x)}));setConfirm(false);}}/></label>
         <label className={styles.check}><input type="checkbox" checked={c.assumed} disabled={c.id==='grus'} onChange={e=>{setConfig(prev=>({...prev,carriers:prev.carriers.map(x=>x.id===c.id?{...x,assumed:e.target.checked}:x)}));setConfirm(false);}}/> Standardvikt</label>
+        {c.source&&<small>{c.source}</small>}
         {c.id!=='grus'&&<button className="secondary" type="button" onClick={()=>{setConfig(prev=>({...prev,carriers:prev.carriers.filter(x=>x.id!==c.id)}));setConfirm(false);}}>Ta bort</button>}
       </div>)}
       <button className="secondary" type="button" onClick={()=>{setConfig(prev=>({...prev,carriers:[...prev.carriers,{id:crypto.randomUUID(),name:'',kg:0,assumed:false}]}));setConfirm(false);}}>Lägg till lastbärare</button>

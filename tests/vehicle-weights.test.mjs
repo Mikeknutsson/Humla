@@ -336,3 +336,22 @@ test('Masshämtning fyller luckor, bevarar beslutad data och kräver en entydig 
   assert.equal(result.config.vehicles.C.technical.tareKg,undefined);
   assert.equal(baseline.vehicles.B.technical.tareKg,undefined);
 });
+
+test('Valt maskinflak eller enkel container på bil använder sin egen standardvikt',()=>{
+  const tech={...truck().technical,body:'09',carrierIncluded:false,carrierKg:2500};
+  const fixed=truck();
+  const w=workspace([asset('truck'),asset('fixed')],{truck:verified(tech),fixed},[]);
+  const carriers=[
+    {id:'maskinflak-bil',name:'Maskinflak',kg:2530,assumed:true,vehicleKind:'truck'},
+    {id:'container-35-38-bil',name:'Container 35–38 m³',kg:3000,assumed:true,vehicleKind:'truck'},
+  ];
+  w.config.carriers.push(...carriers,{id:'container-35-38-pair',name:'2 containrar',kg:6000,assumed:true});
+  for (const carrier of carriers) {
+    const selection={truckCarrier:carrier.id};
+    assert.equal(calculate(w,scenario('truck',undefined,selection)).units[0].carrierAddedKg,carrier.kg);
+    assert.equal(calculate(w,scenario('truck',undefined,selection)).units[0].carrierAssumed,true);
+    assert.equal(calculate(w,scenario('truck',undefined,{...selection,truckCarrierKg:2750})).units[0].carrierAddedKg,2750);
+    assert.equal(calculate(w,scenario('fixed',undefined,selection)).units[0].carrierAddedKg,0);
+  }
+  assert.equal(calculate(w,scenario('truck',undefined,{truckCarrier:'container-35-38-pair'})).units[0].carrierAddedKg,2500);
+});
