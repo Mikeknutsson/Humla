@@ -13,7 +13,9 @@ const clean = (text: string) => text.replace(/[\u2010-\u2015\u2212]/g,'-').repla
 const left = 44;
 const right = 551;
 
-export async function tonPriceOfferPdf(delivery: string, date: string, details: OfferDetails, lines: OfferLine[], plan?: DeliveryPlanLine[], priceDate?: string, source?: {date: string; id: string}, sections?: OfferSection[], offerVehicle?: string) {
+export type OfferSignature = {name: string; phone: string; signature_png: string};
+
+export async function tonPriceOfferPdf(delivery: string, date: string, details: OfferDetails, lines: OfferLine[], plan?: DeliveryPlanLine[], priceDate?: string, source?: {date: string; id: string}, sections?: OfferSection[], offerVehicle?: string, signature?: OfferSignature) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -176,6 +178,20 @@ export async function tonPriceOfferPdf(delivery: string, date: string, details: 
         text(row,left,y,10,row === 'Förutsättningar:');
         y -= 14;
       }
+    }
+    if (signature) {
+      const signatureImage = await pdf.embedPng(signature.signature_png);
+      const imageSize = signatureImage.scaleToFit(138,48);
+      const nameRows = wrapped(signature.name,right-left);
+      const phoneY = 70;
+      const nameY = phoneY+16+(nameRows.length-1)*14;
+      const imageY = nameY+10;
+      const ruleY = imageY+imageSize.height+10;
+      if (y < ruleY+12) newPage();
+      page!.drawLine({start:{x:left,y:ruleY},end:{x:right,y:ruleY},color:line,thickness:.6});
+      page!.drawImage(signatureImage,{x:left,y:imageY,...imageSize});
+      nameRows.forEach((value,index) => text(value,left,nameY-index*14,10,true));
+      text(`Telnr: ${signature.phone}`,left,phoneY,10);
     }
   }
 
