@@ -99,7 +99,7 @@ async function offerDocuments(access: Access, priceDate: string, details: OfferD
       .select('name,phone,signature_png').eq('tenant_id',access.tenantId).eq('user_id',access.userId).maybeSingle();
     if (signatureError) throw signatureError;
     const signerIdentity = signature ? [access.userId,offerFingerprint(signature)] : [];
-    const fingerprint = offerFingerprint([3,date,priceDate,customer,project,validity,terms,sections,plan,snapshot,reference,
+    const fingerprint = offerFingerprint([4,date,priceDate,customer,project,validity,terms,sections,plan,snapshot,reference,
       ...(access.canManage ? [] : [access.userId]),...signerIdentity]);
     let id = await findArchivedOffer(access,fingerprint);
     if (!id) {
