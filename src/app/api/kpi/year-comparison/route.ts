@@ -22,13 +22,22 @@ export async function GET(request:Request){
  try{
   const before=previousFilters();
   async function source(year:number,scope:Record<string,string>,sourcePart=part):Promise<Record<string,unknown>|null>{
-   const result=await cachedKpiReport<Record<string,unknown>>(userId!,member!.tenant_id,{report:sourcePart==='billing'?'year-billing-v2':'year-source-v1',part:sourcePart,year,months:period.months,filters:scope},async()=>{
+   const load=()=>cachedKpiReport<Record<string,unknown>>(userId!,member!.tenant_id,{report:sourcePart==='billing'?'year-billing-v2':'year-source-v1',part:sourcePart,year,months:period.months,filters:scope},async()=>{
     if(sourcePart==='internal')return db.rpc('hub_kpi_internal_summary_v1',{p_tenant:member!.tenant_id,p_year:year,p_months:period.months,p_filters:scope});
     if(sourcePart==='billing')return db.rpc('hub_kpi_billing_balance_v1',{p_tenant:member!.tenant_id,p_year:year,p_months:period.months,p_filters:Object.fromEntries(Object.entries(scope).filter(([k])=>['cost_center','group','unit','vehicle','project','date_from','date_to','period_mode'].includes(k)))});
     if(sourcePart==='workshop')return db.rpc('hub_kpi_workshop_time_v1',{p_tenant_id:member!.tenant_id,p_from:scope.date_from??`${year}-09-01`,p_to:scope.date_to??`${year+1}-08-31`,p_months:period.months});
     const {cost_center,...rest}=scope;
     return db.rpc('hub_kpi_overview_months_v1',{p_tenant_id:member!.tenant_id,p_fiscal_year:year,p_selected_months:period.months,p_cost_center:cost_center||null,p_filters:rest});
    });
+   let result=await load();
+   // An overview refresh can hold the report lock while billing requests coverage.
+   if(part==='billing'&&sourcePart==='overview'){
+    for(const delay of [400,1000,2000]){
+     if(result.error?.code!=='55P03'||request.signal.aborted)break;
+     await new Promise(resolve=>setTimeout(resolve,delay));
+     result=await load();
+    }
+   }
    // Outside prepared history is missing data; other errors remain retryable.
    if(result.error&&result.error.code!=='55000'){console.error('KPI year source failed',{part:sourcePart,code:result.error.code});throw Error('Jämförelseunderlaget kunde inte hämtas.');}
    if(sourcePart!=='overview'&&result.data){

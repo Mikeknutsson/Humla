@@ -11,8 +11,18 @@ export function KpiBillingBalance({query,costCenters}:{query:string;costCenters:
  const current=loaded?.query===query?loaded:null,data=current?.data;
  useEffect(()=>{const controller=new AbortController();let active=true;
   fetch('/api/kpi/billing-balance?'+query,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(35000)])})
-   .then(async r=>{if(!r.ok)throw Error();const value:Balance=await r.json();if(active)setLoaded({query,data:value});})
-   .catch(()=>{if(active)setLoaded({query,error:'Faktureringsbalansen kunde inte hämtas.'});});
+   .then(async r=>{if(r.status===504){
+     if(active)setLoaded({query,error:'Faktureringsbalansen tog för lång tid att hämta.'});
+     return;
+    }
+    if(!r.ok)throw Error();const value:Balance=await r.json();if(active)setLoaded({query,data:value});})
+   .catch((error:unknown)=>{
+    if(!active)return;
+    const message=error instanceof Error&&error.name==='TimeoutError'
+      ?'Faktureringsbalansen tog för lång tid att hämta.'
+      :'Faktureringsbalansen kunde inte hämtas.';
+    setLoaded({query,error:message});
+   });
   return()=>{active=false;controller.abort();};
  },[query,attempt]);
  const tone=data?.balance==null||data.balance===0?'neutral':data.balance>0?'positive':'negative';
