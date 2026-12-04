@@ -78,3 +78,27 @@ export function bestDayOrder(stops:WeekStop[],settings:DaySettings,leg:LegLookup
   walk([],free);
   return {order:best,result};
 }
+
+export type PlannedDay = {stops:WeekStop[]; settings:DaySettings};
+
+export function connectedDay(days:Record<string,PlannedDay>,dates:string[],date:string,fallback:DaySettings) {
+  const day=days[date]??{settings:fallback,stops:[]};
+  const index=dates.indexOf(date);
+  const previous=dates.slice(0,index).reverse().map(key=>days[key]).find(day=>day?.stops.length);
+  const hasNext=dates.slice(index+1).some(key=>days[key]?.stops.length);
+  return {...day.settings,
+    start:day.settings.start.trim()||previous?.settings.end.trim()||previous?.stops.at(-1)?.job.destination||'Pukavik',
+    end:day.settings.end.trim()||(hasNext?day.stops.at(-1)?.job.destination:undefined)||'Pukavik',
+  };
+}
+
+export function compareExtraLoad(baseline:ReturnType<typeof estimateDay>[],alternative:ReturnType<typeof estimateDay>[]) {
+  if(baseline.some(r=>!r)||alternative.some(r=>!r))return null;
+  const before=baseline.filter(r=>r!==null), after=alternative.filter(r=>r!==null);
+  if(after.reduce((sum,r)=>sum+r.violations,0)>before.reduce((sum,r)=>sum+r.violations,0))return null;
+  if(after.some((r,i)=>r.timeline.some(stop=>stop.late&&!before[i]?.timeline.find(prior=>prior.id===stop.id)?.late)))return null;
+  const change=(value:(result:NonNullable<ReturnType<typeof estimateDay>>)=>number)=>
+    after.reduce((sum,r)=>sum+value(r),0)-before.reduce((sum,r)=>sum+value(r),0);
+  return {miles:change(r=>r.loaded+r.empty),empty:change(r=>r.empty),minutes:change(r=>r.elapsed),
+    paidHours:change(r=>Math.max(8,r.elapsed/60))};
+}
