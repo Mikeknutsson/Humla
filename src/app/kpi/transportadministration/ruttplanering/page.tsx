@@ -24,7 +24,7 @@ export default async function RoutePlanningPage(){
 
  return <KpiDetailShell query="" title="Ruttplanerare" breadcrumb="Humla / Verktyg">
    {routeData?<GoogleMapsProvider browserKey={maps?.browserKey??null}>
-     <RoutePlannerWorkspace data={routeData} today={today}/>
+     <RoutePlannerWorkspace data={routeData} today={today} storageScope={member!.tenant_id+':'+user.id}/>
    </GoogleMapsProvider>:<div className="content"><section className="panel">
      <p>Behörighet saknas för körningsbanken.</p>
    </section></div>}

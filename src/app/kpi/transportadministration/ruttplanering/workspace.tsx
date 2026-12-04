@@ -10,6 +10,7 @@ import {saveRouteJob,type RouteJobInput} from './actions';
 import styles from './workspace.module.css';
 import RoundFinder from './round-finder';
 import BearingPlanner from './bearing-planner';
+import WeekPuzzle from './week-puzzle';
 
 const dateLabel=(date:string)=>new Intl.DateTimeFormat('sv-SE',{day:'numeric',month:'short',weekday:'short',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z'));
 const stamp=(date:string)=>new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Stockholm'}).format(new Date(date));
@@ -37,10 +38,10 @@ const statusLabels:Record<string,string>={
 };
 function getStatus(job:RouteOpportunity){return statusLabels[job.status]??job.status;}
 
-export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerData;today:string}){
+export default function RoutePlannerWorkspace({data,today,storageScope}:{data:RoutePlannerData;today:string;storageScope:string}){
  const router=useRouter();
  const mapsKey=useGoogleMapsKey();
- const [tab,setTab]=useState<'overview'|'round'|'bearing'|'bank'>('overview');
+ const [tab,setTab]=useState<'puzzle'|'overview'|'round'|'bearing'|'bank'>('puzzle');
  const [query,setQuery]=useState('');
  const [sourceFilter,setSourceFilter]=useState<KindFilter>('all');
  const [dateFrom,setDateFrom]=useState(today);
@@ -53,7 +54,7 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
  const [notice,setNotice]=useState('');
  const [form,setForm]=useState<RouteJobInput>(()=>startingForm(today));
  const [formOpen,setFormOpen]=useState(false);
- const all=data.opportunities;
+ const all=useMemo(()=>data.opportunities.filter(job=>job.source==='stena'||job.date>=today),[data.opportunities,today]);
  const visible=useMemo(()=>{
    const term=query.toLocaleLowerCase('sv-SE').trim();
    return all.filter(job=>{
@@ -144,9 +145,9 @@ export default function RoutePlannerWorkspace({data,today}:{data:RoutePlannerDat
  const controls=(name:keyof RouteJobInput,value:string)=>
    setForm(prev=>({...prev,[name]:value}));
  return <div className={'content '+styles.workspace}>
-   <div className={styles.formActions}><button type="button" className={tab==='overview'?'':'secondary'} onClick={()=>setTab('overview')}>Översikt / affärsmöjligheter</button><button type="button" className={tab==='round'?'':'secondary'} onClick={()=>setTab('round')}>Hitta en runda</button><button type="button" className={tab==='bank'?'':'secondary'} onClick={()=>setTab('bank')}>Körningsbank / register</button>
+   <div className={styles.formActions}><button type="button" className={tab==='puzzle'?'':'secondary'} onClick={()=>setTab('puzzle')}>Veckopusslet</button><button type="button" className={tab==='overview'?'':'secondary'} onClick={()=>setTab('overview')}>Automatiska förslag</button><button type="button" className={tab==='round'?'':'secondary'} onClick={()=>setTab('round')}>Hitta en runda</button><button type="button" className={tab==='bank'?'':'secondary'} onClick={()=>setTab('bank')}>Körningsbank / register</button>
      <button type="button" className={tab==='bearing'?'':'secondary'} onClick={()=>setTab('bearing')}>Bärighet på rutten</button></div>
-   {tab==='bearing'?<BearingPlanner/>:tab!=='bank'?<RoundFinder key={tab} jobs={all} today={today} automatic={tab==='overview'}/>:<>
+   {tab==='puzzle'?<WeekPuzzle jobs={data.opportunities} today={today} storageScope={storageScope} reportError={data.reportError}/>:tab==='bearing'?<BearingPlanner/>:tab!=='bank'?<RoundFinder key={tab} jobs={all} today={today} automatic={tab==='overview'}/>:<>
    <section className={styles.hero}>
      <div><h2>Gemensam körningsbank</h2><p>Matcha Stenas dagliga anbud med fasta körningar, kända lass och verifierade planerade Humla-ordrar.</p></div>
      <button type="button" onClick={()=>{setForm(startingForm(today));setFormOpen(v=>!v);}}>

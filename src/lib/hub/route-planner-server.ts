@@ -1,6 +1,7 @@
 import 'server-only';
 import type {createClient} from '@/lib/supabase/server';
 import {expandRouteJobs,routeDateRange,stenaReport,type RouteOpportunity,type SavedRouteJob} from './route-opportunities';
+import {weekMonday} from './route-week';
 
 type Db=Awaited<ReturnType<typeof createClient>>;
 export type RoutePlannerData={
@@ -32,7 +33,8 @@ function fromCanonicalOrder(row:{id:string;data:unknown},from:string,to:string):
   };
 }
 export async function readRoutePlanner(db:Db,tenant:string,today:string):Promise<RoutePlannerData>{
-  const {from,to}=routeDateRange(today);
+  const {to}=routeDateRange(today);
+  const from=weekMonday(today);
   const [{data:attachments,error:attachmentsError},{data:manual,error:manualError},{data:canonical}]=await Promise.all([
     db.from('hub_gmail_attachments')
       .select('document_id,filename,received_at')
