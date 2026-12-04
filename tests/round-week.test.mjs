@@ -48,3 +48,27 @@ test('målpris för Stena behöver angivet tonnage och manuell intäkt går för
   assert.equal(stopIncome({...stena,tons:'32,5',income:'4200'}),4200);
   assert.equal(stopIncome(stop('2','B','C',{source:'empty'})),0);
 });
+
+test('nästa arbetsdag ärver slutorten och sista dagen återgår till Pukavik',()=>{
+  const {connectedDay}=exported;
+  const dates=['2026-12-07','2026-12-08','2026-12-09'];
+  const defaults={start:'',end:'',departure:'06:00'};
+  const days={
+    [dates[0]]:{settings:defaults,stops:[stop('1','Pukavik','Vetlanda')]},
+    [dates[2]]:{settings:defaults,stops:[stop('2','Vetlanda','Hjo')]},
+  };
+  assert.equal(connectedDay(days,dates,dates[0],defaults).end,'Vetlanda');
+  assert.equal(connectedDay(days,dates,dates[2],defaults).start,'Vetlanda');
+  assert.equal(connectedDay(days,dates,dates[2],defaults).end,'Pukavik');
+  days[dates[0]].settings={...defaults,end:'Nybro'};
+  assert.equal(connectedDay(days,dates,dates[2],defaults).start,'Nybro');
+});
+
+test('ett extra lass får inte göra nästa planerade stopp sent',()=>{
+  const {compareExtraLoad}=exported;
+  const anchor=stop('fixed','B','C',{timeEnd:'06:45'});
+  const baseline=estimateDay([anchor],settings,leg);
+  assert.equal(compareExtraLoad([baseline],[estimateDay([stop('extra','D','B'),anchor],settings,leg)]),null);
+  const added=compareExtraLoad([baseline],[estimateDay([anchor,stop('extra','C','D')],settings,leg)]);
+  assert.deepEqual(added,{miles:20,empty:10,minutes:40,paidHours:0});
+});
