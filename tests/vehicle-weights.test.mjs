@@ -82,6 +82,23 @@ test('DFC86A + SDL07E: individuella axlar, boggi och registrerad last',()=>{
   assert.match(winter.BK4.factor,/Vinterkrav, släpvagnens vikt högst 1,5 gånger bilens/);
 });
 
+test('preliminär lastfördelning följer samma ekipagetak och släpvagnsgräns',()=>{
+  const t=truck();
+  t.technical.towKg=33000;
+  delete t.technical.profiles;
+  const w=workspace([asset('truck'),asset('trailer','trailer')],{truck:t,trailer:trailer()},[
+    pair('truck','trailer',{couplingKg:50000}),
+  ]);
+  const result=calculate(w,scenario('truck','trailer'));
+  assert.equal(result.BK1.status,'preliminary');
+  assert.equal(result.BK1.payloadKg,31000);
+  assert.equal(result.BK1.loadingKg,null);
+  assert.deepEqual(result.BK1.preliminaryLoadingKg,{truck:[7000,8000],trailer:[23000,24000]});
+  const machine=calculate(w,scenario('truck','trailer',{transport:'machine'}));
+  assert.equal(machine.BK4.payloadKg,24000);
+  assert.deepEqual(machine.BK4.preliminaryLoadingKg,{truck:[0,0],trailer:[24000,24000]});
+});
+
 test('BK2 och BK3 beräknas för både verifierad och preliminär enkelbil',()=>{
   const t=truck();
   const w=workspace([asset('truck')],{truck:t});
@@ -297,6 +314,7 @@ test('delvis registerdata ger ett preliminärt tak och lämnar okänd utrustning
   assert.equal(r.tareKg,null);
   assert.equal(r.BK1.status,'preliminary');
   assert.equal(r.BK1.payloadKg,13500);
+  assert.deepEqual(r.BK1.preliminaryLoadingKg,{truck:[13500,13500],trailer:undefined});
   assert.equal(r.units[0].equipmentKg,undefined);
 });
 
