@@ -102,3 +102,12 @@
 .bars > span:nth-child(2) { background-color: #158662; }
 .plannedKey { color: #375774; }
 .actualKey { color: #0e6b4d; }
+
+.navigation { display: grid; gap: .45rem; }
+.navigation > details { padding-inline: .5rem; }
+.tabs { align-items: center; gap: .35rem; padding: .35rem; border: 1px solid #d5dadf; border-radius: .6rem; }
+.tabs a { border: 0; border-radius: .4rem; text-decoration: none; }
+.tabs a[aria-current="page"] { background: #dcecf4; color: #17384c; }
+.detailTabs { display: flex; flex-wrap: wrap; gap: .45rem .9rem; padding-bottom: .35rem; }
+.detailTabs a[aria-current="page"] { font-weight: 700; }
+.versionBadge { font-size: .85rem; padding: .3rem .6rem; border: 1px solid #d5dadf; border-radius: .4rem; }
