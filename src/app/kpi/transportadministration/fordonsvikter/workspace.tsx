@@ -19,15 +19,27 @@ function Status({status}: {status:keyof typeof statuses}) {
   return <span className={`${styles.badge} ${styles[status]}`}>{statuses[status]}</span>;
 }
 
-function ResultCard({bk,result}: {bk:BearingClass;result:WeightResult}) {
+function ResultCard({bk,result,units}: {bk:BearingClass;result:WeightResult;units:Calculation['units']}) {
+  const ranges=[result.preliminaryLoadingKg?.truck,result.preliminaryLoadingKg?.trailer];
+  const formatRange=(range:NonNullable<typeof ranges[number]>)=>
+    range[0]===range[1]?kg(range[0]):`${num.format(range[0])}–${kg(range[1])}`;
   return <section className={`panel ${styles.result}`}>
     <header><h2>{bk}</h2><Status status={result.status}/></header>
     {result.payloadKg!==null&&<div className={styles.mainWeight}>{tonnes(result.payloadKg)}</div>}
     {result.payloadKg!==null&&<p>{result.status==='preliminary'?'Preliminärt lasttak':'Nyttolast'}</p>}
     <dl>{result.grossKg!==null&&<><dt>Bruttovikt</dt><dd>{kg(result.grossKg)}</dd></>}
       <dt>{result.grossKg===null?'Orsak':'Viktgräns'}</dt><dd>{result.factor}</dd>
-      {result.loadingKg && <><dt>Last på bil / släp</dt><dd>{kg(result.loadingKg[0])} / {kg(result.loadingKg[1])}</dd></>}
     </dl>
+    {result.payloadKg!==null&&<div className={styles.unitLoads}>
+      <h3>{result.status==='verified'?'Last per enhet':'Preliminär last per enhet'}</h3>
+      <dl>{units.map((unit,index)=>{
+        const range=ranges[index];
+        return <div key={unit.reg}><dt>{index===0?'Bil':'Släp'} · {unit.reg}</dt>
+          <dd>{result.loadingKg?kg(result.loadingKg[index]):range?formatRange(range):'Underlag saknas'}</dd>
+        </div>;
+      })}</dl>
+      {result.preliminaryLoadingKg&&<small>{units.length>1?'Intervallen gäller vid ekipagets visade lasttak. ':''}Axeltrycken behöver verifieras.</small>}
+    </div>}
   </section>;
 }
 
@@ -161,7 +173,7 @@ export function VehicleWeights({workspace,canManage,today}: {workspace:Workspace
       {calc?.error&&<p role="alert">{calc.error}</p>}
       {truck&&!calc&&<p role="status">Beräknar vikter…</p>}
       {calc?.result&&<>
-        <div className={styles.cards}>{classes.map(bk=><ResultCard key={bk} bk={bk} result={calc.result![bk]}/>)}</div>
+        <div className={styles.cards}>{classes.map(bk=><ResultCard key={bk} bk={bk} result={calc.result![bk]} units={calc.result!.units}/>)}</div>
         <section className="panel"><h2>Fordon och egenvikt</h2><div className={styles.scroll}><table className={styles.table}>
           <thead><tr>{['Fordon','Registrerad totalvikt','Registrerad maxlast','Tjänstevikt','Flakvikt','Tillkommande flakvikt','Övrig utrustning'].map(s=><th key={s}>{s}</th>)}</tr></thead>
           <tbody>{calc.result.units.map(u=><tr key={u.reg}><th>{u.reg}</th><td>{kg(u.registeredKg)}</td><td>{kg(u.registeredPayloadKg)}</td><td>{kg(u.tareKg)}</td>

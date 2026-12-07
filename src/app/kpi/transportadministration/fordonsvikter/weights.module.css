@@ -15,6 +15,11 @@
 .mainWeight { font-size: clamp(1.7rem,5vw,3rem); font-weight: 800; font-variant-numeric: tabular-nums; }
 .result dl { display: grid; grid-template-columns: 1fr 1.4fr; gap: .5rem; }
 .result dd { margin: 0; font-weight: 600; }
+.unitLoads { border-top: 1px solid #c5c8cb66; padding-top: .75rem; }
+.unitLoads h3 { margin: 0; font-size: .9rem; }
+.unitLoads > dl { grid-template-columns: repeat(auto-fit,minmax(min(9rem,100%),1fr)); margin: .55rem 0; }
+.unitLoads dt { font-size: .85rem; }
+.unitLoads dd { font-variant-numeric: tabular-nums; }
 .badge { display: inline-block; padding: .2rem .55rem; font-weight: 700; border-radius: .4rem; }
 .verified { background: #d3efde; color: #155331; }
 .preliminary { background: #fff1bd; color: #604708; }
