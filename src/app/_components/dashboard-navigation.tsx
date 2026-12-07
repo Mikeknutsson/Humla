@@ -10,10 +10,10 @@ import {
 import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
 import {toolsPath, transportPaths as paths} from '@/lib/kpi/transport-paths';
 import styles from './dashboard-navigation.module.css';
-import {dashboardTools} from './dashboard-tools';
+import {dashboardToolGroups} from './dashboard-tools';
 
 type Entry = { href:string; label:string; icon:LucideIcon; visible:boolean; overview?:boolean; match?:string };
-type Group = { label:string; icon:LucideIcon; links:Entry[]; subgroup?:Group };
+type Group = { label:string; icon:LucideIcon; links:Entry[]; subgroups?:Group[] };
 
 export function DashboardNavigation({access,query='',view,costCenter,internalHref,onOverview,onNavigate}:{
   access:DashboardAccess;query?:string;view?:string;costCenter?:string;internalHref?:string;
@@ -39,20 +39,12 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
   };
   const kpi = (target:string) => withQuery('/kpi',new URLSearchParams({...Object.fromEntries(selection),view:target}));
 
-  const tools = dashboardTools(access);
+  const toolGroups = dashboardToolGroups(access);
   const shortcuts:Entry[] = [
     {...link(kpi('overview'),'Översikt',LayoutDashboard,access.read,'overview'),overview:true},
     link('/kpi/mina-enheter',access.owner?'Arbetsledarvyer':'Mitt område',Users,access.foreman),
   ];
   const groups:Group[] = [
-    {label:'Transportledning',icon:Truck,links:[
-      link(paths.document,'Transportdokument',FileText,access.documents),
-      link(paths.waste,'Skapa avfallsrapport',FileSpreadsheet,access.waste),
-      link(paths.gravel,'Leveransrapport grusmaterial',FileSpreadsheet,access.waste),
-      link(paths.settlement,'Avräkningskontroll',ClipboardCheck,access.transport),
-      link(paths.material,'Materialkontroll Johanssons',PackageCheck,access.transport),
-      link(paths.priceBank,'Prisbank',Database,access.transport),
-    ]},
     {label:'Uppföljning',icon:BarChart3,links:[
       link(report('/kpi',{view:'kpi'}),'Alla enheter',BarChart3,access.read,'kpi'),
       link(report('/kpi',{view:'kpi',cost_center:'30'}),'Lastbilar',Truck,access.read,'trucks'),
@@ -83,9 +75,9 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
       link(withQuery('/kpi/avstamning',selection),'Avstämning & regler',ClipboardCheck,access.read),
       link(kpi('transpa'),'TransPA-underlag',Database,access.manage,'transpa'),
       link(kpi('definitions'),'KPI-guide',BookOpen,access.manage,'definitions'),
-    ], subgroup:{label:'Under uppbyggnad',icon:Construction,links:[
+    ], subgroups:[{label:'Under uppbyggnad',icon:Construction,links:[
       link('/chauffor','Chaufförsvyn',Truck,access.owner),
-    ]}},
+    ]}]},
   ];
   const activeView = view==='kpi' ? (costCenter==='30'?'trucks':costCenter==='20'?'recycling':'kpi') : view;
   function active(entry:Entry) {
@@ -101,11 +93,11 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
         onNavigate();
       }}><Icon size={16}/>{entry.label}</Link>;
   }
-  function group({label,icon:Icon,links,subgroup}:Group, expanded=false):React.ReactNode {
+  function group({label,icon:Icon,links,subgroups=[]}:Group, expanded=false):React.ReactNode {
     const visible=links.filter(entry=>entry.visible);
-    const nested=subgroup && group(subgroup);
-    if (!visible.length && !nested) return null;
-    const open=expanded||visible.some(active)||subgroup?.links.some(entry=>entry.visible&&active(entry));
+    const nested=subgroups.map(subgroup=>group(subgroup)).filter(Boolean);
+    if (!visible.length && !nested.length) return null;
+    const open=expanded||visible.some(active)||subgroups.some(subgroup=>subgroup.links.some(entry=>entry.visible&&active(entry)));
     return <details key={label} className={styles.followup} open={open}>
       <summary><Icon size={18}/>{label}<ChevronRight size={16} className={styles.chevron}/></summary>
       <div className={styles.links}>{visible.map(render)}{nested}</div>
@@ -113,8 +105,8 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
   }
   return <nav className="nav" aria-label="Vänstermeny">
     {shortcuts.filter(entry=>entry.visible).map(render)}
-    {group({label:'Verktyg',icon:Wrench,links:tools.length
-      ? [link(toolsPath,'Alla verktyg',LayoutDashboard,true),...tools] : []})}
+    {group({label:'Verktyg',icon:Wrench,links:toolGroups.length
+      ? [link(toolsPath,'Alla verktyg',LayoutDashboard,true)] : [],subgroups:toolGroups})}
     {groups.map(item=>group(item,item.label==='Uppföljning'&&view==='kpi'))}
   </nav>;
 }
