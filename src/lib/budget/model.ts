@@ -120,3 +120,12 @@ export const referenceShares = [
   [9,8,8,3], [10,8,9,3], [10,9,12,5], [7,6,8,2], [7,7,6,6], [7,9,7,10],
   [9,7,8,8], [9,12,8,13], [9,9,9,12], [9,12,9,17], [5,6,6,10], [9,7,10,11],
 ];
+
+export type BudgetFilters = {center?:string;unit?:string;month?:string;direction?:string};
+
+export function budgetMatches(closedThrough:string, filters:BudgetFilters) {
+  return (line:Pick<BudgetLine,'object_id'|'period'|'cost_center'|'direction'>) =>
+    (!filters.center||line.cost_center===filters.center) && (!filters.unit||line.object_id===filters.unit) &&
+    (!filters.direction||line.direction===filters.direction) &&
+    (!filters.month||(filters.month==='ytd'?line.period<=closedThrough:line.period===filters.month));
+}

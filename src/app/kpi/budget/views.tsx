@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {
-  categories,centers,finance,kinds,monthsFor,percent,referenceShares,seasonShares,totals,
+  budgetMatches,categories,centers,finance,kinds,monthsFor,percent,referenceShares,seasonShares,totals,
   type BudgetDetail,type BudgetLine,
 } from '@/lib/budget/model';
 import {changeBudget} from './actions';
@@ -18,7 +18,7 @@ function ActionFields({action,detail,search}: Props & {action:string}) {
     <input type="hidden" name="action" value={action}/>
     <input type="hidden" name="id" value={detail.id}/>
     <input type="hidden" name="revision" value={detail.revision}/>
-    {['tab','center','unit','month','direction'].map(key=>search[key] && <input key={key} type="hidden" name={key} value={search[key]}/>)}
+    {['tab','center','group','unit','month','direction','sort'].map(key=>search[key] && <input key={key} type="hidden" name={key} value={search[key]}/>)}
   </>;
 }
 
@@ -191,9 +191,12 @@ function Seasons({detail,lines}: {detail?: BudgetDetail;lines:BudgetLine[]}) {
   </section>;
 }
 
-function Forecast({detail,search}:Props) {
+function Forecast({detail,search,lines}:Props & {lines:BudgetLine[]}) {
+  const months=monthsFor(detail.fiscal_year).filter(m=>!search.month||search.month===m.period||search.month==='ytd'&&m.period<=detail.basis.closed_through);
+  const history=budgetMatches(detail.basis.closed_through,{...search,month:undefined});
   return <section className="panel"><h2>Rullande prognos</h2>
-    <p>Faktiskt utfall till och med {detail.basis.closed_through}. Senare månader visas som prognos.</p>
+    {detail.kind==='forecast' ? <p>Utfall till och med {detail.basis.closed_through}. Senare månader visar prognos.</p>
+      : <p>{detail.kind==='approved'?'Skapa en prognos med den fastställda budgeten som grund.':'Välj en fastställd budget för att skapa en prognos, eller öppna en sparad prognos.'}</p>}
     {detail.kind==='approved' && <form className={styles.controls} action={changeBudget}>
       <ActionFields action="forecast" detail={detail} search={search}/>
       <label>Prognosnamn<input name="name" required maxLength={100} defaultValue="Rullande prognos"/></label>
@@ -201,24 +204,24 @@ function Forecast({detail,search}:Props) {
       <label>Motivering vid ny stängd månad<input name="note" maxLength={200}/></label>
       <button>Skapa prognos</button>
     </form>}
-    {detail.kind==='forecast' && <div className={styles.scroll}><table>
+    {detail.kind==='forecast' && <>{lines.length>0 ? <MetricCards lines={lines}/> : <p>Inga prognosposter i urvalet.</p>}<div className={styles.scroll}><table>
       <thead><tr><th>Månad</th><th>Underlag</th><th>Intäkter</th><th>Kostnader</th><th>Resultat</th><th>Resultat föregående år</th></tr></thead>
-      <tbody>{monthsFor(detail.fiscal_year).map(m=>{
-        const lines=detail.budget.filter(line=>line.period===m.period);
-        const t=totals(lines);
-        const lastYear=detail.basis.monthly.filter(f=>f.fiscal_year===detail.fiscal_year-1&&f.period.slice(5)===m.period.slice(5));
+      <tbody>{months.map(m=>{
+        const rows=lines.filter(line=>line.period===m.period);
+        const t=totals(rows);
+        const lastYear=detail.basis.monthly.filter(f=>f.fiscal_year===detail.fiscal_year-1&&f.period.slice(5)===m.period.slice(5)&&history(f));
         const lastResult=lastYear.some(f=>f.kind==='cost')&&lastYear.some(f=>f.kind==='revenue')
           ?totals(lastYear.map(f=>({...f,amount:f.actual}))).result:null;
-        return <tr key={m.period}><th scope="row">{m.label}</th><td>{lines.some(line=>line.actual)?'Utfall':'Prognos'}</td>
-          <td>{finance.format(t.revenue)}</td><td>{finance.format(t.cost)}</td><td>{finance.format(t.result)}</td>
+        return <tr key={m.period}><th scope="row">{m.label}</th><td>{!rows.length?'Saknas':rows.some(line=>line.actual)?'Utfall':'Prognos'}</td>
+          <td>{rows.length?finance.format(t.revenue):'–'}</td><td>{rows.length?finance.format(t.cost):'–'}</td><td>{rows.length?finance.format(t.result):'–'}</td>
           <td>{lastResult===null?'–':finance.format(lastResult)}</td></tr>;
       })}</tbody>
-    </table></div>}
+    </table></div></>}
   </section>;
 }
 
 function ActualComparison({detail,lines,search}: Props & {lines:BudgetLine[]}) {
-  const match=matches(detail,search);
+  const match=budgetMatches(detail.basis.closed_through,search);
   const closed=detail.basis.closed_through;
   const months=monthsFor(detail.fiscal_year).filter(m=>!search.month||search.month===m.period||search.month==='ytd'&&m.period<=closed);
   const actual=detail.basis.monthly.filter(line=>line.fiscal_year===detail.fiscal_year&&match(line));
@@ -280,7 +283,7 @@ function Assumptions({detail,search}:Props) {
         <label>Omfattning<select name="scope"><option value="all">Hela versionen</option><option value="cost_center">Kostnadsställe</option>
           <option value="business_group">Verksamhetsgrupp</option><option value="object_id">Ekonomisk enhet</option>
         </select></label>
-        <label>Kod, namn eller Humla-ID<input name="value" defaultValue={search.unit??search.center??''}/></label>
+        <label>Kod, namn eller Humla-ID<input name="scope_value" defaultValue={search.unit??search.center??''}/></label>
         <label>Förändring i procent<input name="percent" inputMode="decimal" required/></label>
       </div>
       <label>Förutsättning<input name="note" maxLength={200} required placeholder="Till exempel löneökning eller dieselpris"/></label>
@@ -310,24 +313,18 @@ function Simulation({detail,search}:Props) {
   </section>;
 }
 
-function matches(detail:BudgetDetail,search:Props['search']) {
-  return (line:Pick<BudgetLine,'object_id'|'period'|'cost_center'|'direction'>)=>
-    (!search.center||line.cost_center===search.center)&&(!search.unit||line.object_id===search.unit)
-    &&(!search.direction||line.direction===search.direction)
-    &&(!search.month||(search.month==='ytd'?line.period<=detail.basis.closed_through:line.period===search.month));
-}
-
 export function BudgetView({tab,detail,search,query}: {
   tab:string;detail?:BudgetDetail;search:Props['search'];query:URLSearchParams;
 }) {
-  const lines=detail?.budget.filter(matches(detail,search))??[];
-  if (tab==='season') return <Seasons detail={detail} lines={detail?.budget.filter(line=>matches(detail,{...search,month:undefined,direction:undefined})(line) && (!search.group||line.business_group===search.group))??[]}/>;
+  if(tab==='versions')return null;
+  const lines=detail?.budget.filter(budgetMatches(detail.basis.closed_through,search))??[];
+  if (tab==='season') return <Seasons detail={detail} lines={detail?.budget.filter(line=>budgetMatches(detail.basis.closed_through,{...search,month:undefined,direction:undefined})(line) && (!search.group||line.business_group===search.group))??[]}/>;
   if (!detail) return <section className="panel"><p>Generera en referensbudget för att börja.</p></section>;
   const units=[...new Map(detail.basis.units.map(u=>[u.unit_id,u])).values()];
   const covered=new Set(detail.budget.map(l=>l.object_id).filter(Boolean));
   const uncoupled=units.filter(u=>!u.object_id||!u.cost_center||!covered.has(u.object_id));
   if (tab==='actual') return <ActualComparison detail={detail} lines={lines} search={search}/>;
-  if (tab==='forecast') return <Forecast detail={detail} search={search}/>;
+  if (tab==='forecast') return <Forecast detail={detail} search={search} lines={lines}/>;
   if (tab==='assumptions') return <Assumptions detail={detail} search={search}/>;
   if (tab==='simulation') return <Simulation detail={detail} search={search}/>;
   if (tab==='investments') return <section className="panel"><h2>Investeringar och avskrivningar</h2>
@@ -354,9 +351,9 @@ export function BudgetView({tab,detail,search,query}: {
         : u.unit_name}
         {' · '}{!u.object_id?'Saknar bekräftat Humla-ID':!u.cost_center?'Saknar entydigt kostnadsställe':'Saknar jämförbart budgetunderlag'}</li>)}</ul>
     </section>}
-    {tab==='overview'&&<section className="panel"><h2>Underlag och avstämning</h2>
+    {tab==='overview'&&<details className="panel"><summary>Underlag och avstämning</summary>
       <p>Publicerat KPI-underlag från {new Date(detail.basis.synced_at).toLocaleString('sv-SE',{timeZone:'Europe/Stockholm'})}.
-        September och oktober 2026 ingår. November 2026 och senare månader behandlas som öppna.</p>
+        Stängda månader till och med {detail.basis.closed_through}.</p>
       <div className={styles.scroll}><table>
         <thead><tr><th>År</th><th>Kostnadsställe</th><th>Intäktsmånader</th><th>Kostnadsmånader</th><th>Publicerad intäkt</th><th>Publicerad kostnad</th></tr></thead>
         <tbody>{[...detail.basis.history_years,detail.fiscal_year].flatMap(year=>Object.entries(centers).map(([code,center])=>{
@@ -369,6 +366,6 @@ export function BudgetView({tab,detail,search,query}: {
             <td>{costMonths?finance.format(all.cost):'Saknas'}</td></tr>;
         }))}</tbody>
       </table></div>
-    </section>}
+    </details>}
   </>;
 }

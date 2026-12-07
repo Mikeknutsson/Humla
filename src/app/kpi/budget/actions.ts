@@ -12,7 +12,7 @@ export async function changeBudget(form: FormData) {
   const action = value('action');
   const id = value('id');
   const query = new URLSearchParams();
-  for (const key of ['id','tab','center','unit','month','direction']) {
+  for (const key of ['id','tab','center','group','unit','month','direction','sort']) {
     if (value(key)) query.set(key,value(key));
   }
   let result;
