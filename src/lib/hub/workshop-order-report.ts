@@ -3,7 +3,7 @@ import 'server-only';
 import {loadNextResourceFile,nextResourceBatches,type ResourceAccess} from '@/lib/kpi/next-resource-source';
 import {readNextArticleFile} from '@/lib/kpi/next-article-file';
 import {
-  matchWorkshopOrders,shiftWorkshopDay,workshopDay,type WorkshopOrder,
+  deduplicateWorkshopTime,matchWorkshopOrders,shiftWorkshopDay,workshopDay,type WorkshopOrder,
   type WorkshopEvidence,type WorkshopInput,type WorkshopProject,
 } from './workshop-order-match';
 
@@ -134,29 +134,20 @@ async function timeEvidence({db,tenantId}:ResourceAccess,projectRefs:Map<string,
     if(error)throw new Error(error.message);
     for(const batch of data??[])batches.set(batch.id,batch);
   }
-  const latest=new Map<string,{batch:BookedBatch;row:WorkshopEvidence}>();
-  const occurrences=new Map<string,number>();
-  for(const row of rows) {
+  return deduplicateWorkshopTime(rows.flatMap(row=>{
     const project=projectRefs.get(normalize(row.project_reference)),batch=batches.get(row.batch_id);
-    if(!batch||!project)continue;
-    const quantity=Number(row.paid_hours),text=row.diary?.trim()||row.role||'';
-    const signature=JSON.stringify([project.id,project.number,row.occurred_on,row.nextOrder,
-      row.loggedEmployee||row.employee_number,quantity,row.role,row.timeCode,text]);
-    const withinBatch=JSON.stringify([row.batch_id,signature]);
-    const occurrence=(occurrences.get(withinBatch)??0)+1;
-    occurrences.set(withinBatch,occurrence);
-    const key=JSON.stringify([signature,occurrence]),existing=latest.get(key);
-    const stamp=(entry:BookedBatch)=>entry.completed_at??entry.created_at;
-    // Keep approval evidence and preserve distinct, identical rows within one export.
-    const approved=/^(true|ja|1)$/i.test(row.approval??'');
-    const hasApproval=row.approval!==null&&row.approval!=='';
-    if(existing&&(existing.row.approved&&!approved||
-      Boolean(existing.row.approved)===approved&&stamp(existing.batch)>=stamp(batch)))continue;
-    latest.set(key,{batch,row:{id:row.id,project,nextOrder:row.nextOrder??'',day:row.occurred_on,text,
-      quantity,unit:'tim',kind:'time',source:batch.file_name??'NeXT Bokf timmar',
-      reference:`Rad ${row.source_row}`,approved:hasApproval?approved:undefined}});
-  }
-  return [...latest.values()].map(({row})=>row);
+    if(!batch||!project)return [];
+    const approval=row.approval?.trim();
+    return [{
+      batchId:batch.id, importedAt:batch.completed_at??batch.created_at,
+      employeeLabel:row.employee_number, employeeNumber:row.loggedEmployee, role:row.role, timeCode:row.timeCode,
+      row:{
+        id:row.id,project,nextOrder:row.nextOrder?.trim()??'',day:row.occurred_on,text:row.diary?.trim()||row.role||'',
+        quantity:Number(row.paid_hours),unit:'tim',kind:'time',source:batch.file_name??'NeXT Bokf timmar',
+        reference:`Rad ${row.source_row}`,approved:approval?/^(true|ja|1)$/i.test(approval):undefined,
+      },
+    }];
+  }));
 }
 
 async function articleEvidence(access:ResourceAccess,projects:Map<string,WorkshopProject>,from:string,to:string) {
