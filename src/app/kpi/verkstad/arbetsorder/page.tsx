@@ -1,42 +1,136 @@
 import Link from 'next/link';
+import {Suspense} from 'react';
 import {KpiDetailShell} from '@/app/_components/kpi-detail-shell';
-import {reviewAccess} from '@/lib/hub/review-access';
+import {reviewAccess,reviewPage} from '@/lib/hub/review-access';
+import {workshopDay,workshopMatchLabels,type MatchStatus,type WorkshopMatch} from '@/lib/hub/workshop-order-match';
+import {workshopCenter,workshopOrderReport} from '@/lib/hub/workshop-order-report';
+import type {ResourceAccess} from '@/lib/kpi/next-resource-source';
+import styles from './workshop-orders.module.css';
 
 export const dynamic='force-dynamic';
-const date=(v:string|null)=>v?new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Stockholm'}).format(new Date(v)):'—';
+export const maxDuration=60;
+const path='/kpi/verkstad/arbetsorder';
+const today=()=>workshopDay(new Date().toISOString())!;
+const isDay=(value:unknown):value is string=>typeof value==='string'&&/^20\d\d-\d\d-\d\d$/.test(value)&&
+  Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+const dateTime=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Stockholm'});
+const date=(v:string|null)=>v?dateTime.format(new Date(v)):'–';
+const quantity=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:3});
+const withUnit=(value:number|null,unit:string)=>value===null?'–':`${quantity.format(value)} ${unit}`.trim();
+const rowsPerPage=40;
+const statusKeys=Object.keys(workshopMatchLabels) as MatchStatus[];
 
-export default async function WorkshopOrdersPage(){
- const access=await reviewAccess();
- if(!access)return <main style={{padding:24}}>Du saknar behörighet att se verkstadens arbetsorder.</main>;
- const {data,error}=await access.db.from('hub_workshop_workorders').select('id,order_number,title,vehicle,planned_start,planned_end,completed_at,derived_status,planned_window_hours,linked_fault_count').eq('tenant_id',access.tenantId).order('planned_start',{ascending:false,nullsFirst:false}).limit(200);
- const rows=data??[];
- const count=rows.length;
- const unfinished=rows.filter(x=>!x.completed_at).length;
- const faults=rows.filter(x=>Number(x.linked_fault_count)>0).length;
- return <KpiDetailShell query="" title="Arbetsorder" breadcrumb="Humla Dashboard / Verkstad" backLink={false}>
- <div className="content"><section className="panel">
-  <p><Link href="/kpi/verkstad">← Verkstadsekonomi</Link></p>
-  <p>Arbetsorder från Fordonskontrollen. Visar de 200 senaste importerade posterna, inte en verifierad realtidskö.</p>
-  {error?<p role="alert">Kunde inte läsa arbetsorder: {error.message}</p>:<>
-   <div style={{display:'flex',gap:16,flexWrap:'wrap',margin:'20px 0'}}>
-    {[['Visade AO',count],['Utan slutmarkering',unfinished],['Med felrapport',faults]].map(([label,value])=><div key={String(label)} style={{border:'1px solid #cbd5e1',borderRadius:8,padding:18,minWidth:170}}><div>{label}</div><strong style={{fontSize:28}}>{value}</strong></div>)}
-   </div>
-   <div style={{overflowX:'auto'}}>
-    <table style={{width:'100%',borderCollapse:'collapse',fontSize:14}}>
-     <thead><tr>{['AO','Fordon','Arbete','Start','Planerat slut','Färdig','Planeringsfönster','Felrapporter'].map(h=><th key={h} style={{textAlign:'left',padding:10,borderBottom:'2px solid #9ca3af',whiteSpace:'nowrap'}}>{h}</th>)}</tr></thead>
-     <tbody>{rows.map(r=><tr key={r.id} style={{borderBottom:'1px solid #d1d5db'}}>
-      <td style={{padding:10}}>{r.order_number||'—'}</td>
-      <td style={{padding:10}}>{r.vehicle||'—'}</td>
-      <td style={{padding:10}}>{r.title||'—'}</td>
-      <td style={{padding:10,whiteSpace:'nowrap'}}>{date(r.planned_start)}</td>
-      <td style={{padding:10,whiteSpace:'nowrap'}}>{date(r.planned_end)}</td>
-      <td style={{padding:10,whiteSpace:'nowrap'}}>{date(r.completed_at)}</td>
-      <td style={{padding:10}}>{r.planned_window_hours==null?'—':r.planned_window_hours+' h'}</td>
-      <td style={{padding:10}}>{r.linked_fault_count}</td>
-     </tr>)}</tbody>
-    </table>
-   </div>
-   <p style={{fontSize:13,color:'#475569'}}>Planeringsfönster är kalendertid mellan start och slut, inte mekanikertimmar. Prioritet och faktisk tid från NeXT visas först när fälten är verifierade och matchade.</p>
-  </>}
- </section></div></KpiDetailShell>;
+export default async function WorkshopOrdersPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
+  const access=await reviewAccess();
+  if(!access)return <main className="content">Du saknar behörighet att se verkstadens arbetsorder.</main>;
+  const q=await searchParams;
+  const now=today();
+  const defaultFrom=`${Number(now.slice(0,4))-(now.slice(5,7)<'09'?1:0)}-09-01`;
+  const from=q.from??defaultFrom,to=q.to??now;
+  const selectedCenter=workshopCenter(typeof q.cost_center==='string'?q.cost_center.slice(0,70):'');
+  const status=typeof q.match==='string'&&statusKeys.includes(q.match as MatchStatus)?q.match as MatchStatus:'';
+  const page=reviewPage(typeof q.page==='string'?q.page:undefined);
+  const valid=isDay(from)&&isDay(to)&&from<=to&&Date.parse(to)-Date.parse(from)<=366*86400000;
+  const query=valid?new URLSearchParams({from,to}).toString():'';
+  return <KpiDetailShell query={query} title="Arbetsorder" breadcrumb="Humla Dashboard / Verkstad" backLink={false}>
+    <div className="content">
+      <Suspense fallback={<section className="panel" role="status">Hämtar arbetsordrar och NeXT-underlag…</section>}>
+        {valid?<OrderReport access={access} from={from} to={to} selectedCenter={selectedCenter} status={status} page={page}/>:
+          <section className="panel"><p role="alert">Välj ett giltigt datumintervall på högst ett år.</p><Link href={path}>Återställ perioden</Link></section>}
+      </Suspense>
+    </div>
+  </KpiDetailShell>;
+}
+
+async function OrderReport({access,from,to,selectedCenter,status,page}:{
+  access:ResourceAccess;from:string;to:string;selectedCenter:string;status:MatchStatus|'';page:number;
+}) {
+  const result=await workshopOrderReport(access,from,to).catch((error:unknown)=>{
+    console.error('[workshop-orders]',error instanceof Error?error.message:'Unknown error');
+    return null;
+  });
+  const matches=result?.matches??[];
+  const centerOf=(row:WorkshopMatch)=>row.evidence.find(e=>e.assigned&&e.kind==='article'&&e.project.center)?.project.center||
+    row.project?.center||'Okänt kostnadsställe';
+  const centers=[...new Set([...matches.map(centerOf),...(selectedCenter?[selectedCenter]:[])])].sort((a,b)=>a.localeCompare(b,'sv'));
+  const scoped=matches.filter(row=>!selectedCenter||centerOf(row)===selectedCenter);
+  const filtered=scoped.filter(row=>!status||status===row.status).sort((a,b)=>
+    (b.order.completed_at??b.order.planned_start??'').localeCompare(a.order.completed_at??a.order.planned_start??'')||
+    (a.order.order_number??'').localeCompare(b.order.order_number??''));
+  const lastPage=Math.max(0,Math.ceil(filtered.length/rowsPerPage)-1);
+  const current=Math.min(page,lastPage);
+  const shown=filtered.slice(current*rowsPerPage,(current+1)*rowsPerPage);
+  const filters=new URLSearchParams({from,to});
+  if(selectedCenter)filters.set('cost_center',selectedCenter);
+  if(status)filters.set('match',status);
+  const pageHref=(p:number)=>`${path}?${new URLSearchParams({...Object.fromEntries(filters),page:String(p)})}`;
+  return <section className="panel">
+    <div className="panel-head"><div><h2>Arbetsordrar med NeXT-underlag</h2><p>Registrerad tid hämtas från NeXT. Planeringsfönstret är kalendertid från Fordonskontrollen.</p></div>
+      <Link href={`/kpi/verkstad?from=${from}&to=${to}`}>Verkstadsekonomi</Link></div>
+    <form className="period-form" action={path} method="get">
+      <label>Från <input type="date" name="from" defaultValue={from} required/></label>
+      <label>Till <input type="date" name="to" defaultValue={to} required/></label>
+      <label>Kostnadsställe <select name="cost_center" defaultValue={selectedCenter}>
+        <option value="">Alla kostnadsställen</option>
+        {centers.map(center=><option key={center}>{center}</option>)}
+      </select></label>
+      <label>Matchning <select name="match" defaultValue={status}>
+        <option value="">Alla bedömningar</option>
+        {statusKeys.map(key=><option key={key} value={key}>{workshopMatchLabels[key]}</option>)}
+      </select></label>
+      <button className="primary">Visa</button>
+    </form>
+    {!result?<p role="alert">Arbetsordrarna kunde inte läsas för perioden. Försök igen.</p>:<>
+      {result.warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
+      <div className={styles.summary}>
+        <span><strong>{scoped.length}</strong> arbetsordrar</span>
+        <span><strong>{scoped.filter(row=>row.status==='strong').length}</strong> starka träffar</span>
+        <span><strong>{scoped.filter(row=>row.status==='likely').length}</strong> troliga träffar</span>
+        <span><strong>{scoped.filter(row=>row.status==='review').length}</strong> att granska</span>
+      </div>
+      {result.coverage.length>0&&<details className={styles.coverage}><summary>Senaste artikelrad för matchade NeXT-projekt</summary>
+        <ul>{result.coverage.map(([center,day])=><li key={center}>{center} · {day}</li>)}</ul>
+      </details>}
+      {shown.length===0?<p>Inga arbetsordrar i valt urval.</p>:<>
+        <div className="table-wrap">
+          <table className={styles.orders}>
+            <thead><tr>{['Arbetsorder','Maskin eller fordon','Kostnadsställe','Planerat','Avslutad','Registrerad tid','NeXT-underlag'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
+            <tbody>{shown.map(row=><OrderRow key={row.order.id} row={row} center={centerOf(row)}/>)}</tbody>
+          </table>
+        </div>
+        <nav className={styles.pages} aria-label="Sidor med arbetsordrar">
+          {current>0&&<Link prefetch={false} href={pageHref(current-1)}>← Föregående</Link>}
+          <span>{current*rowsPerPage+1}–{current*rowsPerPage+shown.length} av {filtered.length}</span>
+          {current<lastPage&&<Link prefetch={false} href={pageHref(current+1)}>Nästa →</Link>}
+        </nav>
+      </>}
+      <p className={styles.note}>Träffarna bygger på projekt, datum och arbetsbeskrivning. En artikel och en tidrapport kan styrka samma arbete. Osäkra timmar visas i underlaget.</p>
+    </>}
+  </section>;
+}
+
+function OrderRow({row,center}:{row:WorkshopMatch;center:string}) {
+  const {order,project}=row;
+  return <tr>
+    <th scope="row"><strong>{order.order_number||'–'}</strong><small>{order.title}</small></th>
+    <td>{order.vehicle||'–'}{project&&<small>NeXT {project.number}</small>}</td>
+    <td>{center}</td>
+    <td>{date(order.planned_start)}{order.planned_end&&<small>Till {date(order.planned_end)}</small>}
+      {order.planned_window_hours!==null&&<small>{withUnit(order.planned_window_hours,'tim')} planerat</small>}</td>
+    <td>{date(order.completed_at)}{order.linked_fault_count>0&&<small>{order.linked_fault_count} felrapporter</small>}</td>
+    <td><strong>{withUnit(row.hours,'tim')}</strong>
+      {row.approval==='pending'&&<small>Ej godkänd tid finns</small>}
+      {row.approval==='approved'&&<small>Godkänd i NeXT</small>}</td>
+    <td className={styles.evidenceCell}>
+      {row.evidence.length>0?<details>
+        <summary><span className={styles.badge} data-status={row.status}>{workshopMatchLabels[row.status]}</span> <small>{row.evidence.length} rader</small></summary>
+        <ul className={styles.evidence}>{row.evidence.map(item=><li key={item.id}>
+          <div><strong>{item.text}</strong> · {withUnit(item.quantity,item.unit)}</div>
+          <div>{item.day} · NeXT {item.project.number}, AO {item.nextOrder||'–'} · {item.kind==='time'?'Tidrapport':'Artikel'}</div>
+          <div>{item.source}, {item.reference}</div>
+          <div>{item.reason}{item.approved===false?' · Ej godkänd':''}</div>
+        </li>)}</ul>
+      </details>:<span className={styles.badge} data-status={row.status}>{workshopMatchLabels[row.status]}</span>}
+    </td>
+  </tr>;
 }
