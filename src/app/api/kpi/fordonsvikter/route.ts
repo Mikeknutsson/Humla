@@ -75,7 +75,7 @@ export async function POST(request: Request) {
     if (body.action==='calculate') {
       if (!validId(input.truck)||(input.trailer!==undefined&&!validId(input.trailer))||
           !weight(input.truckCarrierKg)||!weight(input.trailerCarrierKg)) return error('Kontrollera fordon och flakvikt.',400);
-      const result=calculate(workspace,input as Scenario);
+      const result=calculate(await readVehicleWeights(access,true),input as Scenario);
       return result ? Response.json(result) : error('Fordonet hittades inte i fordonsflottan.',404);
     }
     if (body.action==='fleet') {
@@ -84,8 +84,9 @@ export async function POST(request: Request) {
           !input.locks.every((l: {truck:unknown;trailer:unknown}|null)=>l&&validId(l.truck)&&validId(l.trailer))) {
         return error('Kontrollera urvalet och låsta par.',400);
       }
-      const data=combinations(workspace,input as FleetInput);
-      return Response.json({results:data.results,optimized:optimize(workspace,input as FleetInput,data)});
+      const current=await readVehicleWeights(access,true);
+      const data=combinations(current,input as FleetInput);
+      return Response.json({results:data.results,optimized:optimize(current,input as FleetInput,data)});
     }
     return error('Ogiltig åtgärd.',400);
   } catch (cause) {
