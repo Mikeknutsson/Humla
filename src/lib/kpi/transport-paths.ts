@@ -10,8 +10,10 @@ export const gravelReportPath = '/kpi/transportadministration/grusrapport';
 export const routePlanningPath = '/kpi/transportadministration/ruttplanering';
 export const vehicleWeightsPath = '/kpi/transportadministration/fordonsvikter';
 
+export const vehicleCardsPath = '/kpi/transportadministration/fordonsunderlag';
+
 export const transportPaths = {
   settlement:settlementPath, material:materialPath, tonPrice:tonPricePath, priceBank:materialPriceBankPath,
   delivery:deliveryCheckPath, document:transportDocumentPath, waste:wasteReportPath, gravel:gravelReportPath,
-  route:routePlanningPath, weights:vehicleWeightsPath,
+  route:routePlanningPath, weights:vehicleWeightsPath, vehicleCards:vehicleCardsPath,
 };

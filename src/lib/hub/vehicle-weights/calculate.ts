@@ -410,6 +410,11 @@ export function calculate(workspace:Workspace,scenario:Scenario):Calculation|nul
   return prepared?{...prepared.summary,BK1:prepared.weight('BK1'),BK4:prepared.weight('BK4')}:null;
 }
 
+export function calculateBk1(workspace:Workspace,scenario:Scenario) {
+  const prepared=prepareCalculation(workspace,scenario);
+  return prepared?{...prepared.summary,BK1:prepared.weight('BK1')}:null;
+}
+
 export function calculateRoadWeights(workspace:Workspace,scenario:Scenario) {
   const prepared=prepareCalculation(workspace,scenario);
   if(!prepared)return null;
