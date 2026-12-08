@@ -134,3 +134,38 @@ export function matchWorkshopOrders(orders:WorkshopInput[],rows:WorkshopEvidence
       approval,evidence:evidence.sort((a,b)=>Number(b.assigned)-Number(a.assigned)||b.day.localeCompare(a.day))};
   });
 }
+
+type ImportedTime = {
+  batchId:string; importedAt:string; employeeLabel:string|null; employeeNumber:string|null;
+  role:string|null; timeCode:string|null; row:WorkshopEvidence;
+};
+const canonicalText=(value:string|null|undefined)=>(value??'').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('sv-SE');
+
+export function deduplicateWorkshopTime(entries:ImportedTime[]):WorkshopEvidence[] {
+  const employeeNumbers=new Map<string,Set<string>>();
+  for(const entry of entries) {
+    const name=canonicalText(entry.employeeLabel),number=canonicalText(entry.employeeNumber);
+    if(!name||!number)continue;
+    const numbers=employeeNumbers.get(name)??new Set<string>();
+    numbers.add(number);
+    employeeNumbers.set(name,numbers);
+  }
+  const occurrences=new Map<string,number>(),latest=new Map<string,ImportedTime>();
+  for(const entry of entries) {
+    const {row}=entry;
+    const name=canonicalText(entry.employeeLabel),number=canonicalText(entry.employeeNumber);
+    // Name is the common field in the historical imports. Filtered exports can omit the employee number.
+    // Keep distinct employee numbers apart if a name is shared.
+    const employee=name ? [name,(employeeNumbers.get(name)?.size??0)>1 ? number||row.id : ''] : [number||row.id];
+    const signature=JSON.stringify([row.project.id,row.project.number,row.day,row.nextOrder,employee,
+      row.quantity,canonicalText(entry.role),canonicalText(entry.timeCode),canonicalText(row.text)]);
+    const withinBatch=JSON.stringify([entry.batchId,signature]);
+    const occurrence=(occurrences.get(withinBatch)??0)+1;
+    occurrences.set(withinBatch,occurrence);
+    const key=JSON.stringify([signature,occurrence]),existing=latest.get(key);
+    if(existing&&(existing.row.approved&&!row.approved||
+      Boolean(existing.row.approved)===Boolean(row.approved)&&existing.importedAt>=entry.importedAt))continue;
+    latest.set(key,entry);
+  }
+  return [...latest.values()].map(({row})=>row);
+}
