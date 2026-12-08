@@ -4,7 +4,7 @@ import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {
   BarChart3, BookOpen, ChevronRight, ClipboardCheck, Construction, Database, FileSpreadsheet, FileText,
-  Gauge, LayoutDashboard, PackageCheck, Settings2, Truck, UploadCloud, Users, Wrench,
+  FolderKanban, Gauge, LayoutDashboard, PackageCheck, Recycle, Settings2, Truck, UploadCloud, Users, Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
@@ -47,13 +47,18 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
   const groups:Group[] = [
     {label:'Uppföljning',icon:BarChart3,links:[
       link(report('/kpi',{view:'kpi'}),'Alla enheter',BarChart3,access.read,'kpi'),
-      link(report('/kpi',{view:'kpi',cost_center:'30'}),'Lastbilar',Truck,access.read,'trucks'),
-      link(report('/kpi',{view:'kpi',cost_center:'20'}),'Sortergården',BarChart3,access.read,'recycling'),
-      link(report('/kpi/verkstad',{},true),'Verkstad',Wrench,access.read),
-      link('/kpi/verkstad/arbetsorder','Arbetsorder',ClipboardCheck,access.read),
-      link(report('/kpi/maskiner',{},true),'Maskinuppföljning',BarChart3,access.read),
-      link(report('/kpi/projekt',{center:'10'}),'Projektuppföljning',BarChart3,access.read),
-      link(report('/kpi/fordon'),'Fordon & TCO',Gauge,access.fleet),
+      link(report('/kpi',{view:'kpi',cost_center:'20'}),'Sortergården',Recycle,access.read,'recycling'),
+      link(report('/kpi/projekt',{center:'10'}),'Projekt',FolderKanban,access.read),
+      link(report('/kpi/maskiner',{},true),'Maskiner',Construction,access.read),
+    ],subgroups:[
+      {label:'Transport',icon:Truck,links:[
+        link(report('/kpi',{view:'kpi',cost_center:'30'}),'Transportekonomi',BarChart3,access.read,'transport'),
+        link(report('/kpi/fordon'),'Fordon & TCO',Gauge,access.fleet),
+      ]},
+      {label:'Verkstad',icon:Wrench,links:[
+        link(report('/kpi/verkstad',{},true),'Verkstadsekonomi',BarChart3,access.read),
+        link('/kpi/verkstad/arbetsorder','Arbetsorder',ClipboardCheck,access.read),
+      ]},
     ]},
     {label:'Styrning & Ekonomi',icon:Gauge,links:[
       link('/kpi/budget','Budget & prognos',Gauge,access.manage),
@@ -79,7 +84,7 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
       link('/chauffor','Chaufförsvyn',Truck,access.owner),
     ]}]},
   ];
-  const activeView = view==='kpi' ? (costCenter==='30'?'trucks':costCenter==='20'?'recycling':'kpi') : view;
+  const activeView = view==='kpi' ? (costCenter==='30'?'transport':costCenter==='20'?'recycling':'kpi') : view;
   function active(entry:Entry) {
     if (pathname==='/kpi') return Boolean(entry.match && entry.match===activeView);
     return pathname===entry.href.split('?')[0];

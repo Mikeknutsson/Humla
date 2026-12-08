@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {KpiDetailShell} from '@/app/_components/kpi-detail-shell';
 import {reviewAccess} from '@/lib/hub/review-access';
 
 export const dynamic='force-dynamic';
@@ -12,9 +13,9 @@ export default async function WorkshopOrdersPage(){
  const count=rows.length;
  const unfinished=rows.filter(x=>!x.completed_at).length;
  const faults=rows.filter(x=>Number(x.linked_fault_count)>0).length;
- return <main style={{padding:'24px',maxWidth:1500,margin:'auto',color:'#20262b'}}>
-  <p><Link href="/kpi/verkstad">← Verkstadsöversikt</Link></p>
-  <h1>Verkstad · Arbetsorder</h1>
+ return <KpiDetailShell query="" title="Arbetsorder" breadcrumb="Humla Dashboard / Verkstad" backLink={false}>
+ <div className="content"><section className="panel">
+  <p><Link href="/kpi/verkstad">← Verkstadsekonomi</Link></p>
   <p>Arbetsorder från Fordonskontrollen. Visar de 200 senaste importerade posterna, inte en verifierad realtidskö.</p>
   {error?<p role="alert">Kunde inte läsa arbetsorder: {error.message}</p>:<>
    <div style={{display:'flex',gap:16,flexWrap:'wrap',margin:'20px 0'}}>
@@ -37,5 +38,5 @@ export default async function WorkshopOrdersPage(){
    </div>
    <p style={{fontSize:13,color:'#475569'}}>Planeringsfönster är kalendertid mellan start och slut, inte mekanikertimmar. Prioritet och faktisk tid från NeXT visas först när fälten är verifierade och matchade.</p>
   </>}
- </main>;
+ </section></div></KpiDetailShell>;
 }
