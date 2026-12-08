@@ -1,0 +1,22 @@
+.summary,.pages {
+  display:flex;
+  align-items:center;
+  gap:20px;
+  flex-wrap:wrap;
+  margin:16px 0;
+}
+.summary strong { font-size:1.15rem; }
+.coverage { margin:12px 0; }
+.coverage summary,.evidenceCell summary { cursor:pointer; }
+.orders { width:100%; min-width:850px; border-collapse:collapse; }
+.orders th,.orders td { text-align:left; padding:9px; vertical-align:top; border-bottom:1px solid #e2e8f0; }
+.orders tbody th { white-space:normal; min-width:135px; }
+.orders small { display:block; font-size:.78rem; color:#475569; }
+.evidenceCell { min-width:235px; }
+.evidenceCell summary small { display:inline; }
+.badge { display:inline-block; padding:2px 6px; border-radius:4px; background:#edf2f6; color:#334155; }
+.badge[data-status='strong'] { background:#e4f5ed; color:#12613e; }
+.badge[data-status='likely'],.badge[data-status='review'] { background:#fff3cf; color:#694908; }
+.evidence { margin:8px 0; padding:0; list-style:none; max-height:360px; overflow:auto; }
+.evidence li { padding:8px 4px; border-bottom:1px solid #e2e8f0; white-space:normal; overflow-wrap:anywhere; }
+.evidence li div:not(:first-child),.note { color:#475569; font-size:.8rem; }
