@@ -49,3 +49,13 @@ export function monthPeriodFromDates(from:string|undefined,to:string|undefined,n
  for(let date=new Date(start);date<=end;date=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,1)))months.push(date.getUTCMonth()+1);
  return parseMonthPeriod(String(year),months.join(','),now);
 }
+
+export function usesDashboardMonths(
+ view:string,
+ query:{from?:string;to?:string;months?:string;fiscal_year?:string;period_mode?:string},
+ completeDateMonths:boolean,
+) {
+ if(view==='internal')return false;
+ return view==='monthly'||query.months!==undefined||query.fiscal_year!==undefined||query.period_mode==='ytd'||
+  completeDateMonths||((view==='overview'||view==='kpi')&&!query.from&&!query.to);
+}
