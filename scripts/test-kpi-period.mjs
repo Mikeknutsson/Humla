@@ -17,3 +17,14 @@ console.log('KPI fiscal-period regression tests passed.');
 assert.equal(monthPeriodFromDates('2025-09-01','2026-08-31').fiscalYear,2025);
 assert.deepEqual(Array.from(monthPeriodFromDates('2025-09-01','2026-01-31').months),[9,10,11,12,1]);
 for(const [from,to] of [['2025-09-02','2026-01-31'],['2025-09-01','2026-09-30'],['2025-02-31','2025-03-31']])assert.equal(monthPeriodFromDates(from,to),undefined);
+
+const {usesDashboardMonths}=context.exports;
+const partialDates={from:'2026-09-01',to:'2026-12-06'};
+for(const view of ['overview','kpi']){
+ assert.equal(usesDashboardMonths(view,partialDates,false),false);
+ assert.equal(usesDashboardMonths(view,{},false),true);
+ assert.equal(usesDashboardMonths(view,partialDates,true),true);
+ assert.equal(usesDashboardMonths(view,{...partialDates,months:'9,11'},false),true);
+ assert.equal(usesDashboardMonths(view,{period_mode:'ytd'},false),true);
+}
+assert.equal(usesDashboardMonths('internal',{months:'9'},true),false);

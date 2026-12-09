@@ -3,7 +3,7 @@ import { KpiImportHistory } from "../_components/kpi-import-history";
 import { redirect } from "next/navigation";
 import {cachedKpiReport} from "@/lib/kpi/report-cache";
 import { createClient } from "@/lib/supabase/server";
-import { parseMonthPeriod, monthPeriodFromDates,periodFilters,previousYearDate } from "@/lib/kpi/period";
+import { parseMonthPeriod, monthPeriodFromDates,periodFilters,previousYearDate,usesDashboardMonths } from "@/lib/kpi/period";
 import { filterKeys } from "@/lib/kpi/analysis";
 import { KpiLiveReport } from "../_components/kpi-live-report";
 import {navigationForMember} from "@/lib/hub/dashboard-navigation";
@@ -49,7 +49,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   const fallback = query.view === 'internal' ? internalDefaultPeriod : fiscalPeriod(settings?.financial_year_start_month ?? 9, settings?.financial_year_start_day ?? 1);
   const initialView = query.view === "monthly" || query.view === "internal" || query.view === "kpi" || query.view === "import" || query.view === "importhistorik" || query.view === "definitions" || query.view === "accounts" || query.view === "units" || query.view === "review" || (query.view === "transpa" && canManage) ? query.view : query.view==="overview"?"overview":"kpi";
   const legacyMonths = monthPeriodFromDates(query.from,query.to);
-  const useMonths = initialView !== 'internal' && (initialView === "overview" || initialView === "monthly" || query.months !== undefined || query.fiscal_year !== undefined || Boolean(legacyMonths) || (initialView === "kpi" && !query.from && !query.to));
+  const useMonths = usesDashboardMonths(initialView,query,Boolean(legacyMonths));
   let monthPeriod;
   try { monthPeriod = query.fiscal_year === undefined && query.months === undefined && legacyMonths ? legacyMonths : parseMonthPeriod(query.fiscal_year,query.months,new Date(),query.period_mode); } catch { return <main className="content"><h1>Ogiltigt månadsurval</h1><a href="/kpi">Återställ till hela verksamhetsåret</a></main>; }
   const activeFilters = periodFilters(monthPeriod,Object.fromEntries(filterKeys.filter(k=>query[k]&&!(monthPeriod.mode==='ytd'&&(k==='date_from'||k==='date_to'))).map(k=>[k,query[k]!])));
