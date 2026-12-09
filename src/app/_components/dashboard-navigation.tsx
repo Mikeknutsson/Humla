@@ -4,7 +4,7 @@ import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {
   BarChart3, BookOpen, ChevronRight, ClipboardCheck, Construction, Database, FileSpreadsheet, FileText,
-  FolderKanban, Gauge, LayoutDashboard, PackageCheck, Recycle, Settings2, Truck, UploadCloud, Users, Wrench,
+  FolderKanban, Gauge, LayoutDashboard, PackageCheck, Recycle, Settings2, ShieldCheck, Truck, UploadCloud, Users, Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
@@ -62,6 +62,9 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
     ]},
     {label:'Styrning & Ekonomi',icon:Gauge,links:[
       link('/kpi/budget','Budget & prognos',Gauge,access.manage),
+    ]},
+    {label:'KMA',icon:ShieldCheck,links:[
+      link('/kpi/kma','KMA – Rapportering',ShieldCheck,true),
     ]},
     {label:'Rapporter',icon:FileSpreadsheet,links:[
       link(withQuery('/kpi/manadsrapport',selection),'Månadsrapport',FileSpreadsheet,access.read,'monthly'),
