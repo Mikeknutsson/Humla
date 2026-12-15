@@ -186,6 +186,10 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
   const [vehicleRules, setVehicleRules] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [workifyComplete,setWorkifyComplete]=useState(false);
+  const [workifySourceDate,setWorkifySourceDate]=useState("");
+  const workifyPreview=Boolean(preview&&dataKind==="revenue"&&["Ordernummer","Artikelnummer","Artikeldatum","Summa","Fakturerad"].every(h=>preview.headers.includes(h)));
+
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: "error" | "success"; text: string; reconnect?:boolean } | null>(null);
@@ -304,6 +308,7 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
     setFile(files[0]);
     setPendingFiles(files.slice(1));
     setPreview(null);
+    setWorkifyComplete(false);setWorkifySourceDate("");
     setMapping({});
     setVehicleRules("");
     setKindConfirmed(!automatic);
@@ -349,22 +354,25 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
   }
 
   async function importFile() {
-    if (!file || !preview || !requiredComplete || !kindConfirmed || rulePreview.error) return;
+    if (!file || !preview || !requiredComplete || !kindConfirmed || rulePreview.error || (workifyPreview&&workifyComplete&&!workifySourceDate)) return;
     setBusy(true);
     setMessage(null);
     const body = new FormData();
     body.set("file", file);
     body.set("dataKind", dataKind);
     body.set("mapping", JSON.stringify({ ...mapping, __vehicle_rules: vehicleRules }));
+    if(workifyPreview&&workifyComplete){body.set("workifyComplete","true");body.set("workifySourceDate",workifySourceDate);}
     try {
       const result = await requestImport("/api/kpi/import",body,{timeout:120000});
       const importCounts = typeof result.duplicateRowsSkipped === 'number'
         ? `${result.insertedRows} nya rader sparades · ${result.duplicateRowsSkipped} redan importerade rader hoppades över · ${result.ignoredZeroRows} nollrader ignorerades. ${result.invalidRows} nya rader behöver granskas.`
         : `${result.validRows} giltiga och ${result.invalidRows} rader för granskning sparades.`;
-      setMessage({ type: "success", text: `${file.name}: ${importCounts} ${result.reportSyncWarning??""} ${pendingFiles.length ? "Nästa fil ligger redo för analys." : "Omräkning begärs för alla rapportvyer. Senaste publicerade underlag visas tills den är klar."}` });
+      const revisionCounts=result.revisionMode?` Verifierade order: ${result.verifiedOrders}. Ersatta äldre rader: ${result.retiredRows}. Oförändrade order: ${result.unchangedOrders}. Order för granskning: ${result.heldOrders}.`:"";
+      setMessage({ type: "success", text: `${file.name}: ${importCounts}${revisionCounts} ${result.reportSyncWarning??""} ${pendingFiles.length ? "Nästa fil ligger redo för analys." : "Omräkning begärs för alla rapportvyer. Senaste publicerade underlag visas tills den är klar."}` });
       setFile(pendingFiles[0] ?? null);
       setPendingFiles((current) => current.slice(1));
       setPreview(null);
+      setWorkifyComplete(false);setWorkifySourceDate("");
       setMapping({});
       setVehicleRules("");
       setKindConfirmed(false);
@@ -468,7 +476,8 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
           {file&&<section className="panel"><h2>{preview?`Identifierat: ${selectedDefinition.label}`:'Kontrollera underlagstyp'}</h2><p>{file.name}{preview?` · ${preview.totalRows} rader`:''}</p><button className="secondary" disabled={busy} onClick={()=>void analyse()}>Läs om filen</button></section>}
           {preview && dataKind === "next_revenue" && <details className="kpi-help kpi-help-warning"><summary>Om dubbletter mellan NeXT och Workify</summary><p>NeXT-rader som redan importerats hoppas över. Workify och NeXT har separata fakturareferenser. Överförda intäkter behöver stämmas av mellan systemen innan bolagstotalen verifieras.</p></details>}
           {preview && dataKind !== "next_revenue" && <section className="panel"><h2>Fordonskopplingar för denna import</h2><p>Koppla enhetsnummer eller projektnummer till regnummer. En regel per rad: <code>Kolumnnamn;exakt värde;regnummer</code>. Reglerna gäller endast denna import och sparas med dess underlag. Projekt som avser flera fordon ska inte kopplas till ett enda fordon.</p><textarea disabled={busy} aria-label="Fordonskopplingar" rows={6} style={{ width: "100%", fontFamily: "monospace" }} value={vehicleRules} onChange={(event) => setVehicleRules(event.target.value)} placeholder="Använd ett kolumnnamn från filen;enhetsnummer;regnummer"/><p>Kontrollerade svenska regnummer stöds. Andra beteckningar kräver granskning. Detta verifierar inte permanent Humla Object ID.</p>{batches.some((batch) => batch.column_mapping?.__vehicle_rules) && <label>Återanvänd från tidigare import <select defaultValue="" onChange={(event) => { const previous = batches.find((batch) => batch.id === event.target.value); if (previous) setVehicleRules(previous.column_mapping?.__vehicle_rules ?? ""); }}><option value="">Välj underlag och kontrollera giltigheten</option>{batches.filter((batch) => batch.column_mapping?.__vehicle_rules).map((batch) => <option key={batch.id} value={batch.id}>{batch.file_name}</option>)}</select></label>}{rulePreview.error && <p role="alert">{rulePreview.error}</p>}<div className="table-wrap"><table><thead><tr><th>Fordonsvärde i fil</th><th>Regnummer efter koppling</th><th>Kontroll (första 12 rader)</th></tr></thead><tbody>{rulePreview.rows.map((row, index) => <tr key={index}><td>{row.raw || "–"}</td><td>{row.registration || "Ej kopplad"}</td><td>{row.error ?? (row.registration ? "Entydig koppling" : "Ingen fordonsuppgift")}</td></tr>)}</tbody></table></div></section>}
-          {preview && <section className="panel"><div className="panel-head"><div><span className="section-kicker">Steg 3</span><h2>Kontrollera kolumnmappningen</h2></div><span className="row-count">{preview.totalRows} rader hittades</span></div><div className="mapping-grid">{selectedDefinition.fields.map((field) => <label key={field.key}><span>{field.label}{field.required && <b>*</b>}</span><select disabled={dataKind === "next_revenue"} value={mapping[field.key] ?? ""} onChange={(event) => setMapping((current) => ({ ...current, [field.key]: event.target.value }))}><option value="">Inte mappad</option>{preview.headers.map((header) => <option value={header} key={header}>{header}</option>)}</select></label>)}</div><div className="preview-table"><table><thead><tr>{preview.headers.slice(0,8).map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{preview.rows.slice(0,6).map((row, index) => <tr key={index}>{preview.headers.slice(0,8).map((header) => <td key={header}>{row[header] || "–"}</td>)}</tr>)}</tbody></table></div><div className="import-confirm"><div><ShieldCheck size={19}/><p><strong>Fail-closed import</strong><span>Ogiltiga eller osäkert mappade rader påverkar inte nyckeltalen.</span></p></div><button className="primary" disabled={!requiredComplete || !kindConfirmed || !!rulePreview.error || busy} onClick={importFile}>{busy ? "Importerar…" : "Importera och spara"}</button></div></section>}
+          {workifyPreview&&<section className="panel"><h2>Workify – verifierad orderversion</h2><p>Välj komplett revision bara när filen innehåller samtliga artikelrader för varje inkluderad order. En äldre fil får inte ersätta nyare källdata.</p><label><input type="checkbox" checked={workifyComplete} disabled={busy} onChange={e=>setWorkifyComplete(e.target.checked)}/> Jag har verifierat att detta är ett komplett orderuttag från Workify</label>{workifyComplete&&<label>Datum då källfilen exporterades (inte uppladdningsdatum)<input type="date" required value={workifySourceDate} disabled={busy} onChange={e=>setWorkifySourceDate(e.target.value)}/></label>}<p>Ofullständiga eller odaterade uttag sparas som observationer; redan verifierade order skyddas. Motstridiga versioner från samma dag granskas.</p></section>}
+          {preview && <section className="panel"><div className="panel-head"><div><span className="section-kicker">Steg 3</span><h2>Kontrollera kolumnmappningen</h2></div><span className="row-count">{preview.totalRows} rader hittades</span></div><div className="mapping-grid">{selectedDefinition.fields.map((field) => <label key={field.key}><span>{field.label}{field.required && <b>*</b>}</span><select disabled={dataKind === "next_revenue"} value={mapping[field.key] ?? ""} onChange={(event) => setMapping((current) => ({ ...current, [field.key]: event.target.value }))}><option value="">Inte mappad</option>{preview.headers.map((header) => <option value={header} key={header}>{header}</option>)}</select></label>)}</div><div className="preview-table"><table><thead><tr>{preview.headers.slice(0,8).map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{preview.rows.slice(0,6).map((row, index) => <tr key={index}>{preview.headers.slice(0,8).map((header) => <td key={header}>{row[header] || "–"}</td>)}</tr>)}</tbody></table></div><div className="import-confirm"><div><ShieldCheck size={19}/><p><strong>Fail-closed import</strong><span>Ogiltiga eller osäkert mappade rader påverkar inte nyckeltalen.</span></p></div><button className="primary" disabled={!requiredComplete || !kindConfirmed || !!rulePreview.error || busy || (workifyPreview&&workifyComplete&&!workifySourceDate)} onClick={importFile}>{busy ? "Importerar…" : "Importera och spara"}</button></div></section>}
           {message && <div className={`message ${message.type}`}>{message.type === "success" ? <CheckCircle2 size={18}/> : <AlertTriangle size={18}/>} {message.text}{message.reconnect&&<a className="secondary" href="/kpi?view=import" target="_blank" rel="noopener noreferrer">Återanslut i ny flik</a>}</div>}
           </>}
           {!nextArticleImport&&<NextProjectImport/>}

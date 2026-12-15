@@ -3,6 +3,7 @@ import {internalPrintBlock,internalPrintBlocks} from '@/lib/kpi/internal-print-b
 import {useEffect,useState} from 'react';
 import dynamic from 'next/dynamic';
 import type {InternalCenterSummary,InternalSummaryRow} from '@/lib/kpi/internal-center-summary';
+import type {InternalEconomyReport} from '@/lib/kpi/internal-economy-pdf';
 import type {InternalRow} from '@/lib/kpi/internal-transfers';
 import {InternalMaterialRefunds} from './internal-material-refunds';
 const PurchaseEvidence=dynamic(()=>import('./internal-purchase-evidence').then(m=>m.InternalPurchaseEvidence),{loading:()=> <p>Laddar inköpsunderlag…</p>});
@@ -12,9 +13,24 @@ function EvidenceRows({rows,conflict=false}:{rows:Array<InternalRow&Partial<Inte
  const [page,setPage]=useState(0);
  return <><div className="table-wrap"><table><thead><tr><th>Datum</th><th>Order</th><th>Littra</th><th>Kostnads-KST</th><th>Intäkts-KST</th><th>Belopp</th><th>Rapportgrund</th><th>Exportstatus</th><th>Anmärkning</th></tr></thead><tbody>{rows.slice(page*100,(page+1)*100).map(r=><tr key={r.row_id}><td>{r.occurred_on}</td><td>{r.order}</td><td>{([r.littra,r.project].map(v=>String(v??'').trim()).find(v=>v&&!/^(?:saknar projekt(?:namn)?|projekt(?:namn)? saknas|saknas|okänt projekt|[-–—]+)$/i.test(v))||'—')}</td><td>{r.receiver_center||'Saknas'}</td><td>{r.source_center||'Saknas'}</td><td>{r.amount===null?'Belopp saknas':money.format(r.amount)}</td><td>{conflict?'Motstridigt':r.report_basis==='confirmed'?'Bekräftat':'Preliminärt'}{(r.report_copies??1)>1&&<small>{r.report_copies} importkopior · räknas en gång</small>}</td><td>{statusLabel[r.status]}</td><td>{r.review_reason||'—'}</td></tr>)}</tbody></table></div><div className="actions"><button disabled={page===0} onClick={()=>setPage(n=>n-1)}>Föregående</button><span>Sida {page+1} / {Math.max(1,Math.ceil(rows.length/100))}</span><button disabled={(page+1)*100>=rows.length} onClick={()=>setPage(n=>n+1)}>Nästa</button></div></>;
 }
+type RevisionOrder={order_number:string;exported_rows:number;posted_rows:number;exported_gross:number;posted_gross:number;current_gross:number;current_rows:number;gross_difference_vs_exported:number;gross_difference_vs_posted:number;reason:string;previous_rows:Array<{date:string;article:string;gross:number;export_id:string;booking_reference:string|null;source_center:string;receiver_center:string}>;current_details:InternalRow[]};
+type RevisionReport={revision:{rows:RevisionOrder[];count:number};economy:Pick<InternalEconomyReport,'centers'|'totals'|'generation'>};
+function RevisionReconciliation({query}:{query:string}){
+ const [result,setResult]=useState<RevisionReport|null>(null),[error,setError]=useState(''),[selected,setSelected]=useState<string|null>(null);
+ useEffect(()=>{const c=new AbortController();const params=new URLSearchParams(query);params.set('view','revision');
+ fetch('/api/kpi/internal-transfers?'+params,{cache:'no-store',signal:c.signal}).then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error);if(!c.signal.aborted)setResult(data);}).catch(e=>{if(!c.signal.aborted)setError(String(e.message??e));});return()=>c.abort();},[query]);
+ const params=new URLSearchParams(query);params.set('view','revision');params.set('download','revision');
+ if(error)return <p role="alert">{error}</p>;
+ if(!result)return <p role="status">Hämtar revisions- och prisunderlag…</p>;
+ const detail=result.revision.rows.find(r=>r.order_number===selected);
+ return <><h4>Debitering och prisjustering – aktuellt periodunderlag</h4><div className="table-wrap"><table><thead><tr><th>Intäkts-KST</th><th>Debiterat</th><th>Transport</th><th>Material (självkostnad)</th><th>Tipp</th><th>Prisjustering</th><th>Att överföra</th></tr></thead><tbody>{result.economy.centers.map(c=><tr key={c.center}><td>{c.center}</td><td>{c.debit_amount==null?'Saknas':money.format(c.debit_amount)}</td><td>{money.format(c.transport)}</td><td>{c.material==null?'Saknas':money.format(c.material)}</td><td>{money.format(c.tipp_deponi)}</td><td>{c.discount_amount==null?'Saknas':money.format(c.discount_amount)}</td><td>{c.total==null?'Ofullständigt':money.format(c.total)}</td></tr>)}</tbody></table></div>
+ <h4>Tidigare export och bokföringshistorik</h4><p>Order där en tidigare exporterad rad ersatts visas här. Beloppen i historiken är brutto, inte verifierad självkostnad. Differenser är granskningsunderlag och får inte bokföras automatiskt.</p>
+ {!result.revision.count?<p>Inga tidigare exporter berörs i vald period.</p>:<><div className="table-wrap"><table><thead><tr><th>Order</th><th>Senast debiterat</th><th>Tidigare exporterat</th><th>Registrerat bokfört</th><th>Bruttodifferens mot export</th><th>Status</th></tr></thead><tbody>{result.revision.rows.map(r=><tr key={r.order_number}><td><button onClick={()=>setSelected(v=>v===r.order_number?null:r.order_number)}>{r.order_number}</button></td><td>{money.format(r.current_gross)}</td><td>{money.format(r.exported_gross)}</td><td>{r.posted_rows?money.format(r.posted_gross):'Ej registrerat'}</td><td>{money.format(r.gross_difference_vs_exported)}</td><td>Granska före ny omföring</td></tr>)}</tbody></table></div>{detail&&<section><h5>Order {detail.order_number} – tidigare exporter</h5><div className="table-wrap"><table><thead><tr><th>Datum</th><th>Artikel</th><th>Brutto</th><th>KST från → till</th><th>Bokföringsreferens</th></tr></thead><tbody>{detail.previous_rows.map((r,i)=><tr key={i}><td>{r.date}</td><td>{r.article}</td><td>{money.format(r.gross)}</td><td>{r.receiver_center} → {r.source_center}</td><td>{r.booking_reference??'Ej registrerad'}</td></tr>)}</tbody></table></div><h5>Senaste orderversion</h5><EvidenceRows key={detail.order_number} rows={detail.current_details}/></section>}</>}
+ <a className="secondary" href={'/api/kpi/internal-transfers?'+params}>Hämta fullständigt revisionsunderlag</a></>;
+}
 export function InternalTransfers({query}:{query:string;canManage:boolean}){
  const [loaded,setLoaded]=useState<{query:string;report:InternalCenterSummary}|null>(null),[issue,setIssue]=useState<{query:string;message:string}|null>(null),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0),[expanded,setExpanded]=useState<string|null>(null);
- const [purchaseOpen,setPurchaseOpen]=useState(false);
+ const [purchaseOpen,setPurchaseOpen]=useState(false),[revisionOpen,setRevisionOpen]=useState(false);
  const original=new URLSearchParams(query),params=new URLSearchParams({view:'summary'});
  for(const key of ['from','to','months'])if(original.has(key))params.set(key,original.get(key)!);
  const reportQuery=params.toString();
@@ -51,7 +67,7 @@ export function InternalTransfers({query}:{query:string;canManage:boolean}){
   <p>Workify-underlag för Elleholms Maskin AB samt intern verkstadsdebitering från NEXT, konto 4630. STENA är extern kund. Kompatibla kopior av samma källrad räknas en gång. Motstridiga uppgifter och belopp utan KST-koppling visas i avstämningen. Rapporten utför ingen bokföring.</p>
   {error&&<p role="alert">{error}</p>}{!report&&!error&&<p role="status">Hämtar interna körningar…</p>}
   {report&&<>
-   <section aria-label="Underlag till ekonomi"><h3>PDF för internöverföring till ekonomi</h3><p>Material till självkostnadspris, utom matjord som debiteras fullt. Transport och tipp/deponi till fullt debiteringspris. Filen visar projekt, orderrader och belopp att överföra. Uppskattade priser markeras. Beloppen skiljer sig därför från periodens ursprungliga internintäkter nedan.</p><div className="actions">{report.transfers.filter(t=>t.fromCenter==='10'&&['20','30'].includes(t.toCenter)).map(t=><button className="primary" key={t.toCenter}disabled={busy||!t.rows.length}onClick={()=>void downloadEconomy(t.toCenter)}>{busy?'Skapar fil…':`PDF till ekonomi - ${t.toName} (${t.toCenter})`}</button>)}</div></section>
+   <section aria-label="Underlag till ekonomi"><h3>PDF för internöverföring till ekonomi</h3><p>Material till självkostnadspris, utom matjord som debiteras fullt. Transport till fullt debiteringspris; tipp/deponi enligt befintlig prisregel. Period-PDF är inte en differensbokning för tidigare exporterade order. Filen visar projekt, orderrader och belopp att överföra. Uppskattade priser markeras. Beloppen skiljer sig därför från periodens ursprungliga internintäkter nedan.</p><div className="actions">{report.transfers.filter(t=>t.fromCenter==='10'&&['20','30'].includes(t.toCenter)).map(t=><button className="primary" key={t.toCenter}disabled={busy||!t.rows.length}onClick={()=>void downloadEconomy(t.toCenter)}>{busy?'Skapar fil…':`PDF till ekonomi - ${t.toName} (${t.toCenter})`}</button>)}</div></section>
    <section aria-label="Utskrift av internöverföringar">
     <h3>Skriv ut internöverföringar</h3>
     <p>PDF för vald period. Första sidan visar en nettoöverföring per par av kostnadsställen. Vid kvittning visas bruttobeloppen på sida 2. Därefter följer projekt och orderrader.</p>
@@ -81,6 +97,7 @@ export function InternalTransfers({query}:{query:string;canManage:boolean}){
    </section>
    <div className="actions"><button className="secondary" disabled={busy} onClick={()=>void download()}>{busy?'Exporterar…':'Exportera hela avstämningen till CSV (Excel)'}</button><small>Alla delar och granskningsrader följer med. Exporten ändrar ingen status.</small></div>
   </>}
+  <details onToggle={e=>setRevisionOpen(e.currentTarget.open)}><summary>Revisionsavstämning, prisjustering och tidigare exporter</summary>{revisionOpen&&<RevisionReconciliation key={reportQuery} query={reportQuery}/>}</details>
   <InternalMaterialRefunds query={reportQuery}/>
   <details onToggle={e=>setPurchaseOpen(e.currentTarget.open)}><summary>Inköpspriser – fortsatt arbete med kvitton och prislistor</summary>{purchaseOpen&&<PurchaseEvidence query={reportQuery}/>}</details>
  </section>;

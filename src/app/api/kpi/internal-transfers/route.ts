@@ -32,6 +32,15 @@ export async function GET(req:Request){
     return Response.json({error:'PDF kunde inte skapas från ekonomiunderlaget.'},{status:503});
    }
   }
+  if(p.get('view')==='revision'){
+   const args={p_tenant_id:ctx.tenant,...internalQuery(p)};
+   const [revision,economy]=await Promise.all([ctx.db.rpc('hub_kpi_internal_revision_reconciliation_v1',args),ctx.db.rpc('hub_kpi_internal_economy_export_v1',args)]);
+   if(revision.error||economy.error)return Response.json({error:'Revisionsavstämningen kunde inte hämtas. Försök igen eller välj kortare period.'},{status:503});
+   if(p.get('download')==='revision'){
+    return new Response(JSON.stringify({revision:revision.data,economy:economy.data},null,2),{headers:{...headers,'Content-Type':'application/json','Content-Disposition':'attachment; filename="humla-workify-revisionsavstamning.json"'}});
+   }
+   return Response.json({revision:revision.data,economy:{centers:economy.data.centers,totals:economy.data.totals,generation:economy.data.generation}},{headers});
+  }
   if(p.get('view')==='material-refunds'){
    const {data,error}=await ctx.db.rpc('hub_kpi_internal_material_project_refunds_v1',{p_tenant_id:ctx.tenant,...internalQuery(p)});
    if(error)return Response.json({error:error.code==='42501'?'Du saknar KPI-behörighet.':'Projektens återföringsunderlag kunde inte hämtas. Försök igen eller välj en kortare period.'},{status:error.code==='42501'?403:503});
