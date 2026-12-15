@@ -39,7 +39,21 @@ export async function GET(req:Request){
    if(p.get('download')==='revision'){
     return new Response(JSON.stringify({revision:revision.data,economy:economy.data},null,2),{headers:{...headers,'Content-Type':'application/json','Content-Disposition':'attachment; filename="humla-workify-revisionsavstamning.json"'}});
    }
-   return Response.json({revision:revision.data,economy:{centers:economy.data.centers,totals:economy.data.totals,generation:economy.data.generation}},{headers});
+   const rows=(economy.data as InternalEconomyReport).rows;
+   const pairs=new Map<string,{from_center:string;center:string;debit_amount:number;priced_amount:number;discount_amount:number;material:number;transport:number;tipp_deponi:number;missing_rows:number;total:number|null}>();
+   const add=(a:number,b:number|null)=>Math.round((a+Number(b??0))*100)/100;
+   for(const row of rows){
+    const key=row.from_center+'-'+row.to_center;
+    const pair=pairs.get(key)??{from_center:row.from_center,center:row.to_center,debit_amount:0,priced_amount:0,discount_amount:0,material:0,transport:0,tipp_deponi:0,missing_rows:0,total:0};
+    pair.debit_amount=add(pair.debit_amount,row.debit_amount);
+    pair.priced_amount=add(pair.priced_amount,row.amount);
+    pair.discount_amount=add(pair.discount_amount,row.discount_amount);
+    if(row.amount==null)pair.missing_rows++;
+    if(row.category==='material'||row.category==='transport'||row.category==='tipp_deponi')pair[row.category]=add(pair[row.category],row.amount);
+    pair.total=pair.missing_rows?null:pair.priced_amount;
+    pairs.set(key,pair);
+   }
+   return Response.json({revision:revision.data,economy:{centers:economy.data.centers,totals:economy.data.totals,generation:economy.data.generation,pairs:[...pairs.values()].sort((a,b)=>a.from_center.localeCompare(b.from_center)||a.center.localeCompare(b.center))}},{headers});
   }
   if(p.get('view')==='material-refunds'){
    const {data,error}=await ctx.db.rpc('hub_kpi_internal_material_project_refunds_v1',{p_tenant_id:ctx.tenant,...internalQuery(p)});
