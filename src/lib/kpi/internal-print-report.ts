@@ -158,6 +158,7 @@ export async function internalPrintReport(economy: InternalEconomyReport, summar
   right(money(total(allAmounts)), 714, y);
   if (missingRows) { text(`* ${missingRows} rader saknar pris och ingår inte i delbeloppet. Se orderraderna i underlaget.`, 24, y - 16, bold, dark, 9); }
   text(showGross ? 'Se sida 2 för beloppen före kvittning.' : 'Inga överföringar har kvittats i det valda underlaget.', 24, y - 28, font, dark, 9);
+  text('Periodunderlag, inte en differensbokning. Stäm av tidigare exporter och bokföring före omföring.', 24, 34, bold, dark, 8);
   text('Elleholms Maskin AB | Underlag för ekonomi', 24, 22, font, dark, 8);
   if (gross) {
     summaryPage = gross;
@@ -187,8 +188,9 @@ export async function internalPrintReport(economy: InternalEconomyReport, summar
     text(missingRows ? 'Prissatt delbelopp före kvittning' : 'Totalt före kvittning', 36, y, bold);
     right(money(total(grossAmounts)), 714, y);
     if (missingRows) text(`* ${missingRows} rader saknar pris och ingår inte i delbeloppet.`, 24, y - 16, bold, dark, 9);
-    text('Se sida 1 för nettobeloppen som ska föras över.', 24, y - 28, font, dark, 9);
-    text('Elleholms Maskin AB | Underlag för ekonomi', 24, 22, font, dark, 8);
+    text('Se sida 1 för periodens nettobelopp.', 24, y - 28, font, dark, 9);
+    text('Periodunderlag, inte en differensbokning. Stäm av tidigare exporter och bokföring före omföring.', 24, 34, bold, dark, 8);
+  text('Elleholms Maskin AB | Underlag för ekonomi', 24, 22, font, dark, 8);
   }
   for (const [index, page] of pdf.getPages().entries()) {
     page.drawText(`Sida ${index + 1} / ${pdf.getPageCount()}`, { x: 748, y: 22, size: 7, font });
