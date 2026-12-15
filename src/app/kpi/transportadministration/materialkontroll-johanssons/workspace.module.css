@@ -147,3 +147,27 @@
 @media (pointer: coarse) {
   .orderReference .copyOrder { min-height: 44px; }
 }
+
+.form .dropzone {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  gap: .35rem;
+  min-height: 125px;
+  padding: 1rem;
+  border: 2px dashed #85afd2;
+  border-radius: 8px;
+  background: #f5faff;
+  color: #163f65;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.form .dropzone:hover, .form .dropzone:focus-within, .form .dropzone[data-dragging="true"] {
+  background: #e1f1fd;
+  border-color: #2563eb;
+}
+.form .dropzone:focus-within { outline: 2px solid #2563eb; outline-offset: 2px; }
+.form .dropzone[data-disabled="true"] { opacity: .6; cursor: not-allowed; }
+.form .dropzone input { width: 1px; min-height: 0; padding: 0; border: 0; }
