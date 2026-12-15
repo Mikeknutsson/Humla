@@ -48,6 +48,12 @@ export async function POST(request: Request) {
     const fileHash = createHash("sha256").update(bytes).digest("hex");
     const table = await parseImportFile(new File([bytes], file.name, { type: file.type }));
     if(isNextArticleResourceExport(table.headers))return Response.json({error:'Importera resursuppföljningen under Artiklar från NeXT.'},{status:422});
+    const workifySnapshot = kind === "revenue" && isWorkify(table);
+    const verifiedSourceDate = formData.get("workifySourceDate");
+    const completeSnapshot = formData.get("workifyComplete") === "true";
+    if (workifySnapshot && completeSnapshot && (typeof verifiedSourceDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(verifiedSourceDate))) {
+      return Response.json({error: "Ange det verifierade datumet då filen exporterades från Workify, inte uppladdningsdatumet."},{status:422});
+    }
     const nextRevenue = kind === "next_revenue" || (kind === "revenue" && isNextLedger(table));
     const storedKind = nextRevenue ? "revenue" : kind;
     if (nextRevenue && !isNextRevenue(table)) {
@@ -70,7 +76,7 @@ export async function POST(request: Request) {
       normalized = normalized.map((row) => ({ ...row, paid_hours: null, billable_hours: null }));
     }
     if (kind === 'revenue' && isWorkify(table)) {
-      const { data: rules, error } = await supabase.from('kpi_workify_article_rules').select('id,article_number,project_reference,cost_center,source_hash,revenue_category').eq('tenant_id', member.tenant_id).eq('enabled', true);
+      const { data: rules, error } = await supabase.from('kpi_workify_article_rules').select('id,article_number,project_reference,cost_center,source_hash,revenue_category,valid_from,valid_to').eq('tenant_id', member.tenant_id).eq('enabled', true);
       if (error) throw new Error('Artikelregistret kunde inte läsas. Försök igen.');
       // Confirmed Workify labels resolve through Hub, never through a guessed
       // registration or a new parallel identity registry.
@@ -165,12 +171,18 @@ export async function POST(request: Request) {
       period_start: dates.at(0) ?? null,
       period_end: dates.at(-1) ?? null,
       column_mapping: appliedMapping,
-      provenance: { channel: "manual_upload", original_preserved: true, parser: "humla-kpi/1.0" },
+      provenance: { channel: "manual_upload", original_preserved: true, parser: "humla-kpi/1.0",
+        ...(workifySnapshot && completeSnapshot ? {verified_workify_source_date:verifiedSourceDate,verified_workify_evidence:"KPI-administratören har bekräftat källdatum och komplett orderuttag."}: {}) },
       created_by: user.id,
     });
     if (batchError?.code === "23505") {
       if(nextRevenue || (kind==='revenue'&&isWorkify(table))){
         const {data:previous}=await supabase.from('kpi_import_batches').select('id,status,provenance').eq('tenant_id',member.tenant_id).eq('data_kind',storedKind).eq('file_hash',fileHash).maybeSingle();
+        if(previous&&workifySnapshot&&completeSnapshot&&['completed','needs_review'].includes(previous.status)){
+          const {data:verified,error:verificationError}=await supabase.rpc('hub_kpi_verify_existing_workify_batch_v1',{p_tenant_id:member.tenant_id,p_batch_id:previous.id,p_rows:normalized,p_source_date:verifiedSourceDate});
+          if(verificationError)return Response.json({error:verificationError.message},{status:422});
+          return completedImport({batchId:previous.id,rows:verified.insertedRows,...verified},Number(verified.insertedRows??0)+Number(verified.retiredRows??0)+Number(verified.verifiedOrders??0));
+        }
         if(previous&&['completed','needs_review'].includes(previous.status)&&previous.provenance?.workify_import_result?.status!=='blocked_changes'){
           const ignoredZeroRows=normalized.filter(r=>r.amount===0).length;
           return Response.json({batchId:previous.id,status:previous.status,rows:0,insertedRows:0,duplicateRowsSkipped:normalized.length-ignoredZeroRows,ignoredZeroRows,validRows:0,invalidRows:0},{status:200});
@@ -197,7 +209,8 @@ export async function POST(request: Request) {
         p_tenant_id:member.tenant_id,p_batch_id:batchId,
       }):{data:{},error:null};
       if(resolved.error)throw resolved.error;
-      return completedImport({batchId,rows:ingested.insertedRows,...ingested,...resolved.data},ingested.insertedRows);
+      return completedImport({batchId,rows:ingested.insertedRows,...ingested,...resolved.data},
+        ingested.insertedRows+Number(ingested.retiredRows??0)+Number(ingested.verifiedOrders??0)+Number(ingested.statusObservations??0));
     }
 
     if (nextRevenue) {
