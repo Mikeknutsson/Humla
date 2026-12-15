@@ -1,7 +1,7 @@
 'use client';
 
-import {Check, ChevronDown, CircleAlert, ClipboardCheck, Clock3, Copy, FileSpreadsheet, ListChecks, Search} from 'lucide-react';
-import {useEffect, useRef, useState, type FormEvent} from 'react';
+import {Check, ChevronDown, CircleAlert, ClipboardCheck, Clock3, Copy, FileSpreadsheet, ListChecks, Search, UploadCloud} from 'lucide-react';
+import {useEffect, useRef, useState, type DragEvent, type FormEvent} from 'react';
 import type {CheckedLoad} from '@/lib/hub/johansson-material';
 import {deviationKey, hasWorkifyCharge, isDeviation, reviewLabels, type DocumentEntry, type MaterialReview, type ReviewState} from '@/lib/hub/johansson-review';
 import styles from './workspace.module.css';
@@ -253,6 +253,9 @@ export default function MaterialWorkspace({attachments, mailAvailable, mailError
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState('');
+  const [dragging, setDragging] = useState(false);
   const [view, setView] = useState<ReviewView>('open');
   const [search, setSearch] = useState('');
   const resultsHeading = useRef<HTMLHeadingElement>(null);
@@ -322,9 +325,31 @@ export default function MaterialWorkspace({attachments, mailAvailable, mailError
       </button>
     </li>)}</ul>;
   }
-  async function check(event: FormEvent<HTMLFormElement>) {
+  function selectFile(files: FileList) {
+    if (busy || !files.length) return;
+    const file = files[0];
+    setSelectedFile(null);
+    setFileError('');
+    if (files.length !== 1) {
+      setFileError('Välj eller släpp en fil i taget.');
+    } else if (!/\.xlsx?$/i.test(file.name) || !file.size || file.size > 4 * 1024 * 1024) {
+      setFileError('Välj en Excel-fil (.xls eller .xlsx) på högst 4 MB som inte är tom.');
+    } else {
+      setSelectedFile(file);
+    }
+  }
+
+  function dropFile(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
+    setDragging(false);
+    selectFile(event.dataTransfer.files);
+  }
+
+  async function check(event: FormEvent<HTMLFormElement>, file?: File) {
+    event.preventDefault();
+    if (busy) return;
     const input = new FormData(event.currentTarget);
+    if (file) input.set('file', file);
     if (!input.get('id') && !(input.get('file') as File | null)?.size) return;
     setBusy(true);
     setError('');
@@ -359,13 +384,31 @@ export default function MaterialWorkspace({attachments, mailAvailable, mailError
         <button className="secondary" disabled={busy || available.length === 0}>Kontrollera bilaga</button>
       </form>}
       {mailAvailable && !available.length && <p>{mailError ? 'Mejlbilagorna kunde inte hämtas.' : 'Det finns inga Excelbilagor att kontrollera.'}</p>}
-      <details className={styles.upload} open={!mailAvailable ? true : undefined}>
-        <summary>Välj Excel-fil från datorn</summary>
-        <form onSubmit={check} className={styles.form}>
-          <label>Johanssons materialunderlag<input type="file" name="file" accept=".xls,.xlsx" required disabled={busy}/></label>
-          <button className="secondary" disabled={busy}>Kontrollera fil</button>
-        </form>
-      </details>
+      <form onSubmit={event => check(event, selectedFile ?? undefined)} className={styles.form}>
+        <label className={styles.dropzone} data-dragging={dragging} data-disabled={busy}
+          onDragOver={event => {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+            if (!busy) setDragging(true);
+          }}
+          onDragLeave={event => {
+            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+          }}
+          onDrop={dropFile}>
+          <input className={styles.srOnly} type="file" accept=".xls,.xlsx" disabled={busy}
+            aria-label="Välj Johanssons materialunderlag" aria-describedby="johansson-file-format"
+            onChange={event => {
+              if (event.currentTarget.files) selectFile(event.currentTarget.files);
+              event.currentTarget.value = '';
+            }}/>
+          <UploadCloud size={28} aria-hidden="true"/>
+          <strong aria-live="polite">{dragging ? 'Släpp Excel-filen här' : selectedFile ? selectedFile.name : 'Dra och släpp Excel-filen här'}</strong>
+          <span>{selectedFile ? 'Fil vald – klicka här för att byta fil' : 'eller klicka för att välja fil från datorn'}</span>
+          <small id="johansson-file-format">.xls eller .xlsx · max 4 MB</small>
+        </label>
+        <button className="secondary" disabled={busy || !selectedFile}>Kontrollera fil</button>
+      </form>
+      {fileError && <p role="alert" className={styles.warning}>{fileError}</p>}
       <details className={styles.upload}>
         <summary>Arkiv ({archive.length})</summary>
         {archive.length ? documentList(archive) : <p>Inga godkända bilagor.</p>}
