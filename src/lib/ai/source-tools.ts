@@ -14,7 +14,8 @@ import {
   deliveryCheckPath, materialPath, materialPriceBankPath, routePlanningPath, settlementPath, vehicleCardsPath,
 } from '@/lib/kpi/transport-paths';
 
-export type Evidence = {key:string; title:string; href:string; date:string; summary?:string};
+import type {Evidence} from './chat-answer';
+export type {Evidence} from './chat-answer';
 type Row = Record<string, unknown>;
 type Period = {from:string; to:string};
 type Page = {page:number};
@@ -101,6 +102,7 @@ export function sourceTools(db: SupabaseClient, tenant: string, evidence: Map<st
           source_key:source(href,`Internöverföring ${input.fromCenter} → ${input.toCenter}`,`${input.from} – ${input.to}`,summaryText),
           period:input, fromName:pair?.fromName, toName:pair?.toName, rowCount:rows.length, page,
           hasMore:(page+1)*10<rows.length, sampleCount:sample.length, rows:sample,
+          preliminaryRows:rows.filter(row => ('basis' in row && row.basis === 'preliminary') || ('preliminary' in row && (row.preliminary || row.estimated))).length,
           amountExVat,
           pricedAmount, missingRows, amountBeforePriceAdjustments:pair?.amount ?? null,
           reportConflicts:report.conflictCount, reportUnassignedRows:report.unassignedRows,
@@ -152,7 +154,7 @@ export function sourceTools(db: SupabaseClient, tenant: string, evidence: Map<st
         period.params.set('page',String(input.page));
         const orders = (data.orders ?? []) as Row[];
         return {
-          source_key:source(`/kpi/workify-avstamning?${period.params}`,'Workify · periodavstämning',`${input.from} – ${input.to}`),
+          source_key:source(`/kpi/workify-avstamning?${period.params}`,`Workify · KST ${input.costCenter}`,`${input.from} – ${input.to}`),
           available:data.available, batch:data.batch, totals:data.totals, statusTotals:data.status_totals,
           page:input.page, orders:input.order ? orders.filter(row => row.order_no === input.order)
             : orders.map(({order_no,customer,current_amount,latest_amount,difference}) => ({order_no,customer,current_amount,latest_amount,difference})),
@@ -282,6 +284,32 @@ export function sourceTools(db: SupabaseClient, tenant: string, evidence: Map<st
         if (kind) params.set('kind',kind);
         const href = kind?.startsWith('stena') && page === 0 ? settlementPath+'?tab=imports' : `/kpi/importhistorik?${params}`;
         return {source_key:source(href,'Humlas importhistorik',''),kind,page,hasMore:data.has_more,imports:data.imports};
+      },
+    }),
+    findImportedFiles: tool({
+      description:'Sök manuellt importerade KPI-filer på hela eller delar av filnamnet, exempelvis Workify, NeXT eller bränsle. För separata Stena-filer använd importHistory.',
+      inputSchema:schema<Page & {query:string}>({query:textField,page:pageField}),
+      execute:async ({query,page}) => {
+        if (!(await permit('kpi.manage'))) return denied;
+        const term=query.trim();
+        if (term.length<2 || pageIndex(page)===null) return {error:'Ange minst två tecken i filnamnet.'};
+        const {data,error}=await db.from('kpi_import_batches')
+          .select('file_name,data_kind,status,period_start,period_end,created_at,completed_at,row_count,invalid_row_count')
+          .eq('tenant_id',tenant).neq('source_type','hub_api').ilike('file_name',`%${escapeLike(term)}%`)
+          .order('created_at',{ascending:false}).order('id').range(page*25,page*25+25);
+        if (error || !data) return readError(error);
+        return {source_key:source('/kpi?view=importhistorik#manuell-import','Humla · manuell importhistorik',''),query,page,hasMore:data.length>25,rows:data.slice(0,25)};
+      },
+    }),
+    apiSyncHistory: tool({
+      description:'Sök i loggen över Humlas automatiska API-hämtningar, med status, kördatum och antal hämtade uppgifter. Använd aldrig en lyckad synkning som bevis för innehållet i en enskild post.',
+      inputSchema:schema<Page>({page:pageField}),
+      execute:async ({page}) => {
+        if (pageIndex(page) === null) return {error:'Ogiltig sida.'};
+        const {data,error}=await db.rpc('hub_kpi_api_import_history',{t:tenant,p_page:page});
+        if (error || !data) return readError(error);
+        const href='/kpi?view=importhistorik&api_page='+page+'#automatiska-hamtningar';
+        return {source_key:source(href,'Humla · automatiska API-hämtningar',''),page,hasMore:data.has_more,runs:data.runs};
       },
     }),
     findRecords: tool({
