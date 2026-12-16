@@ -23,12 +23,19 @@ export async function POST(request:Request) {
   const bytes=new Uint8Array(await file.arrayBuffer());
   let parsed:ReturnType<typeof readNextArticleFile>;
   try {
-    parsed=readNextArticleFile(bytes);
+    parsed=readNextArticleFile(bytes,{includeWorkshop:mode==='import'});
   } catch(error) {
     return Response.json({error:error instanceof Error?error.message:'Excel-filen kunde inte läsas.'},{status:422});
   }
   if(mode==='preview')return Response.json(nextArticleImportPreview(parsed));
-  const {articles,sourceRows,periodStart,periodEnd}=parsed;
+  const {articles,sourceRows,periodStart,periodEnd,workshopRows}=parsed;
+  const workshopCenters=workshopRows.flatMap(({project,work_order,center,performed_on,actual_cost}) => {
+    if (!performed_on || !periodStart || !periodEnd || performed_on<periodStart || performed_on>periodEnd ||
+        actual_cost===null || actual_cost===0 || !center || center.length>150 ||
+        !/^[\p{L}\p{N}][\p{L}\p{N}_. /-]{0,69}$/u.test(project) ||
+        !/^[\p{L}\p{N}][\p{L}\p{N}_. /-]{0,39}$/u.test(work_order)) return [];
+    return [{project,work_order,center,performed_on}];
+  });
 
   const hash=createHash('sha256').update(bytes).digest('hex'), batchId=randomUUID();
   const path=`${tenantId}/${batchId}/${file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-120)}`;
@@ -36,9 +43,9 @@ export async function POST(request:Request) {
   const {error:uploadError}=await bucket.upload(path,bytes,{contentType:file.name.toLowerCase().endsWith('.xlsx')?
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/vnd.ms-excel',upsert:false});
   if(uploadError)return Response.json({error:'Originalfilen kunde inte sparas.'},{status:500});
-  const {data,error}=await db.rpc('hub_next_article_upload',{
+  const {data,error}=await db.rpc('hub_next_article_upload_with_workshop_centers',{
     t:tenantId,p_id:batchId,p_file:file.name,p_hash:hash,p_path:path,p_rows:articles,
-    p_source_rows:sourceRows,p_from:periodStart,p_to:periodEnd,
+    p_source_rows:sourceRows,p_from:periodStart,p_to:periodEnd,p_workshop_centers:workshopCenters,
   });
   if(data?.duplicate||error?.code==='22023'||error?.code==='42501')await bucket.remove([path]);
   if(error||!data){
