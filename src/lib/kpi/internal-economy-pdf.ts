@@ -45,7 +45,7 @@ export async function internalEconomyPdf(report:InternalEconomyReport, options?:
  if(rows.length){newPage(title+' - orderrader');detailsHeader();
   for(const r of rows){
    const status=({Invoiced:'Fakt.',ReadyForInvoicing:'Redo',Reported:'Rapp.'}as Record<string,string>)[r.order_status]??r.order_status;
-   const cells=[[r.order,status].filter(Boolean).join(' '),internalProjectLabel(r.littra,r.project),r.vehicle,r.driver,r.occurred_on,r.article,r.description,r.quantity==null?'':number(r.quantity),r.unit,r.debit_amount==null?'':number(r.debit_amount),r.amount===null?'Pris saknas':workshop?'Next 4630':!r.price_status?'Workify':r.category==='material'&&r.price_status!=='internal_price_full'?'Självkost':'Fullt pris',r.rate==null?'':number(r.rate),number(r.amount)];
+   const cells=[[r.order,status].filter(Boolean).join(' '),internalProjectLabel(r.littra,r.project),r.vehicle,r.driver,r.occurred_on,r.article,r.description,r.quantity==null?'':number(r.quantity),r.unit,r.debit_amount==null?'':number(r.debit_amount),r.amount===null?'Pris saknas':r.price_status==='transport_purchase_remainder'?'Efter avdrag':workshop?'Next 4630':!r.price_status?'Workify':r.category==='material'&&r.price_status!=='internal_price_full'?'Självkost':'Fullt pris',r.rate==null?'':number(r.rate),number(r.amount)];
    const wrapped=cells.map((v,i)=>numericColumns.has(i)?[v]:wrap(v,columns[i][1]-6,6.5)),h=Math.max(17,...wrapped.map(a=>a.length*8+6));
    if(y-h<45){newPage(title+' - orderrader (forts.)');detailsHeader();}
    let x=left;wrapped.forEach((lines,i)=>{const w=columns[i][1];lines.forEach((v,j)=>{if(numericColumns.has(i))rightText(v,x+w-3,y-j*8,6.5,i===12,black,w-6);else text(v,x+3,y-j*8,6.5);});x+=w;});
