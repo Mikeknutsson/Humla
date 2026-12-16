@@ -55,3 +55,10 @@ test('ambiguous Stena question offers supported interpretations without changing
   assert.equal(clarifyStena('Hur mycket körde vi åt Stena i kronor i november?'),null);
   assert.equal(previousMonth('2027-01'),'2026-12');
 });
+
+test('report cards replace repeated AI-generated amounts and row examples',()=>{
+  const text='Rapporten behöver kontrolleras. [K1]\nDet skiljer 900 kr. [K1]\nOrder 123 kostar 500. [K1]';
+  const result=buildChatAnswer(text,'stop',[first],[workify]);
+  assert.equal(result.answer,'Rapporten behöver kontrolleras. [K1]');
+  assert.equal(result.reports[0].metrics[2].value,swedishMoney(250));
+});
