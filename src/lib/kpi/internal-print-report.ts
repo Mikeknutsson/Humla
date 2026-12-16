@@ -36,7 +36,7 @@ export async function internalPrintReport(economy: InternalEconomyReport, summar
           : pair.rows.map(row => ({
             ...row, order_status: '', driver: '', from_center: pair.fromCenter, to_center: pair.toCenter,
             rate: null, original_amount: row.amount ?? 0, debit_amount: workshop ? null : row.amount,
-            discount_amount: null, price_status: '', price_basis: workshop ? 'Next 4630' : 'Workify',
+            discount_amount: null, price_status: '', price_basis: workshop ? row.source_key.startsWith('next-workshop-resource:') ? 'NEXT Utf intäkt' : 'NEXT 4630' : 'Workify',
             estimated: false, preliminary: row.report_basis === 'preliminary', component: 'original',
           }));
         if (!rows.length) throw new Error('Ekonomirader saknas för ett överföringspar');
@@ -127,7 +127,7 @@ export async function internalPrintReport(economy: InternalEconomyReport, summar
         ...economy, rows, projects, centers: [{ center: pair.toCenter, ...subtotals }],
       }, {
         title: `Till ${to} från ${from}`, workshop,
-        note: workshop ? 'Källa: Next, upparbetad intäkt på konto 4630. Gult streck = preliminär rad.'
+        note: workshop ? 'Källa: NEXT Resursuppföljning, Utf intäkt. Historiska perioder kan innehålla bokförda 4630-rader. Gult streck = preliminär rad.'
           : economyPriced ? 'Material till självkostnad. Matjord behåller fullt pris. Gult streck = preliminär rad.'
             : 'Källa: Workify i Humla. Gult streck = preliminär rad.',
       }));

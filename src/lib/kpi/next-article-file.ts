@@ -91,7 +91,8 @@ export function readNextArticleFile(bytes:Uint8Array,{includeWorkshop=false,incl
       const labor=account==='7010'&&unit==='tim'&&['PE1002','PE1003'].includes(code.toUpperCase());
       const machine=includeMachines&&account!=='4630'&&(/^(M|IN|RE|UT|EL)\d/i.test(code)||labor);
       if(canReadWorkshop&&(workshop||machine))(workshop?workshopRows:machineRows).push({
-        ...(machine?{customer:label('customer'),performed_by:label('performed_by'),employee_number:label('employee_number')}:{}),
+        customer:label('customer'),
+        ...(machine?{performed_by:label('performed_by'),employee_number:label('employee_number')}:{}),
         sheet:sheetName,source_row:r+1,project:label('project'),project_name:label('project_name'),
         work_order:label('work_order'),order_name:label('order_name'),center:label('center'),
         account,code:labor?code.toUpperCase():code,article:name,unit,performed_on:performed,quantity:readAmount(cell('quantity')?.v),
