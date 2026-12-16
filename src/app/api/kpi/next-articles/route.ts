@@ -29,12 +29,13 @@ export async function POST(request:Request) {
   }
   if(mode==='preview')return Response.json(nextArticleImportPreview(parsed));
   const {articles,sourceRows,periodStart,periodEnd,workshopRows}=parsed;
-  const workshopCenters=workshopRows.flatMap(({project,work_order,center,performed_on,actual_cost}) => {
+  const workshopEvidence=workshopRows.flatMap(({
+    sheet,source_row,project,work_order,center,performed_on,customer,billable,value,code,article,quantity,unit,
+  }) => {
     if (!performed_on || !periodStart || !periodEnd || performed_on<periodStart || performed_on>periodEnd ||
-        actual_cost===null || actual_cost===0 || !center || center.length>150 ||
-        !/^[\p{L}\p{N}][\p{L}\p{N}_. /-]{0,69}$/u.test(project) ||
-        !/^[\p{L}\p{N}][\p{L}\p{N}_. /-]{0,39}$/u.test(work_order)) return [];
-    return [{project,work_order,center,performed_on}];
+        !project || project.length>70 || !work_order || work_order.length>40 || center.length>150 ||
+        (customer?.length ?? 0)>250 || code.length>100 || article.length>250 || unit.length>50) return [];
+    return [{sheet,source_row,project,work_order,center,performed_on,customer:customer??'',billable,value,code,article,quantity,unit}];
   });
 
   const hash=createHash('sha256').update(bytes).digest('hex'), batchId=randomUUID();
@@ -43,9 +44,9 @@ export async function POST(request:Request) {
   const {error:uploadError}=await bucket.upload(path,bytes,{contentType:file.name.toLowerCase().endsWith('.xlsx')?
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/vnd.ms-excel',upsert:false});
   if(uploadError)return Response.json({error:'Originalfilen kunde inte sparas.'},{status:500});
-  const {data,error}=await db.rpc('hub_next_article_upload_with_workshop_centers',{
+  const {data,error}=await db.rpc('hub_next_article_upload_with_workshop_rows',{
     t:tenantId,p_id:batchId,p_file:file.name,p_hash:hash,p_path:path,p_rows:articles,
-    p_source_rows:sourceRows,p_from:periodStart,p_to:periodEnd,p_workshop_centers:workshopCenters,
+    p_source_rows:sourceRows,p_from:periodStart,p_to:periodEnd,p_workshop_rows:workshopEvidence,
   });
   if(data?.duplicate||error?.code==='22023'||error?.code==='42501')await bucket.remove([path]);
   if(error||!data){
