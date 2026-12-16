@@ -14,7 +14,7 @@ import {
   deliveryCheckPath, materialPath, materialPriceBankPath, routePlanningPath, settlementPath, vehicleCardsPath,
 } from '@/lib/kpi/transport-paths';
 
-export type Evidence = {key:string; title:string; href:string; date:string};
+export type Evidence = {key:string; title:string; href:string; date:string; summary?:string};
 type Row = Record<string, unknown>;
 type Period = {from:string; to:string};
 type Page = {page:number};
@@ -45,11 +45,11 @@ const includes = (value: unknown, term: string) => typeof value === 'string' && 
 const regKey = (value: string) => value.replace(/[^A-Z0-9]/gi,'').toUpperCase();
 const escapeLike = (value: string) => value.replace(/[\\%_]/g,'\\$&');
 
-export function cite(evidence: Map<string,Evidence>, href: string, title: string, date: string) {
+export function cite(evidence: Map<string,Evidence>, href: string, title: string, date: string, summary?: string) {
   const existing = evidence.get(href);
   if (existing) return existing.key;
   const key = `K${evidence.size + 1}`;
-  evidence.set(href,{key,href,title,date});
+  evidence.set(href,{key,href,title,date,summary});
   return key;
 }
 
@@ -57,12 +57,12 @@ export function sourceTools(db: SupabaseClient, tenant: string, evidence: Map<st
   const permit = async (permission: string) =>
     (await db.rpc('hub_has_permission',{p_tenant_id:tenant,p_permission:permission})).data === true;
   const transport = async () => (await db.rpc('hub_can_manage_transport',{p_tenant_id:tenant})).data === true;
-  const source = (href: string, title: string, date: string) => cite(evidence,href,title,date);
+  const source = (href: string, title: string, date: string, summary?: string) => cite(evidence,href,title,date,summary);
   const readError = (error: {code?:string} | null) => error?.code === '42501' ? denied : failed;
 
   return {
     internalTransfers: tool({
-      description:'Internöverföringar och interna körningar mellan två kostnadsställen. Från är KST som belastas, till är KST som krediteras. Använder samma underlag som ekonomi-PDF. Total för paret, status för prissättning och orderrader med 25 rader per sida.',
+      description:'Internöverföringar och interna körningar mellan två kostnadsställen. Från är KST som belastas, till är KST som krediteras. Använder samma underlag som ekonomi-PDF. Total för paret, status för prissättning och orderrader med 10 rader per sida; hela underlaget finns i den länkade PDF:en.',
       inputSchema:schema<Period & Page & {fromCenter:string; toCenter:string}>({
         from:dateField,to:dateField,fromCenter:textField,toCenter:textField,page:pageField,
       }),
@@ -92,11 +92,16 @@ export function sourceTools(db: SupabaseClient, tenant: string, evidence: Map<st
         const href = block && pair?.rows.length ? `/api/kpi/internal-transfers?${pdfParams}` : `/kpi?view=internal&${period.params}`;
         const missingRows = rows.filter(row => row.amount === null).length;
         const pricedAmount = rows.reduce((sum,row) => sum + Math.round((row.amount ?? 0)*100),0)/100;
+        const sample = rows.slice(page*10,(page+1)*10);
+        const amountExVat = rows.length && !missingRows ? priced ? pricedAmount : pair?.amount ?? null : null;
+        const money = new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK'});
+        const summaryText = [`${rows.length} rader`,amountExVat !== null ? money.format(amountExVat)+' exkl. moms' : null,
+          missingRows ? `${missingRows} med saknat pris` : null].filter(Boolean).join(' · ');
         return {
-          source_key:source(href,`Internöverföring ${input.fromCenter} → ${input.toCenter}`,`${input.from} – ${input.to}`),
+          source_key:source(href,`Internöverföring ${input.fromCenter} → ${input.toCenter}`,`${input.from} – ${input.to}`,summaryText),
           period:input, fromName:pair?.fromName, toName:pair?.toName, rowCount:rows.length, page,
-          hasMore:(page+1)*25<rows.length, rows:rows.slice(page*25,(page+1)*25),
-          amountExVat:rows.length && !missingRows ? priced ? pricedAmount : pair?.amount ?? null : null,
+          hasMore:(page+1)*10<rows.length, sampleCount:sample.length, rows:sample,
+          amountExVat,
           pricedAmount, missingRows, amountBeforePriceAdjustments:pair?.amount ?? null,
           reportConflicts:report.conflictCount, reportUnassignedRows:report.unassignedRows,
         };
