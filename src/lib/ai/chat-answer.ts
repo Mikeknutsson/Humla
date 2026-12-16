@@ -147,9 +147,14 @@ export function buildChatAnswer(text:string,finishReason:string,evidence:Iterabl
   }
 
   // Empty lookups and citations from earlier turns cannot support a factual answer.
+  let reportExplanations=0;
   const cited=finishReason==='stop' ? text.split(/\n+/).filter(line=>{
     const refs=[...line.matchAll(/\[(K\d+)\]/g)];
-    return refs.length>0 && refs.every(([,key])=>byKey.has(key)) && refs.some(([,key])=>!emptyKeys.has(key));
+    if (!refs.length || refs.some(([,key])=>!byKey.has(key)) || refs.every(([,key])=>emptyKeys.has(key))) return false;
+    if (!refs.every(([,key])=>cards.has(key))) return true;
+    // The cards already show the amounts and order samples without a model rewrite.
+    if (/\d[\d\s.,]*(?:kr\b|SEK\b|kronor\b)|(?:bokning|order)\s+\d{3,}/i.test(line)) return false;
+    return reportExplanations++<4;
   }) : [];
   const sources=[...byKey.values()].filter(item=>cited.some(line=>line.includes(`[${item.key}]`)));
   const checks=[...trail.values()];
