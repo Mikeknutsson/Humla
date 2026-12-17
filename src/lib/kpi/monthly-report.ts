@@ -58,3 +58,27 @@ export function monthlyUnitComparisons(report:MonthlyTransportReport){
  ['revenue','Omsättning','kr'],['cost','Kostnad','kr'],['fuel','Bränsle','kr'],['worked_hours','Arbetad tid','h'],['next_workshop_hours','Verkstadstid – NEXT (Rep)','h'],['occupied_hours','Arbetad fordonstid','h'],['utilization','Beläggningsgrad','%'],['cost_per_hour','Kostnad / arbetad timme','kr/h'],['revenue_per_hour','Intäkt / arbetad timme','kr/h']
  ]as const).map(([key,label,unit])=>({label,unit,values:periods.map(p=>p?.economic_units?.find(x=>x.key===u.key)?.[key])}))}));
 }
+
+export function monthlyOverview(report:MonthlyTransportReport):MonthlyComparisonRow[] {
+ const periods=[report.month,report.ytd,report.previous?.month,report.previous?.ytd];
+ return [
+  {label:'Registrerade intäkter',unit:'kr',values:periods.map(p=>p?.recorded_revenue)},
+  {label:'Varav intern debitering',unit:'kr',values:periods.map(p=>p?.internal_revenue??p?.metrics.find(m=>m.key==='internal_revenue'&&m.status!=='missing')?.value)},
+  {label:'Totala kostnader',unit:'kr',values:periods.map(p=>p?.cost)},
+  {label:'Operativt resultat',unit:'kr',values:periods.map(p=>p?.metrics.find(m=>m.key==='result'&&m.status!=='missing')?.value)},
+ ];
+}
+
+export function monthlyAccountingStatus(period:TransportPeriodReport) {
+ const accounting=period.accounting_basis;
+ if(!accounting?.reference_file)return {tone:'review',label:'Bokföringsunderlag saknas'} as const;
+ if(!accounting.fortnox_verified)return {tone:'review',label:'Differenser mot bokföringen återstår'} as const;
+ return {tone:'matched',label:'Intäkts- och resultatsumman matchar jämförelsefilen'} as const;
+}
+
+export function monthlyCoverageNote(period:TransportPeriodReport) {
+ const coverage=period.coverage;
+ const requested=coverage?.requested_months?.length;
+ if(!requested||coverage.revenue_months>=requested&&coverage.cost_months>=requested)return null;
+ return `Månader med intäktsunderlag ${coverage.revenue_months} av ${requested}. Månader med kostnadsunderlag ${coverage.cost_months} av ${requested}.`;
+}
