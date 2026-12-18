@@ -1,0 +1,28 @@
+.header,.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.stat{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--panel)}
+.stat strong{display:block;font-size:1.55rem;margin-top:8px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+.tab{background:transparent;color:inherit;border:1px solid var(--line);padding:10px 15px;border-radius:7px;cursor:pointer}
+.active{background:var(--yellow);color:#111;border-color:var(--yellow)}
+.warning{border-left:3px solid #e6ac2f;padding:10px 14px;background:#a2781420;margin:10px 0}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;align-items:start;margin:12px 0}
+.form label{display:grid;gap:5px;font-size:.88rem}
+.form input:not([type=checkbox]),.form select,.form textarea,.filters input,.filters select{min-width:0;width:100%;padding:8px;min-height:36px;border:1px solid var(--line);border-radius:5px;background:var(--panel2);color:var(--text);font:inherit}
+.form textarea{min-height:75px}
+.form label.check{display:flex;align-items:center;gap:7px}
+.form .wide{grid-column:1/-1}
+.filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.filters input,.filters select{width:auto;max-width:100%}
+.scroll{overflow:auto}
+.scroll table{width:100%;border-collapse:collapse;font-size:.9rem}
+.scroll th,.scroll td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.scroll td{max-width:350px;overflow-wrap:anywhere}
+.scroll th{white-space:nowrap}
+.pill{display:inline-block;padding:4px 8px;border-radius:5px;background:#77818c25;font-size:.82rem}
+.good{background:#31864925;color:#68c785}
+.bad{background:#a13d3d25;color:#e99292}
+.details{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
+.details summary{cursor:pointer;font-weight:bold}
+.message{margin:12px 0;color:var(--yellow)}
+@media(max-width:600px){.header,.actions{align-items:flex-start}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -17,6 +17,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{year?:s
   const version=selected?report?.data as (ReportVersion&{rows:Weighing[]})|null:null;
   return <KpiDetailShell title="Årsrapport Miljöförbundet" breadcrumb="Humla Dashboard / Sortergården" query="">
     <div className="content">
+      {access&&<section className="panel"><Link href="/kpi/sortergarden/utfyllnad" className="secondary">Utfyllnad & analysbibliotek</Link></section>}
       {!access ? <section className="panel">KPI-administratör krävs för årsrapporten.</section> :
         !report?.data || report.error ? <section className="panel">Rapporten kunde inte hämtas. <Link href="?">Öppna aktuell rapport</Link></section> :
         <GoogleMapsProvider browserKey={maps?.browserKey??null}><YardWorkspace key={`${year}:${selected??''}`} year={year} latest={latest} version={version}
