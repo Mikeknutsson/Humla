@@ -25,7 +25,8 @@ export async function loadKpiPeriod(query:string) {
  if(monthPeriod.mode==='ytd'){p.delete('date_from');p.delete('date_to');}
  const activeFilters=periodFilters(monthPeriod,Object.fromEntries(filterKeys.filter(k=>p.get(k)).map(k=>[k,p.get(k)!])));
  const costCenter=p.get('cost_center')?.trim()||null;
- const from=`${monthPeriod.fiscalYear}-09-01`,to=monthPeriod.to??`${monthPeriod.fiscalYear+1}-08-31`;
+ const from=activeFilters.date_from??`${monthPeriod.fiscalYear}-09-01`;
+ const to=activeFilters.date_to??monthPeriod.to??`${monthPeriod.fiscalYear+1}-08-31`;
  const db=await createClient();
  const {data:claims,error:claimsError}=await db.auth.getClaims();
  const userId=claims?.claims?.sub;

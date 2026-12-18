@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {parseMonthPeriod,fiscalMonths,monthLabels} from '@/lib/kpi/period';
 type Week={week_start:string;selected_from:string;selected_to:string;week:string;invoiced:number;cost:number;balance:number;cumulative_balance:number;stena_payout?:number;stena_estimated?:number;rows:number};
 type Balance={status:'ready'|'no_data';invoiced:number|null;cost:number|null;balance:number|null;gauge_position:number|null;latest_date:string|null;internal_invoiced?:number;internal_cost?:number;stena_payout?:number;stena_estimated?:number;stena_rows?:number;stena_estimated_rows?:number;weeks:Week[];pending_invoice:{rows:number;amount:number};unknown_party:{rows:number;amount:number};basis:string};
@@ -8,8 +8,24 @@ const signed=(n:number)=>`${n>0?'+':''}${money.format(n)}`;
 export function KpiBillingBalance({query,costCenters}:{query:string;costCenters:Array<{code:string;name:string}>}){
  const [loaded,setLoaded]=useState<{query:string;data?:Balance;error?:string}|null>(null);
  const [attempt,setAttempt]=useState(0);
+ const panel=useRef<HTMLElement>(null);
+ const [nearViewport,setNearViewport]=useState(false);
+ useEffect(()=>{
+  const element=panel.current;
+  if(!element)return;
+  if(typeof IntersectionObserver==='undefined'){
+   const timer=window.setTimeout(()=>setNearViewport(true),0);
+   return()=>window.clearTimeout(timer);
+  }
+  const observer=new IntersectionObserver(entries=>{
+   if(entries.some(entry=>entry.isIntersecting)){setNearViewport(true);observer.disconnect();}
+  },{rootMargin:'320px'});
+  observer.observe(element);
+  return()=>observer.disconnect();
+ },[]);
  const current=loaded?.query===query?loaded:null,data=current?.data;
- useEffect(()=>{const controller=new AbortController();let active=true;
+ useEffect(()=>{if(!nearViewport)return;
+  const controller=new AbortController();let active=true;
   fetch('/api/kpi/billing-balance?'+query,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(35000)])})
    .then(async r=>{if(r.status===504){
      if(active)setLoaded({query,error:'Faktureringsbalansen tog för lång tid att hämta.'});
@@ -24,7 +40,7 @@ export function KpiBillingBalance({query,costCenters}:{query:string;costCenters:
     setLoaded({query,error:message});
    });
   return()=>{active=false;controller.abort();};
- },[query,attempt]);
+ },[query,attempt,nearViewport]);
  const tone=data?.balance==null||data.balance===0?'neutral':data.balance>0?'positive':'negative';
  const scale=Math.max(1,...(data?.weeks??[]).map(w=>Math.abs(w.balance)));
  const params=new URLSearchParams(query);
@@ -33,10 +49,10 @@ export function KpiBillingBalance({query,costCenters}:{query:string;costCenters:
  const dateFrom=params.get('date_from'),dateTo=params.get('date_to');
  const selectedCenters=params.get('cost_center')?.split(',')??[];
  const scopeLabel=[selectedCenters.length?selectedCenters.map(code=>costCenters.find(center=>center.code===code)?.name??code).join(' + '):'Alla kostnadsställen',...['group','unit','vehicle','project'].filter(k=>params.get(k)).map(k=>`${({group:'Grupp',unit:'Enhet',vehicle:'Fordon',project:'Projekt'} as Record<string,string>)[k]}: ${params.get(k)}`)].join(' · ');
- return <section className={`panel billing-balance ${tone}`} aria-labelledby="billing-balance-title" aria-busy={!current}>
+ return <section ref={panel} className={`panel billing-balance ${tone}`} aria-labelledby="billing-balance-title" aria-busy={nearViewport&&!current}>
   <div className="panel-head"><div><span className="section-kicker">Vald period</span><h2 id="billing-balance-title">Faktureringsbalans</h2></div><span className="balance-badge">{data?.balance==null?'Underlag':data.balance>0?'Faktureringen ligger före':data.balance<0?'Kostnaderna ligger före':'I balans'}</span></div>
   <p className="balance-caption"><strong>{periodLabel}</strong>{dateFrom||dateTo?` · Datumgräns ${dateFrom??'periodstart'} – ${dateTo??'periodslut'}`:''}<br/>{scopeLabel}</p>
-  {current?.error?<p role="alert">{current.error} <button className="secondary" onClick={()=>{setLoaded(null);setAttempt(n=>n+1);}}>Försök igen</button></p>:!data?<p role="status">Hämtar faktureringsbalans…</p>:<>
+  {current?.error?<p role="alert">{current.error} <button className="secondary" onClick={()=>{setLoaded(null);setAttempt(n=>n+1);}}>Försök igen</button></p>:!data?<p role="status">{nearViewport?'Hämtar faktureringsbalans…':'Faktureringsbalansen hämtas när du kommer till avsnittet.'}</p>:<>
    <strong className="balance-value">{data.balance==null?'Underlag saknas':signed(data.balance)}</strong>
    <div className="balance-scale" role="img" aria-label={data.balance==null?'Balans saknas':`Faktureringsbalans ${signed(data.balance)}. Minus till vänster, plus till höger.`}>
     <div className="balance-track"><span className="balance-zero"/>{data.gauge_position!=null&&<span className="balance-pointer" style={{left:`${data.gauge_position}%`}}/>}</div>

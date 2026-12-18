@@ -8,7 +8,15 @@ export function KpiMonthChart({points,query}:{points:MonthlyPoint[];query:string
  const min=Math.min(0,...points.map(p=>p.result));const max=Math.max(1,...points.flatMap(p=>[p.revenue,p.cost,p.result]));const range=max-min;
  const y=(v:number)=>245-(v-min)/range*200;
  const width=Math.max(720,points.length*80+100);const x=(i:number)=>70+(i+.5)*(width-100)/Math.max(points.length,1);
- function href(p:MonthlyPoint) {const q=new URLSearchParams(query);q.set('date_from',p.period_start);q.set('date_to',p.period_end);q.set('level','group');return analysisHref(q.toString());}
+ function href(point:MonthlyPoint) {
+  const params=new URLSearchParams(query);
+  const from=params.get('date_from');
+  const to=params.get('date_to');
+  params.set('date_from',from&&from>point.period_start?from:point.period_start);
+  params.set('date_to',to&&to<point.period_end?to:point.period_end);
+  params.set('level','group');
+  return analysisHref(params.toString());
+ }
  return <section className="panel monthly-panel"><div className="panel-head"><div><span className="section-kicker">Ekonomisk utveckling</span><h2>Omsättning, kostnader och resultat per månad</h2></div><small>Klicka på en månad för detaljer</small></div>
  <div className="monthly-legend">{series.map(s=><span key={s.key}><i style={{background:s.color}}/>{s.label}</span>)}</div>
  <div className="monthly-scroll"><svg role="img" aria-label="Ekonomisk utveckling per vald månad" viewBox={`0 0 ${width} 290`} style={{minWidth:width}}>
