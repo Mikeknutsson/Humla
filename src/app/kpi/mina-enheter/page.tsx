@@ -69,6 +69,12 @@ export default async function MyUnits({searchParams}:{searchParams:Promise<Recor
  if(owner&&!combinedTransport&&!profileRows.some(p=>p.user_id===target))return <ForemanDashboard owner><div className="content">{profiles}<p role="alert">Välj en av arbetsledarprofilerna ovan.</p></div></ForemanDashboard>;
  const todayText=`${today.year}-${String(today.month).padStart(2,'0')}-${String(today.day).padStart(2,'0')}`;
  const historyTo=to<todayText?to:todayText;
+ const yearFrom=`${chosen.fiscalYear}-09-01`;
+ const revenueThrough=cutoff.error?null:cutoff.data?.revenue_through as string|null|undefined;
+ const yearTo=revenueThrough&&validTransportDate(revenueThrough)
+  ? (revenueThrough<historyTo?revenueThrough:historyTo)
+  : null;
+ const areaYear=yearTo&&yearTo>=yearFrom?{from:yearFrom,to:yearTo}:null;
  // Show published financial results before calculating time and mileage.
  const current=await db.rpc('hub_foreman_comparison_v1',args);
  if(current.error)console.error('foreman_report_failed',{rpc:'hub_foreman_comparison_v1',code:current.error.code,from,to});
@@ -90,7 +96,7 @@ export default async function MyUnits({searchParams}:{searchParams:Promise<Recor
  {!combinedTransport&&<Suspense fallback={null}><ForemanBudgetComparison tenant={member.tenant_id} user={target} year={chosen.fiscalYear} from={from} to={to} months={args.p_months} query={base}/></Suspense>}
  {!combinedTransport&&<ForemanSawBreakdown value={(report as TransportScorecard &{saw_breakdown?:SawBreakdown|null}).saw_breakdown}/>}
  <Suspense key={base+report.generation} fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar enheter och nyckeltal …</p></section>}>
-  <ForemanDetails db={db} args={args} overview={report} base={base} continuous={continuous} historyTo={historyTo} groupUnits={groupUnits} hideSoldVehicle={olaView}/>
+  <ForemanDetails db={db} args={args} overview={report} base={base} continuous={continuous} historyTo={historyTo} groupUnits={groupUnits} areaYear={areaYear} hideSoldVehicle={olaView}/>
  </Suspense>
  <p>{combinedTransport?'Tilldelade enheter för Marcus, Ola och Pierre på de datum ansvaret gäller.':'Endast dina tilldelade enheter och de datum ansvaret gäller.'} Kostnadsfördelningen visas direkt på varje enhetskort. Inga uppgifter kan ändras i denna vy.</p>
  </>}
@@ -148,11 +154,12 @@ type ForemanDetailsProps = {
  base: string;
  continuous: boolean;
  historyTo: string;
+ areaYear: {from:string;to:string}|null;
  groupUnits: boolean;
  hideSoldVehicle: boolean;
 };
 
-async function ForemanDetails({db,args,overview,base,continuous,historyTo,groupUnits,hideSoldVehicle}:ForemanDetailsProps) {
+async function ForemanDetails({db,args,overview,base,continuous,historyTo,areaYear,groupUnits,hideSoldVehicle}:ForemanDetailsProps) {
  const {data,error}=await db.rpc('hub_transport_leader_scorecard_v4',args);
  const details=data as (TransportScorecard & {area_kpis?:AreaKpis;driver_count?:DriverCount})|null;
  const current=details?.generation===overview.generation?details:null;
@@ -169,18 +176,25 @@ async function ForemanDetails({db,args,overview,base,continuous,historyTo,groupU
      </Suspense>
    : <section className="panel"><h2>Resultatets utveckling</h2><p>Trenddiagrammet visas inte för ett urval av separata månader.</p></section>}
   <Suspense fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar jämförelse …</p></section>}>
-   <UnitCards db={db} args={args} report={report} base={base} continuous={continuous} historyTo={historyTo} groupUnits={groupUnits} hideSoldVehicle={hideSoldVehicle}/>
+   <UnitCards db={db} args={args} report={report} base={base} continuous={continuous} historyTo={historyTo} areaYear={areaYear} groupUnits={groupUnits} hideSoldVehicle={hideSoldVehicle}/>
   </Suspense>
  </>;
 }
 
-async function UnitCards({db,args,report,base,continuous,historyTo,groupUnits,hideSoldVehicle}:{db:ForemanClient;args:ForemanArgs;report:TransportScorecard;base:string;continuous:boolean;historyTo:string;groupUnits:boolean;hideSoldVehicle:boolean}) {
- const [old,history]=await Promise.all([
+async function UnitCards({db,args,report,base,continuous,historyTo,areaYear,groupUnits,hideSoldVehicle}:{db:ForemanClient;args:ForemanArgs;report:TransportScorecard;base:string;continuous:boolean;historyTo:string;areaYear:ForemanDetailsProps['areaYear'];groupUnits:boolean;hideSoldVehicle:boolean}) {
+ const sameYearPeriod=areaYear&&continuous&&args.p_from===areaYear.from&&args.p_to===areaYear.to;
+ const reuseHistory=areaYear&&continuous&&args.p_from===areaYear.from&&args.p_to>historyTo&&areaYear.to===historyTo;
+ const [old,history,year]=await Promise.all([
   db.rpc('hub_foreman_comparison_v1',{...args,p_from:previousYearDate(args.p_from),p_to:previousYearDate(args.p_to)}),
   continuous&&args.p_to>historyTo&&args.p_from<=historyTo
    ?db.rpc('hub_foreman_comparison_v1',{...args,p_to:historyTo})
    :Promise.resolve(null),
+  groupUnits&&areaYear&&!sameYearPeriod&&!reuseHistory
+   ?db.rpc('hub_foreman_comparison_v1',{p_tenant:args.p_tenant,p_user:args.p_user,p_from:areaYear.from,p_to:areaYear.to})
+   :Promise.resolve(null),
  ]);
+ const yearReport=sameYearPeriod?report:((reuseHistory?history:year)?.data as TransportScorecard|null);
+ const areaYearReport=yearReport?.generation===report.generation?yearReport:null;
  const previous=old.data as TransportScorecard|null;
  const prior=previous?.generation===report.generation?previous:null;
  const dailyReport=!continuous||args.p_from>historyTo?null:
@@ -190,5 +204,5 @@ async function UnitCards({db,args,report,base,continuous,historyTo,groupUnits,hi
  const displayedReport={...report,units:report.units.filter(unit=>
   !isTransportReviewBucket(unit.unit_id)&&(!hideSoldVehicle||unit.unit_name!=='RKO309')
  )};
- return <TransportBalanceCards report={displayedReport} prior={prior} base={base} selectedUnit={null} selectedGroup={null} analyses={buildTransportCardAnalyses(displayedReport,prior)} hideGroups foremanMode groupUnits={groupUnits} dailyTargets={dailyTargets} dailyPeriod={dailyPeriod}/>;
+ return <TransportBalanceCards report={displayedReport} prior={prior} base={base} selectedUnit={null} selectedGroup={null} analyses={buildTransportCardAnalyses(displayedReport,prior)} hideGroups foremanMode groupUnits={groupUnits} areaYear={areaYearReport} dailyTargets={dailyTargets} dailyPeriod={dailyPeriod}/>;
 }
