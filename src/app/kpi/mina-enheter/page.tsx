@@ -26,32 +26,36 @@ const yardSections=[
  ['storage','Lagerplatser'],
  ['gravel','Grusmaterial - Lager'],
  ['external','Externa Uppdrag'],
+ ['shared','Gemensamt / ej fördelat'],
 ] as const;
-const yardPercent=(revenue:number,cost:number)=>revenue>0?new Intl.NumberFormat('sv-SE',{maximumFractionDigits:1,minimumFractionDigits:1}).format((revenue-cost)/revenue*100)+' %':'–';
-
-function YardSectionTable({rows}:{rows:YardSectionRow[]}){
- const revenue=rows.reduce((sum,row)=>sum+row.revenue,0),cost=rows.reduce((sum,row)=>sum+row.cost,0);
- return <div className="monthly-scroll"><table>
-  <thead><tr><th>Enhet</th><th>Intäkter</th><th>Kostnader</th><th>Resultat</th><th>Marginal</th></tr></thead>
-  <tbody>{rows.map(row=><tr key={row.unit_name}><td>{row.unit_name}</td><td>{money.format(row.revenue)}</td><td>{money.format(row.cost)}</td><td>{money.format(row.revenue-row.cost)}</td><td>{yardPercent(row.revenue,row.cost)}</td></tr>)}</tbody>
-  <tfoot><tr><th scope="row">Totalt</th><th>{money.format(revenue)}</th><th>{money.format(cost)}</th><th>{money.format(revenue-cost)}</th><th>{yardPercent(revenue,cost)}</th></tr></tfoot>
- </table></div>;
-}
-
-function SortergardenSections({rows}:{rows:YardSectionRow[]}){
- const shared=rows.filter(row=>row.section==='shared');
- return <>
- {yardSections.map(([key,label])=>{
-  const items=rows.filter(row=>row.section===key);
-  return <section className="panel" key={key}>
-   <h2>{label}</h2>
-   {key==='external'&&<p>Projekt 5460 och hjullastaruppdrag, inklusive registrerad intern debitering på hjullastaren.</p>}
-   {items.length?<YardSectionTable rows={items}/>:<p>Inga poster i vald period.</p>}
-   {key==='gravel'&&items.some(row=>row.revenue>0&&row.cost===0)&&<p role="status">Kostnader saknas för delar av underlaget; marginalen kan vara missvisande.</p>}
-  </section>;
- })}
- {shared.length>0&&<section className="panel"><details><summary><strong>Gemensamt / ej fördelat</strong> · {money.format(shared.reduce((sum,row)=>sum+row.revenue-row.cost,0))} i resultat</summary><p>Ingår i Sortergårdens total men har inte lagts på ett av de tre avsnitten utan stöd i underlaget.</p><YardSectionTable rows={shared}/></details></section>}
- </>;
+const getYardRows=(report:TransportScorecard|null)=> (report as (TransportScorecard & {yard_sections?:YardSectionRow[]|null})|null)?.yard_sections;
+function yardCardReport(report:TransportScorecard){
+ const rows=getYardRows(report);
+ if(!Array.isArray(rows))return null;
+ const unitGroups:Record<string,string>={};
+ const units:TransportScorecard['units']=[];
+ const groups:TransportScorecard['groups']=[];
+ const used=new Set<string>();
+ for(const [key,label] of yardSections){
+  const areaUnits:TransportScorecard['units']=[];
+  for(const row of rows.filter(r=>r.section===key)){
+   // Reuse full unit details only when the classified ledger row agrees with the unit total.
+   // If a future article splits a unit between sections, show its exact classified finance
+   // without attributing whole-unit hours, cost breakdown or monthly results to either part.
+   const source=report.units.find(u=>u.unit_id&&!used.has(u.unit_id)&&(u.unit_name===row.unit_name||(row.unit_name==='Hjullastare'&&u.unit_name==='ZLA906'))&&Math.abs(u.revenue-row.revenue)<0.01&&Math.abs(u.cost-row.cost)<0.01);
+   const id=source?.unit_id??'yard:'+key+':'+row.unit_name;
+   if(source?.unit_id)used.add(source.unit_id);
+   const unit=source?{...source,unit_name:row.unit_name}:{unit_id:id,unit_name:row.unit_name,revenue:row.revenue,cost:row.cost,result:row.revenue-row.cost,margin_percent:row.revenue>0?(row.revenue-row.cost)/row.revenue*100:null,target_margin_percent:null,deviation_amount:null,deviation_pp:null,missing_targets:row.revenue>0?1:0,rows:row.rows};
+   unitGroups[id]=label;areaUnits.push(unit);units.push(unit);
+  }
+  if(!areaUnits.length)continue;
+  const revenue=areaUnits.reduce((s,u)=>s+u.revenue,0),cost=areaUnits.reduce((s,u)=>s+u.cost,0),result=revenue-cost;
+  const missing=areaUnits.reduce((s,u)=>s+(u.revenue!==0&&u.target_margin_percent==null?1:0),0);
+  const targetResult=missing===0?areaUnits.reduce((s,u)=>s+u.revenue*(u.target_margin_percent??0)/100,0):null;
+  const margin=revenue>0?result/revenue*100:null,target=revenue>0&&targetResult!==null?targetResult/revenue*100:null;
+  groups.push({business_group:label,revenue,cost,result,margin_percent:margin,target_margin_percent:target,deviation_amount:targetResult===null?null:result-targetResult,deviation_pp:margin===null||target===null?null:margin-target,missing_targets:missing,rows:areaUnits.reduce((s,u)=>s+u.rows,0)});
+ }
+ return {report:{...report,units,groups},unitGroups,order:yardSections.filter(([key])=>key!=='shared'||rows.some(r=>r.section==='shared')).map(([,label])=>label)};
 }
 
 function ForemanDashboard({owner=false,query='',children}:{owner?:boolean;query?:string;children:React.ReactNode}){
@@ -113,10 +117,10 @@ export default async function MyUnits({searchParams}:{searchParams:Promise<Recor
  if(current.error)console.error('foreman_report_failed',{rpc:'hub_foreman_comparison_v1',code:current.error.code,from,to});
  const report=current.data as TransportScorecard|null;
  const name=combinedTransport?'Transport':owner?profileRows.find(p=>p.user_id===target)?.display_name:member.display_name;
- const yardRows=(report as (TransportScorecard & {yard_sections?:YardSectionRow[]|null})|null)?.yard_sections;
+ const yardRows=getYardRows(report);
  const isYard=Array.isArray(yardRows);
  const olaView=/^ola(?:\s|$)/i.test(name?.trim()??'');
- const groupUnits=combinedTransport||olaView;
+ const groupUnits=combinedTransport||olaView||isYard;
  const base=new URLSearchParams({from,to,user_id:target,...(chosen.mode==='months'?{fiscal_year:String(chosen.fiscalYear),months:chosen.months.join(',')}:{})}).toString();
  const view=<div className="content">{profiles}
  <header className="panel"><h2>{owner?name??'Arbetsledarvy':'Mitt område'}</h2><p>{name??'Arbetsledare'} · Läsåtkomst · {from}–{to}</p>
@@ -130,8 +134,7 @@ export default async function MyUnits({searchParams}:{searchParams:Promise<Recor
  {combinedTransport&&<TransportReview report={report} args={args} fiscalYear={chosen.fiscalYear}/>}
  {!combinedTransport&&<Suspense fallback={null}><ForemanBudgetComparison tenant={member.tenant_id} user={target} year={chosen.fiscalYear} from={from} to={to} months={args.p_months} query={base}/></Suspense>}
  {!combinedTransport&&<ForemanSawBreakdown value={(report as TransportScorecard &{saw_breakdown?:SawBreakdown|null}).saw_breakdown}/>}
- {isYard&&<SortergardenSections rows={yardRows!}/>}
- {isYard?<details className="panel"><summary><strong>Visa befintliga enhetsdetaljer</strong></summary><Suspense fallback={<p>Hämtar enheter och nyckeltal …</p>}><ForemanDetails db={db} args={args} overview={report} base={base} continuous={continuous} historyTo={historyTo} groupUnits={groupUnits} areaYear={areaYear} hideSoldVehicle={olaView}/></Suspense></details>:<Suspense key={base+report.generation} fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar enheter och nyckeltal …</p></section>}>
+ {isYard?<><Suspense fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar jämförelse …</p></section>}><UnitCards db={db} args={args} report={report} base={base} continuous={continuous} historyTo={historyTo} areaYear={areaYear} groupUnits hideSoldVehicle={false}/></Suspense><Suspense fallback={null}><ForemanDetails db={db} args={args} overview={report} base={base} continuous={continuous} historyTo={historyTo} groupUnits areaYear={areaYear} hideSoldVehicle={false} showCards={false}/></Suspense></>:<Suspense key={base+report.generation} fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar enheter och nyckeltal …</p></section>}>
   <ForemanDetails db={db} args={args} overview={report} base={base} continuous={continuous} historyTo={historyTo} groupUnits={groupUnits} areaYear={areaYear} hideSoldVehicle={olaView}/>
  </Suspense>}
  <p>{combinedTransport?'Tilldelade enheter för Marcus, Ola och Pierre på de datum ansvaret gäller.':'Endast dina tilldelade enheter och de datum ansvaret gäller.'} Kostnadsfördelningen visas direkt på varje enhetskort. Inga uppgifter kan ändras i denna vy.</p>
@@ -193,9 +196,10 @@ type ForemanDetailsProps = {
  areaYear: {from:string;to:string}|null;
  groupUnits: boolean;
  hideSoldVehicle: boolean;
+ showCards?: boolean;
 };
 
-async function ForemanDetails({db,args,overview,base,continuous,historyTo,areaYear,groupUnits,hideSoldVehicle}:ForemanDetailsProps) {
+async function ForemanDetails({db,args,overview,base,continuous,historyTo,areaYear,groupUnits,hideSoldVehicle,showCards=true}:ForemanDetailsProps) {
  const {data,error}=await db.rpc('hub_transport_leader_scorecard_v4',args);
  const details=data as (TransportScorecard & {area_kpis?:AreaKpis;driver_count?:DriverCount})|null;
  const current=details?.generation===overview.generation?details:null;
@@ -211,9 +215,9 @@ async function ForemanDetails({db,args,overview,base,continuous,historyTo,areaYe
       <ResultTrend db={db} args={args} generation={report.generation}/>
      </Suspense>
    : <section className="panel"><h2>Resultatets utveckling</h2><p>Trenddiagrammet visas inte för ett urval av separata månader.</p></section>}
-  <Suspense fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar jämförelse …</p></section>}>
+  {showCards&&<Suspense fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar jämförelse …</p></section>}>
    <UnitCards db={db} args={args} report={report} base={base} continuous={continuous} historyTo={historyTo} areaYear={areaYear} groupUnits={groupUnits} hideSoldVehicle={hideSoldVehicle}/>
-  </Suspense>
+  </Suspense>}
  </>;
 }
 
@@ -240,5 +244,7 @@ async function UnitCards({db,args,report,base,continuous,historyTo,areaYear,grou
  const displayedReport={...report,units:report.units.filter(unit=>
   !isTransportReviewBucket(unit.unit_id)&&(!hideSoldVehicle||unit.unit_name!=='RKO309')
  )};
+ const yard=yardCardReport(displayedReport),yardPrior=prior?yardCardReport(prior):null,yardYear=areaYearReport?yardCardReport(areaYearReport):null;
+ if(yard)return <><TransportBalanceCards report={yard.report} prior={yardPrior?.report??null} base={base} selectedUnit={null} selectedGroup={null} analyses={buildTransportCardAnalyses(displayedReport,prior)} hideGroups foremanMode groupUnits hideVehicleMetrics areaYear={yardYear?.report??null} areaByUnit={yard.unitGroups} areaOrder={yard.order}/><p>Externa Uppdrag omfattar projekt 5460 och hjullastarartiklar (inklusive interna uppdrag). Gemensamt / ej fördelat ingår i totalen. Marginalen kan vara missvisande där kostnadsunderlag saknas.</p></>;
  return <TransportBalanceCards report={displayedReport} prior={prior} base={base} selectedUnit={null} selectedGroup={null} analyses={buildTransportCardAnalyses(displayedReport,prior)} hideGroups foremanMode groupUnits={groupUnits} areaYear={areaYearReport} dailyTargets={dailyTargets} dailyPeriod={dailyPeriod}/>;
 }

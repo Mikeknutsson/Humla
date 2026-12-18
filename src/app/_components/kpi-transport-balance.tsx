@@ -61,7 +61,7 @@ function BalanceCard({label,href,metrics,previous,analysis,costBreakdown,foreman
  </article>;
 }
 
-export function TransportBalanceCards({report,prior,base,selectedUnit,selectedGroup,analyses,hideGroups=false,foremanMode=false,groupUnits=false,hideVehicleMetrics=false,dailyTargets,dailyPeriod,areaYear}:{report:TransportScorecard;prior:TransportScorecard|null;base:string;selectedUnit:string|null;selectedGroup:string|null;analyses?:{units:Record<string,TransportCardAnalysis>;groups:Record<string,TransportCardAnalysis>};hideGroups?:boolean;foremanMode?:boolean;groupUnits?:boolean;hideVehicleMetrics?:boolean;dailyTargets?:Record<string,DailyRevenueTarget>;dailyPeriod?:{from:string;to:string;days:number;workdays:number;vacationDays:number};areaYear?:TransportScorecard|null}) {
+export function TransportBalanceCards({report,prior,base,selectedUnit,selectedGroup,analyses,hideGroups=false,foremanMode=false,groupUnits=false,hideVehicleMetrics=false,dailyTargets,dailyPeriod,areaYear,areaByUnit,areaOrder}:{report:TransportScorecard;prior:TransportScorecard|null;base:string;selectedUnit:string|null;selectedGroup:string|null;analyses?:{units:Record<string,TransportCardAnalysis>;groups:Record<string,TransportCardAnalysis>};hideGroups?:boolean;foremanMode?:boolean;groupUnits?:boolean;hideVehicleMetrics?:boolean;dailyTargets?:Record<string,DailyRevenueTarget>;dailyPeriod?:{from:string;to:string;days:number;workdays:number;vacationDays:number};areaYear?:TransportScorecard|null;areaByUnit?:Record<string,string>;areaOrder?:string[]}) {
  const link = (key:string,value:string) => {const p=new URLSearchParams(base);p.set(key,value);return '/kpi/transportledare?'+p;};
  const all=new URLSearchParams(base);all.delete('group');
  const monthlyByUnit=new Map<string|null,Map<string,number>>();
@@ -91,6 +91,7 @@ export function TransportBalanceCards({report,prior,base,selectedUnit,selectedGr
  }));
  const unitGroups=new Map<string,TransportScorecard['units']>();
  if(groupUnits){
+  for(const group of areaOrder??[])unitGroups.set(group,[]);
   const memberships=new Map<string,Set<string>>();
   for(const {unit_id,business_group} of report.analysis_inputs??[]){
    const group=business_group.trim();
@@ -101,7 +102,7 @@ export function TransportBalanceCards({report,prior,base,selectedUnit,selectedGr
   }
   for(const unit of report.units){
    const groups=memberships.get(unit.unit_id??'');
-   const group=groups?.size===1?Array.from(groups)[0]:groups?.size?'Flera verksamhetsområden':'Utan verksamhetsområde';
+   const group=areaByUnit?.[unit.unit_id??'']??(groups?.size===1?Array.from(groups)[0]:groups?.size?'Flera verksamhetsområden':'Utan verksamhetsområde');
    const units=unitGroups.get(group)??[];
    units.push(unit);
    unitGroups.set(group,units);
@@ -144,7 +145,7 @@ export function TransportBalanceCards({report,prior,base,selectedUnit,selectedGr
     </div>
     {totals&&<KpiMarginGauge label={group} margin={totals.margin_percent} target={totals.target_margin_percent}/>}
    </summary>
-   <div className={styles.cards}>{units.map(renderUnit)}</div>
+   <div className={styles.cards}>{units.length?units.map(renderUnit):<p>Inga poster i vald period.</p>}</div>
   </details>;
  })}</div>:<div className={styles.cards}>{report.units.map(renderUnit)}</div>}</section>
  </>;
