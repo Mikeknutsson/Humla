@@ -53,9 +53,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   let monthPeriod;
   try { monthPeriod = query.fiscal_year === undefined && query.months === undefined && legacyMonths ? legacyMonths : parseMonthPeriod(query.fiscal_year,query.months,new Date(),query.period_mode); } catch { return <main className="content"><h1>Ogiltigt månadsurval</h1><a href="/kpi">Återställ till hela verksamhetsåret</a></main>; }
   const activeFilters = periodFilters(monthPeriod,Object.fromEntries(filterKeys.filter(k=>query[k]&&!(monthPeriod.mode==='ytd'&&(k==='date_from'||k==='date_to'))).map(k=>[k,query[k]!])));
-  const from = useMonths ? `${monthPeriod.fiscalYear}-09-01` : /^\d{4}-\d{2}-\d{2}$/.test(query.from ?? "") ? query.from! : fallback.from;
+  const from = useMonths ? activeFilters.date_from??`${monthPeriod.fiscalYear}-09-01` : /^\d{4}-\d{2}-\d{2}$/.test(query.from ?? "") ? query.from! : fallback.from;
   const costCenter = query.cost_center?.trim() || null;
-  const to = useMonths ? monthPeriod.to??`${monthPeriod.fiscalYear+1}-08-31` : /^\d{4}-\d{2}-\d{2}$/.test(query.to ?? "") ? query.to! : fallback.to;
+  const to = useMonths ? activeFilters.date_to??monthPeriod.to??`${monthPeriod.fiscalYear+1}-08-31` : /^\d{4}-\d{2}-\d{2}$/.test(query.to ?? "") ? query.to! : fallback.to;
 
   const dateScope = !useMonths ? monthPeriodFromDates(from,to,new Date(),true) : undefined;
   const reportMonths = useMonths ? monthPeriod : dateScope;
@@ -91,9 +91,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
       <KpiImportHistory db={supabase} tenantId={member.tenant_id} query={{kind:query.history_kind,page:query.history_page,apiPage:query.api_page}}/>
     </Suspense>:undefined}
     internalDefaultPeriod={internalDefaultPeriod}
-    monthPeriod={useMonths?monthPeriod:undefined}
+    monthPeriod={needsReport?reportMonths:useMonths?monthPeriod:undefined}
     overviewMonthly={(displayDashboard.monthly??[]) as never}
-    activeFilters={activeFilters}
+    activeFilters={needsReport?reportFilters:activeFilters}
     overviewPrevious={(displayDashboard.previous ?? null) as never}
     overviewPeriod={{current:{from,to},previous:{from:previousYearDate(from),to:previousYearDate(to)},label:`${monthPeriod.fiscalYear}/${monthPeriod.fiscalYear+1}`}}
     dashboard={displayDashboard}
