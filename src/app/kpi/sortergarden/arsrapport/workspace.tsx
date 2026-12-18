@@ -6,6 +6,8 @@ import {useMemo,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {reportAddress,statusLabels,yardMaterials,yardNumber,yardTotals,type Weighing,type ReportVersion} from '@/lib/hub/sortergard-report';
 import {loadYardAddressBatch,reviewYard,saveYardAddressBatch,saveYardFacility} from './actions';
+import CompliancePanel from './compliance-panel';
+import {yardProperty,type Compliance} from '@/lib/hub/sortergard-compliance';
 import styles from './workspace.module.css';
 import YardAddressAssist,{assessYardAddress,inspectYardAddresses,searchYardAddress} from './yard-address-assist';
 import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
@@ -15,8 +17,8 @@ const url='/kpi/sortergarden/arsrapport';
 type Results={reference:string;name:string;address:string}[];
 const filtersDefault={from:'',to:'',stock:'',material:'',kind:'',party:'',reg:'',status:''};
 
-export default function YardWorkspace({rows,year,latest,version,archive}:{
-  rows:Weighing[];year:number;latest:number;version:ReportVersion|null;archive:ReportVersion[]|null;
+export default function YardWorkspace({rows,year,latest,version,archive,compliance}:{
+  rows:Weighing[];year:number;latest:number;version:ReportVersion|null;archive:ReportVersion[]|null;compliance:Compliance|null;
 }) {
   const router=useRouter();
   const mapsKey=useGoogleMapsKey();
@@ -158,7 +160,7 @@ export default function YardWorkspace({rows,year,latest,version,archive}:{
   }
   return <>
     <section className="panel">
-      <h2>{year} · Pukavik 3:4</h2>
+      <h2>{year} · {yardProperty}</h2>
       <div className={styles.actions}>
         <label>Rapportår <select value={year} onChange={e=>router.push(`${url}?year=${e.target.value}`)}>
           {Array.from({length:latest-2025},(_,i)=>latest-i).map(value=><option key={value}>{value}</option>)}
@@ -167,23 +169,24 @@ export default function YardWorkspace({rows,year,latest,version,archive}:{
         <a href={exportUrl('xlsx',version?.id)}>Exportera Excel</a>
         <a href={exportUrl('pdf',version?.id)}>Exportera PDF</a>
       </div>
-      {version&&<p><strong>Låst version {version.version}</strong> · {version.incomplete?'Ofullständig':'Alla adresser verifierade'}</p>}
+      {version&&<p><strong>Låst version {version.version}</strong> · Arbetsunderlag</p>}
       <div className="metrics-grid">{[
         ['Vägningar',rows.length],['Inlevererat (ton)',totals.in],['Utlevererat (ton)',totals.out],['Externleveranser (ton)',totals.external],
         ['Verifierade',totals.verified],['Sannolika',totals.likely],['Anläggningsadress (reserv)',totals.fallback],['Adress saknas',totals.missing],['Obehandlade',totals.pending],
       ].map(([label,count])=><div className="metric-card" key={label}><span>{label}</span><strong>{yardNumber.format(Number(count))}</strong></div>)}
-      <div className="metric-card"><span>Färdigbehandlade</span><strong>{new Intl.NumberFormat('sv-SE',{style:'percent',maximumFractionDigits:1}).format(ready)}</strong></div></div>
+      <div className="metric-card"><span>Verifierade adresser</span><strong>{new Intl.NumberFormat('sv-SE',{style:'percent',maximumFractionDigits:1}).format(ready)}</strong></div></div>
       {!version&&<div className={styles.actions}>
         <button disabled={busy||!rows.length} onClick={()=>void run('match')}>Matcha adresser</button>
         <button disabled={busy||!mapsKey||rows.length===totals.verified} onClick={()=>void assessReport()}>Bedöm hela årsrapporten med Google</button>
         <button disabled={busy||!totals.pending} onClick={()=>void run('match',{pending:true})}>Matcha endast obehandlade</button>
         <button onClick={()=>change('status','unverified')}>Granska avvikelser</button>
-        <button disabled={busy||!rows.length} onClick={()=>void run('finalize',{},'En låst version sparades i rapportarkivet.')}>
-          {ready===1?'Färdigställ årsrapport':'Färdigställ som ofullständig'}
+        <button disabled={busy||!rows.length||!compliance} onClick={()=>void run('finalize',{},'En låst version sparades i rapportarkivet.')}>
+          Spara låst rapportunderlag
         </button>
       </div>}
       {feedback&&<p role="status">{feedback}</p>}
     </section>
+    <CompliancePanel rows={rows} year={year} compliance={compliance} locked={Boolean(version)}/>
     <section className="panel">
       <h2>Vägningar</h2>
       <div className={styles.filters}>
@@ -273,7 +276,7 @@ export default function YardWorkspace({rows,year,latest,version,archive}:{
       <h2>Rapportarkiv {year}</h2>
       {archive===null?<p>Arkivet kunde inte hämtas.</p>:archive.length===0?<p>Inga färdigställda versioner ännu.</p>:
         <ul>{archive.map(item=><li key={item.id}>
-          <Link href={`?year=${year}&version=${item.id}`}>Version {item.version}</Link> · {new Date(item.created_at).toLocaleString('sv-SE',{timeZone:'Europe/Stockholm'})} · {item.created_by_label} · {item.incomplete?'Ofullständig':'Alla adresser verifierade'}{' '}
+          <Link href={`?year=${year}&version=${item.id}`}>Version {item.version}</Link> · {new Date(item.created_at).toLocaleString('sv-SE',{timeZone:'Europe/Stockholm'})} · {item.created_by_label} · Arbetsunderlag{' '}
           <a href={exportUrl('xlsx',item.id)}>Excel</a>{' '}<a href={exportUrl('pdf',item.id)}>PDF</a>
         </li>)}</ul>}
     </section>
