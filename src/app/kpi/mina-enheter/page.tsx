@@ -21,6 +21,39 @@ import {KpiDetailShell} from '@/app/_components/kpi-detail-shell';
 export const dynamic='force-dynamic';
 const money=new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK',maximumFractionDigits:0});
 
+type YardSectionRow={section:'storage'|'gravel'|'external'|'shared';unit_name:string;revenue:number;cost:number;rows:number};
+const yardSections=[
+ ['storage','Lagerplatser'],
+ ['gravel','Grusmaterial - Lager'],
+ ['external','Externa Uppdrag'],
+] as const;
+const yardPercent=(revenue:number,cost:number)=>revenue>0?new Intl.NumberFormat('sv-SE',{maximumFractionDigits:1,minimumFractionDigits:1}).format((revenue-cost)/revenue*100)+' %':'–';
+
+function YardSectionTable({rows}:{rows:YardSectionRow[]}){
+ const revenue=rows.reduce((sum,row)=>sum+row.revenue,0),cost=rows.reduce((sum,row)=>sum+row.cost,0);
+ return <div className="monthly-scroll"><table>
+  <thead><tr><th>Enhet</th><th>Intäkter</th><th>Kostnader</th><th>Resultat</th><th>Marginal</th></tr></thead>
+  <tbody>{rows.map(row=><tr key={row.unit_name}><td>{row.unit_name}</td><td>{money.format(row.revenue)}</td><td>{money.format(row.cost)}</td><td>{money.format(row.revenue-row.cost)}</td><td>{yardPercent(row.revenue,row.cost)}</td></tr>)}</tbody>
+  <tfoot><tr><th scope="row">Totalt</th><th>{money.format(revenue)}</th><th>{money.format(cost)}</th><th>{money.format(revenue-cost)}</th><th>{yardPercent(revenue,cost)}</th></tr></tfoot>
+ </table></div>;
+}
+
+function SortergardenSections({rows}:{rows:YardSectionRow[]}){
+ const shared=rows.filter(row=>row.section==='shared');
+ return <>
+ {yardSections.map(([key,label])=>{
+  const items=rows.filter(row=>row.section===key);
+  return <section className="panel" key={key}>
+   <h2>{label}</h2>
+   {key==='external'&&<p>Projekt 5460 och hjullastaruppdrag, inklusive registrerad intern debitering på hjullastaren.</p>}
+   {items.length?<YardSectionTable rows={items}/>:<p>Inga poster i vald period.</p>}
+   {key==='gravel'&&items.some(row=>row.revenue>0&&row.cost===0)&&<p role="status">Kostnader saknas för delar av underlaget; marginalen kan vara missvisande.</p>}
+  </section>;
+ })}
+ {shared.length>0&&<section className="panel"><details><summary><strong>Gemensamt / ej fördelat</strong> · {money.format(shared.reduce((sum,row)=>sum+row.revenue-row.cost,0))} i resultat</summary><p>Ingår i Sortergårdens total men har inte lagts på ett av de tre avsnitten utan stöd i underlaget.</p><YardSectionTable rows={shared}/></details></section>}
+ </>;
+}
+
 function ForemanDashboard({owner=false,query='',children}:{owner?:boolean;query?:string;children:React.ReactNode}){
  const title=owner?'Arbetsledarvyer':'Mina enheter';
  return <>
@@ -80,6 +113,8 @@ export default async function MyUnits({searchParams}:{searchParams:Promise<Recor
  if(current.error)console.error('foreman_report_failed',{rpc:'hub_foreman_comparison_v1',code:current.error.code,from,to});
  const report=current.data as TransportScorecard|null;
  const name=combinedTransport?'Transport':owner?profileRows.find(p=>p.user_id===target)?.display_name:member.display_name;
+ const yardRows=(report as (TransportScorecard & {yard_sections?:YardSectionRow[]|null})|null)?.yard_sections;
+ const isYard=Array.isArray(yardRows);
  const olaView=/^ola(?:\s|$)/i.test(name?.trim()??'');
  const groupUnits=combinedTransport||olaView;
  const base=new URLSearchParams({from,to,user_id:target,...(chosen.mode==='months'?{fiscal_year:String(chosen.fiscalYear),months:chosen.months.join(',')}:{})}).toString();
@@ -95,9 +130,10 @@ export default async function MyUnits({searchParams}:{searchParams:Promise<Recor
  {combinedTransport&&<TransportReview report={report} args={args} fiscalYear={chosen.fiscalYear}/>}
  {!combinedTransport&&<Suspense fallback={null}><ForemanBudgetComparison tenant={member.tenant_id} user={target} year={chosen.fiscalYear} from={from} to={to} months={args.p_months} query={base}/></Suspense>}
  {!combinedTransport&&<ForemanSawBreakdown value={(report as TransportScorecard &{saw_breakdown?:SawBreakdown|null}).saw_breakdown}/>}
- <Suspense key={base+report.generation} fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar enheter och nyckeltal …</p></section>}>
+ {isYard&&<SortergardenSections rows={yardRows!}/>}
+ {isYard?<details className="panel"><summary><strong>Visa befintliga enhetsdetaljer</strong></summary><Suspense fallback={<p>Hämtar enheter och nyckeltal …</p>}><ForemanDetails db={db} args={args} overview={report} base={base} continuous={continuous} historyTo={historyTo} groupUnits={groupUnits} areaYear={areaYear} hideSoldVehicle={olaView}/></Suspense></details>:<Suspense key={base+report.generation} fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar enheter och nyckeltal …</p></section>}>
   <ForemanDetails db={db} args={args} overview={report} base={base} continuous={continuous} historyTo={historyTo} groupUnits={groupUnits} areaYear={areaYear} hideSoldVehicle={olaView}/>
- </Suspense>
+ </Suspense>}
  <p>{combinedTransport?'Tilldelade enheter för Marcus, Ola och Pierre på de datum ansvaret gäller.':'Endast dina tilldelade enheter och de datum ansvaret gäller.'} Kostnadsfördelningen visas direkt på varje enhetskort. Inga uppgifter kan ändras i denna vy.</p>
  </>}
  </div>;
