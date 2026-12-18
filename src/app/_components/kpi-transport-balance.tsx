@@ -16,6 +16,14 @@ const labels:Record<string,string> = {management:'Arbetsledning',overhead:'Övri
 const costCategories=['personnel','fuel','service_repair','fixed','depreciation','hired','management','overhead','material','tipp_deponi','other','unclassified'];
 const costCategoryOrder=(category:string)=>{const index=costCategories.indexOf(category);return index<0?costCategories.length:index;};
 
+function AreaMarginComparison({label,current,reference}:{label:string;current:number|null;reference:number|null|undefined}) {
+ if(current==null||reference==null)return <><dt>{label}</dt><dd>Underlag saknas</dd></>;
+ const change=Math.round((current-reference)*10)/10;
+ const direction=change>0?'↑':change<0?'↓':'→';
+ const sign=change>0?'+':'';
+ return <><dt>{label}</dt><dd>{direction} {sign}{number.format(change)} pp ({pct(reference)})</dd></>;
+}
+
 function foremanCardStatus(metrics?: TransportMetrics) {
  if(metrics?.result!=null&&metrics.result<0)return 'loss';
  if(metrics?.deviation_pp!=null&&metrics.deviation_pp>=0)return 'on-target';
@@ -43,7 +51,7 @@ function BalanceCard({label,href,metrics,previous,analysis,costBreakdown,foreman
  </article>;
 }
 
-export function TransportBalanceCards({report,prior,base,selectedUnit,selectedGroup,analyses,hideGroups=false,foremanMode=false,groupUnits=false,hideVehicleMetrics=false,dailyTargets,dailyPeriod}:{report:TransportScorecard;prior:TransportScorecard|null;base:string;selectedUnit:string|null;selectedGroup:string|null;analyses?:{units:Record<string,TransportCardAnalysis>;groups:Record<string,TransportCardAnalysis>};hideGroups?:boolean;foremanMode?:boolean;groupUnits?:boolean;hideVehicleMetrics?:boolean;dailyTargets?:Record<string,DailyRevenueTarget>;dailyPeriod?:{from:string;to:string;days:number;workdays:number;vacationDays:number}}) {
+export function TransportBalanceCards({report,prior,base,selectedUnit,selectedGroup,analyses,hideGroups=false,foremanMode=false,groupUnits=false,hideVehicleMetrics=false,dailyTargets,dailyPeriod,areaYear}:{report:TransportScorecard;prior:TransportScorecard|null;base:string;selectedUnit:string|null;selectedGroup:string|null;analyses?:{units:Record<string,TransportCardAnalysis>;groups:Record<string,TransportCardAnalysis>};hideGroups?:boolean;foremanMode?:boolean;groupUnits?:boolean;hideVehicleMetrics?:boolean;dailyTargets?:Record<string,DailyRevenueTarget>;dailyPeriod?:{from:string;to:string;days:number;workdays:number;vacationDays:number};areaYear?:TransportScorecard|null}) {
  const link = (key:string,value:string) => {const p=new URLSearchParams(base);p.set(key,value);return '/kpi/transportledare?'+p;};
  const all=new URLSearchParams(base);all.delete('group');
  const monthlyByUnit=new Map<string|null,Map<string,number>>();
@@ -100,6 +108,8 @@ export function TransportBalanceCards({report,prior,base,selectedUnit,selectedGr
  <p className={styles.areaFilterEmpty}>Inga områden ligger under mål i perioden.</p>
  {Array.from(unitGroups,([group,units])=>{
   const totals=report.groups.find(area=>area.business_group===(group==='Utan verksamhetsområde'?'Ej klassificerat':group));
+  const previousArea=prior?.groups.find(area=>area.business_group===totals?.business_group);
+  const yearArea=areaYear?.groups.find(area=>area.business_group===totals?.business_group);
   const deviation=totals?.deviation_pp;
   const underTarget=deviation!=null&&deviation<0;
   return <details key={group} className={styles.area} data-under-target={underTarget} data-target-status={foremanCardStatus(totals)}>
@@ -112,6 +122,10 @@ export function TransportBalanceCards({report,prior,base,selectedUnit,selectedGr
       <dt>Kostnader</dt><dd>{money(totals.cost)}</dd>
       <dt><strong>Resultat</strong></dt><dd><strong>{money(totals.result)}</strong></dd>
       <dt><strong>Marginal</strong></dt><dd><strong>{pct(totals.margin_percent)}</strong></dd>
+      {foremanMode&&<>
+       <AreaMarginComparison label="Samma period i fjol" current={totals.margin_percent} reference={previousArea?.margin_percent}/>
+       <AreaMarginComparison label={areaYear&&yearArea?`Året hittills t.o.m. ${areaYear.to}`:'Året hittills'} current={totals.margin_percent} reference={yearArea?.margin_percent}/>
+      </>}
      </dl>:group==='Flera verksamhetsområden'?<p>Intäkter och kostnader redovisas i respektive område.</p>:null}
      <span className={styles.areaAction}>
       <span className={styles.areaOpen}>▸ Visa enheter ({units.length})</span>
