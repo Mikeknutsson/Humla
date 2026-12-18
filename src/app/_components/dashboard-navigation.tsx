@@ -63,13 +63,20 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
     {label:'Styrning & Ekonomi',icon:Gauge,links:[
       link('/kpi/budget','Budget & prognos',Gauge,access.manage),
     ]},
-    {label:'Rapporter',icon:FileSpreadsheet,links:[
-      link(withQuery('/kpi/manadsrapport',selection),'Månadsrapport',FileSpreadsheet,access.read,'monthly'),
-      link(internalHref??'/kpi?view=internal','Interna körningar',Truck,access.read,'internal'),
-      link('/kpi/betalningsprognos','Betalningsprognos',FileSpreadsheet,access.manage),
-      link('/kpi/sortergarden/arsrapport','Miljörapport Sortergården',FileText,access.manage),
-      link('/kpi/sortergarden/utfyllnad','Utfyllnad & analysbibliotek',FileText,access.manage),
-      link(paths.delivery,'Leveranskontroll Sortergården',PackageCheck,access.transport),
+    {label:'Rapporter',icon:FileSpreadsheet,links:[],subgroups:[
+      {label:'Ekonomi',icon:BarChart3,links:[
+        link(withQuery('/kpi/manadsrapport',selection),'Månadsrapport',FileSpreadsheet,access.read,'monthly'),
+        link('/kpi/betalningsprognos','Betalningsprognos',FileSpreadsheet,access.manage),
+      ]},
+      {label:'Transport',icon:Truck,links:[
+        link(internalHref??'/kpi?view=internal','Interna körningar',Truck,access.read,'internal'),
+        link(paths.delivery,'Leveranskontroll Sortergården',PackageCheck,access.transport),
+      ]},
+      {label:'Miljö & återvinning',icon:Recycle,links:[
+        link('/kpi/sortergarden/arsrapport','Miljörapport Sortergården',FileText,access.manage),
+        link('/kpi/sortergarden/utfyllnad','Utfyllnad',Construction,access.manage),
+        link('/kpi/sortergarden/utfyllnad/analysbibliotek','Analysbibliotek',BookOpen,access.manage),
+      ]},
     ]},
     {label:'Administration',icon:Settings2,links:[
       link('/kpi/anvandare','Användare & behörigheter',Users,access.owner),
