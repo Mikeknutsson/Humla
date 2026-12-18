@@ -13,7 +13,10 @@ export function KpiBillingBalance({query,costCenters}:{query:string;costCenters:
  useEffect(()=>{
   const element=panel.current;
   if(!element)return;
-  if(typeof IntersectionObserver==='undefined'){setNearViewport(true);return;}
+  if(typeof IntersectionObserver==='undefined'){
+   const timer=window.setTimeout(()=>setNearViewport(true),0);
+   return()=>window.clearTimeout(timer);
+  }
   const observer=new IntersectionObserver(entries=>{
    if(entries.some(entry=>entry.isIntersecting)){setNearViewport(true);observer.disconnect();}
   },{rootMargin:'320px'});
