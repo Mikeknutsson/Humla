@@ -68,6 +68,7 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
       link(internalHref??'/kpi?view=internal','Interna körningar',Truck,access.read,'internal'),
       link('/kpi/betalningsprognos','Betalningsprognos',FileSpreadsheet,access.manage),
       link('/kpi/sortergarden/arsrapport','Miljörapport Sortergården',FileText,access.manage),
+      link('/kpi/sortergarden/utfyllnad','Utfyllnad & analysbibliotek',FileText,access.manage),
       link(paths.delivery,'Leveranskontroll Sortergården',PackageCheck,access.transport),
     ]},
     {label:'Administration',icon:Settings2,links:[
