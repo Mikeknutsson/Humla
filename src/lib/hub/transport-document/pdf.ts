@@ -43,7 +43,11 @@ function wrap(value: string, font: PDFFont, size: number, available: number) {
   return rows;
 }
 
-export async function renderTransportDocument(fields: DocumentFields) {
+export function createTransportDocumentNumber() {
+  return randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
+}
+
+export async function renderTransportDocument(fields: DocumentFields, documentId = createTransportDocumentNumber()) {
   const pdf = await PDFDocument.create();
   const [normal,bold,logo] = await Promise.all([
     pdf.embedFont(StandardFonts.Helvetica),
@@ -52,7 +56,6 @@ export async function renderTransportDocument(fields: DocumentFields) {
   ]);
   const hazardous = fields.waste.some(row => row.code.endsWith('*'));
   const subtitle = hazardous ? 'Farligt avfall' : 'Avfall';
-  const documentId = randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
   let page: PDFPage;
   let y = 0;
 
@@ -225,6 +228,7 @@ export async function renderTransportDocument(fields: DocumentFields) {
     text(number,width-margin-normal.widthOfTextAtSize(number,8),height-41,8,normal,grey);
   });
   pdf.setTitle('Transportdokument – Elleholms Maskin AB');
+  pdf.setSubject('Dokument '+documentId);
   pdf.setAuthor('Elleholms Maskin AB');
   return pdf.save();
 }

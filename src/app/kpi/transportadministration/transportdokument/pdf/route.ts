@@ -1,6 +1,7 @@
 import {transportDocumentAccess} from '@/lib/hub/transport-document/access';
 import {parseTransportDocument} from '@/lib/hub/transport-document/input';
-import {DocumentTextError, renderTransportDocument} from '@/lib/hub/transport-document/pdf';
+import {archiveTransportDocument,generatedArchiveEntry} from '@/lib/hub/transport-document/archive';
+import {createTransportDocumentNumber, DocumentTextError, renderTransportDocument} from '@/lib/hub/transport-document/pdf';
 
 export const runtime = 'nodejs';
 
@@ -23,15 +24,19 @@ export async function POST(request: Request) {
       error instanceof Error ? error.message : 'Kontrollera formuläret.'},{status:400});
   }
   try {
-    const pdf = await renderTransportDocument(fields);
+    const number = createTransportDocumentNumber();
+    const pdf = await renderTransportDocument(fields,number);
+    // Fail closed: no numbered PDF is issued unless its exact bytes have been archived.
+    await archiveTransportDocument(access,generatedArchiveEntry(number,fields),pdf);
     return new Response(new Uint8Array(pdf),{headers:{
       'Content-Type':'application/pdf',
-      'Content-Disposition':'attachment; filename="Transportdokument.pdf"',
+      'Content-Disposition':`attachment; filename="Transportdokument-${number}.pdf"`,
+      'X-Document-Number':number,
       'Cache-Control':'no-store',
     }});
   } catch (error) {
     if (error instanceof DocumentTextError) return Response.json({error:error.message},{status:400});
     console.error('Transportdokument PDF could not be generated',error);
-    return Response.json({error:'PDF:en kunde inte skapas. Försök igen.'},{status:500});
+    return Response.json({error:'PDF:en kunde inte skapas eller sparas i biblioteket. Försök igen.'},{status:500});
   }
 }

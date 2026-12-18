@@ -171,3 +171,5 @@
 .searchOptions p {
   padding: 9px 11px;
 }
+
+.archiveHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
