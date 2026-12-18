@@ -18,6 +18,7 @@ export function dashboardToolGroups(access: DashboardAccess) {
       {href:paths.gravel,label:'Leveransrapport grusmaterial',description:'Sammanställ leveranser av grusmaterial.',icon:FileSpreadsheet,visible:access.waste},
     ]},
     {label:'Återvinning',icon:Recycle,links:[
+      {href:'/kpi/sortergarden/mark-bygg',label:'Mark & Bygg',description:'Skapa månadsunderlag för fakturering och Miljöförbundet.',icon:FileSpreadsheet,visible:access.manage},
       {href:paths.waste,label:'Skapa avfallsrapport',description:'Sammanställ projektets avfall och vågkvitton.',icon:FileSpreadsheet,visible:access.waste},
     ]},
   ].map(group=>({...group,links:group.links.filter(tool=>tool.visible)})).filter(group=>group.links.length>0);
