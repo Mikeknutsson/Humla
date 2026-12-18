@@ -1,7 +1,8 @@
 'use client';
 
 import {useMemo, useRef, useState, type FormEvent} from 'react';
-import {Download, Plus, Trash2} from 'lucide-react';
+import Link from 'next/link';
+import {Archive, Download, Plus, Trash2} from 'lucide-react';
 import {GoogleAddressField, geocodeSwedishAddress, reverseGeocodePoint, type Point} from '@/app/_components/google-address-field';
 import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
 import {elleholms, emptyParty, emptyLocation, emptyWaste, municipalityFor, municipalityOptions, receiverOptions,
@@ -11,6 +12,7 @@ import {formatPartyRegistration} from '@/lib/hub/transport-document/party-regist
 import {SearchField, type Choice} from './search-field';
 import {loadConsignorDetails} from './actions';
 import styles from './workspace.module.css';
+import {transportArchivePath} from '@/lib/hub/transport-document/archive-utils';
 
 function PartyFields({party,onChange,choices,onSelect,savedParty}: {
   party: Party; onChange: (party: Party) => void; choices?: readonly Choice[]; onSelect?: (choice: Choice) => void;
@@ -141,7 +143,7 @@ export function DocumentWorkspace({vehicles,customers,customersFailed,profileNam
   const customerChoices = useMemo(() => customers.map(name => ({value:name,label:name})),[customers]);
   const codes = useMemo(() => wasteChoices(form.date),[form.date]);
   const [exporting,setExporting] = useState(false);
-  const [feedback,setFeedback] = useState<{text: string; error?: boolean}>();
+  const [feedback,setFeedback] = useState<{text: string; error?: boolean; number?:string}>();
   const lastConsignor = useRef<Party>(emptyParty);
   const selectedCustomer = useRef('');
   const lookupVersion = useRef(0);
@@ -197,12 +199,13 @@ export function DocumentWorkspace({vehicles,customers,customersFailed,profileNam
       const link = document.createElement('a');
       link.href = url;
       const reg = form.registration.trim().replace(/[^A-Z0-9-]/gi,'');
-      link.download = ['Transportdokument',form.date,reg].filter(Boolean).join('-')+'.pdf';
+      const number=response.headers.get('x-document-number')??'';
+      link.download = ['Transportdokument',form.date,reg,number].filter(Boolean).join('-')+'.pdf';
       document.body.append(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url),30_000);
-      setFeedback({text:'PDF:en har laddats ner för utskrift och underskrift.'});
+      setFeedback({text:'PDF:en har sparats i biblioteket och laddats ner för underskrift.',number});
     } catch (error) {
       setFeedback({error:true,text:error instanceof Error ? error.message : 'PDF:en kunde inte skapas.'});
     } finally {
@@ -212,7 +215,7 @@ export function DocumentWorkspace({vehicles,customers,customersFailed,profileNam
 
   return <form className={`content ${styles.form}`} onSubmit={download}>
     <section className={`panel ${styles.first}`}>
-      <h2>Körning</h2>
+      <div className={styles.archiveHeading}><h2>Körning</h2><Link href={transportArchivePath} className="secondary"><Archive size={16}/> Dokumentbibliotek</Link></div>
       {vehiclesFailed && <p role="status">Lastbilslistan kunde inte hämtas fullständigt. Du kan skriva registreringsnumret manuellt.</p>}
       <div className={styles.grid}>
         <label>Transportdatum<input type="date" value={form.date} required onChange={event => update('date',event.target.value)}/></label>
@@ -320,7 +323,7 @@ export function DocumentWorkspace({vehicles,customers,customersFailed,profileNam
 
     <div className={styles.actions}>
       <button type="submit" disabled={exporting}><Download size={17}/> {exporting ? 'Skapar PDF…' : 'Ladda ner PDF för underskrift'}</button>
-      {feedback && <span role={feedback.error ? 'alert' : 'status'}>{feedback.text}</span>}
+      {feedback && <span role={feedback.error ? 'alert' : 'status'}>{feedback.text} {feedback.number&&<Link href={transportArchivePath+'?q='+feedback.number}><strong>{feedback.number}</strong></Link>}</span>}
     </div>
   </form>;
 }

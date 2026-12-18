@@ -1,0 +1,26 @@
+.header,.pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.header h2{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.header p{margin:0 0 12px}
+.filters{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:16px 0}
+.filters label,.importForm label{display:grid;gap:5px;font-size:.88rem}
+.filters input,.importForm input:not([type=checkbox]){width:100%;min-height:40px;padding:8px;min-width:0}
+.search{flex:1;min-width:min(100%,260px)}
+.tableWrap{overflow:auto}
+.table{width:100%;border-collapse:collapse;font-size:.9rem}
+.table th,.table td{text-align:left;padding:10px 8px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.table th{white-space:nowrap}
+.table td small{display:block;color:var(--muted);margin-top:5px}
+.number{font-family:ui-monospace,monospace;font-size:.94rem;white-space:nowrap}
+.material{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-width:100px;max-width:230px}
+.actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.actions a{white-space:nowrap}
+.pagination{margin-top:12px}
+.import{margin:12px 0}
+.importForm{margin-top:12px;display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:8px}
+.importForm summary{cursor:pointer;font-weight:600}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin:12px 0}
+.importForm .check{display:flex;align-items:center;gap:8px;margin:12px 0}
+.importForm button{justify-self:start}
+.results{margin:0;padding-left:22px}
+.error,.danger{color:#ef8c8c!important}
+.success{color:var(--green)}
