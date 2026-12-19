@@ -37,3 +37,21 @@
 .meetingDetails dd{margin:0;text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
 .meetingDetails small{display:block;font-weight:400}
 @media(max-width:750px){.meetingDetails{grid-template-columns:1fr}}
+
+.managementCharts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px;margin-top:22px}
+.managementChart{min-width:0;margin:0;padding:16px;border:1px solid #dfe5ec;border-radius:10px}
+.managementChart h3{margin:0;font-size:1.04rem}
+.managementChart p{margin:6px 0;color:#465968;font-size:.85rem}
+.chartHeading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.chartSwitch{display:flex;gap:6px}
+.chartSwitch button{padding:4px 8px;border:1px solid #bbc9ce;border-radius:6px;background:#fff;color:#203542;font:inherit;font-size:.78rem;cursor:pointer}
+.chartSwitch button[aria-pressed=true]{background:#e2f0ea;border-color:#629a83}
+.chartLegend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:6px 0;color:#465968;font-size:.78rem}
+.chartLegend span{display:inline-flex;align-items:center;gap:6px}
+.chartLegend i{width:9px;height:9px;border-radius:2px}
+.chartSvg{display:block;width:100%;height:auto;margin-top:5px}
+.chartStatus{display:flex;align-items:center;min-height:110px}
+.managementChart details{font-size:.82rem;color:#465968}
+.managementChart details table{width:100%;margin-top:5px;border-collapse:collapse}
+.managementChart details th,.managementChart details td{text-align:left;padding:4px;border-bottom:1px solid #dfe5ec}
+@media(max-width:940px){.managementCharts{grid-template-columns:1fr}}
