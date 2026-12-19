@@ -1,6 +1,6 @@
 import {createClient} from '@/lib/supabase/server';
 import {cachedKpiReport} from '@/lib/kpi/report-cache';
-import {managementPeriod,previousManagementPeriod,type ManagementPeriod} from '@/lib/kpi/management-period';
+import {managementPeriod,managementPreset,managementRange,previousManagementPeriod,type ManagementPeriod} from '@/lib/kpi/management-period';
 import {monthlyExcel} from '@/lib/kpi/monthly-report-export';
 import {departmentMonthlyPdf} from '@/lib/kpi/department-monthly-pdf';
 import type {MonthlyTransportReport} from '@/lib/kpi/monthly-report';
@@ -22,9 +22,38 @@ export async function GET(request:Request){
  if(!/^(10|20|30|40|50|60|90)(,(10|20|30|40|50|60|90))*$/.test(costCenter))return Response.json({error:'Ogiltigt kostnadsställe.'},{status:400});
  const filters=Object.fromEntries(['group','unit','vehicle','project'].filter(k=>params.get(k)).map(k=>[k,params.get(k)!]));
  if(JSON.stringify(filters).length>2000)return Response.json({error:'För stort urval.'},{status:400});
+ const load=(p:ManagementPeriod,code:string,selectedFilters:Record<string,string>)=>cachedKpiReport<MonthlyTransportReport>(userId,member.tenant_id,{report:'management-period-v4-personnel-comparison',from:p.from,to:p.to,costCenter:code,filters:selectedFilters},async()=>db.rpc('hub_kpi_management_report_v1',{p_tenant_id:member.tenant_id,p_from:p.from,p_to:p.to,p_cost_center:code,p_filters:selectedFilters}));
+ if(params.get('trend')==='1'&&!format){
+  const [year,month]=period.to.split('-').map(Number);
+  const starts=Array.from({length:6},(_,index)=>new Date(Date.UTC(year,month-6+index,1)));
+  const ranges=starts.filter(first=>first>=new Date(Date.UTC(2001,8,1))).map(first=>{
+   const monthNumber=first.getUTCMonth()+1;
+   const full=managementPreset('month',first.getUTCFullYear()-(monthNumber<9?1:0),monthNumber);
+   return full.to>period.to?managementRange(full.from,period.to):full;
+  });
+  const expectedGeneration=params.get('generation');
+  const expectedRevision=params.get('revision');
+  const points=[];
+  for(let offset=0;offset<ranges.length;offset+=3) {
+   const reports=await Promise.all(ranges.slice(offset,offset+3).map(async range=>({range,result:await load(range,costCenter,filters)})));
+   for(const {range,result} of reports) {
+    const report=result.data;
+    if(report&&(report.generation!==expectedGeneration||String(report.correction_revision??'')!==expectedRevision)){
+     return Response.json({error:'Rapportunderlaget har uppdaterats. Hämta månadsrapporten igen.'},{status:409});
+    }
+    const resultMetric=report?.month.metrics.find(entry=>entry.key==='result');
+    const utilizationMetric=report?.month.metrics.find(entry=>entry.key==='vehicle_utilization');
+    points.push({from:range.from,to:range.to,
+     result:resultMetric?.status==='missing'?null:resultMetric?.value??null,
+     resultPartial:resultMetric?.status==='partial',
+     utilization:utilizationMetric?.status==='missing'?null:utilizationMetric?.value??null,
+     unavailable:!report});
+   }
+  }
+  return Response.json({points},{headers:{'Cache-Control':'private, no-store'}});
+ }
  const loadComparable=async(code:string,selectedFilters:Record<string,string>)=>{
-  const load=(p:ManagementPeriod)=>cachedKpiReport<MonthlyTransportReport>(userId,member.tenant_id,{report:'management-period-v4-personnel-comparison',from:p.from,to:p.to,costCenter:code,filters:selectedFilters},async()=>db.rpc('hub_kpi_management_report_v1',{p_tenant_id:member.tenant_id,p_from:p.from,p_to:p.to,p_cost_center:code,p_filters:selectedFilters}));
-  const [current,previous]=await Promise.all([load(period),load(previousManagementPeriod(period))]);
+  const [current,previous]=await Promise.all([load(period,code,selectedFilters),load(previousManagementPeriod(period),code,selectedFilters)]);
   if(current.data&&previous.data&&current.data.generation!==previous.data.generation)return {data:null,error:{code:'GENERATION_CHANGED',message:'Underlaget uppdaterades under hämtningen. Hämta rapporten igen.'}};
   return current.data?{...current,data:{...current.data,previous:previous.data?{period:previous.data.period,month:previous.data.month,ytd:previous.data.ytd}:null,previous_available:!!previous.data}}:current;
  };
