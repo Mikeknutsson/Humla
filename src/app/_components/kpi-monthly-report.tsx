@@ -65,7 +65,7 @@ export function KpiMonthlyReport({query}:{query:string}){
  const [showDetails,setShowDetails] = useState(false);
  const [period,setPeriod]=useState<ManagementPeriod>(()=>{try{return managementPeriod(initial);}catch{return managementPreset('month',currentYear,today.month);}});
  const [center,setCenter]=useState(initial.get('cost_center')||'20,30'),[preset,setPreset]=useState(initial.has('report_from')?'custom':'month'),[selectedYear,setSelectedYear]=useState(period.fiscalYear),[selectedMonth,setSelectedMonth]=useState(period.month),[exporting,setExporting]=useState(false);
- const [metricChoices,setMetricChoices]=useState<Record<string,OperatingKey[]>>({});
+ const [metricChoices,setMetricChoices]=useState<Record<string,readonly OperatingKey[]>>({});
  const activeOperating=metricChoices[center]??departmentMetrics[center]??[];
  useEffect(()=>{
   let active=true;
