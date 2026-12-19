@@ -55,3 +55,14 @@
 .managementChart details table{width:100%;margin-top:5px;border-collapse:collapse}
 .managementChart details th,.managementChart details td{text-align:left;padding:4px;border-bottom:1px solid #dfe5ec}
 @media(max-width:940px){.managementCharts{grid-template-columns:1fr}}
+
+.metricSettings{margin:0 0 16px;color:#465968}
+.metricSettings summary{cursor:pointer}
+.metricSettings>div{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:8px}
+.metricSettings label{display:flex;align-items:center;gap:6px}
+.companyTable{margin-top:24px}
+.companyTable td small{display:block;color:#465968;font-size:.78rem}
+.companyTable td,.companyTable th{font-variant-numeric:tabular-nums}
+.companyTable tbody tr[data-unclassified=true]>*{background:#fff7e2}
+.companyTable tfoot>*{font-weight:700}
+.companyFooter{font-size:.875rem;color:#465968;line-height:1.55}
