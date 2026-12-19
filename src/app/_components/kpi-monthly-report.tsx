@@ -157,7 +157,7 @@ export function KpiMonthlyReport({query}:{query:string}){
   </div>
   {sortergardRevenue.length>0&&<section aria-label="Sortergårdens intäkter">
    <h3>Sortergårdens intäkter</h3>
-   <p>Belopp och andel av Sortergårdens intäkter i urvalet.</p>
+   <p>Externa uppdrag omfattar extern krossning samt lastning och lossning med hjullastare åt externa kunder. Andelen avser Sortergårdens intäkter i urvalet.</p>
    {table('Sortergårdens intäkter',sortergardRevenue)}
   </section>}
   <KpiManagementCharts query={reportQuery} report={report} comparison={headlineRows} allowUtilization={activeOperating.includes('vehicle_utilization')}/>
