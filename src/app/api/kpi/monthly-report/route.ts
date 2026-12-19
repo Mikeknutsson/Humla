@@ -8,13 +8,22 @@ export const runtime='nodejs';export const maxDuration=120;
 export async function GET(request:Request){
  const db=await createClient();const {data:claims,error:authError}=await db.auth.getClaims();const userId=claims?.claims?.sub;
  if(authError||!userId)return Response.json({error:'Inloggning krävs.'},{status:401});
- const {data:member,error:memberError}=await db.from('hub_tenant_members').select('tenant_id').eq('user_id',userId).eq('status','active').limit(1).maybeSingle();
+ const {data:member,error:memberError}=await db.from('hub_tenant_members') .select('tenant_id,role').eq('user_id',userId).eq('status','active').limit(1).maybeSingle();
  if(memberError||!member)return Response.json({error:'Arbetsyta saknas.'},{status:403});
  const {data:allowed,error:permissionError}=await db.rpc('hub_has_permission',{p_tenant_id:member.tenant_id,p_permission:'kpi.read'});
  if(permissionError||!allowed)return Response.json({error:'KPI-behörighet krävs.'},{status:403});
  const params=new URL(request.url).searchParams;
  let period:ManagementPeriod;
  try{period=managementPeriod(params);}catch(e){return Response.json({error:e instanceof Error?e.message:'Välj en giltig period.'},{status:400});}
+
+ if(params.get('company')==='1'){
+  if(member.role!=='owner')return Response.json({error:'Behörighet till VD-vyn saknas.'},{status:403});
+  const previous=previousManagementPeriod(period);
+  const result=await cachedKpiReport(userId,member.tenant_id,{report:'company-review-v1',from:period.from,to:period.to},async()=>
+   db.rpc('hub_kpi_company_review_v1',{p_tenant_id:member.tenant_id,p_from:period.from,p_to:period.to,p_previous_from:previous.from,p_previous_to:previous.to}));
+  if(result.error||!result.data)return Response.json({error:'Bolagsunderlaget kunde inte hämtas.'},{status:503});
+  return Response.json(result.data,{headers:{'Cache-Control':'private, no-store'}});
+ }
 
  const format=params.get('format');if(format&&!['xlsx','pdf'].includes(format))return Response.json({error:'Ogiltigt exportformat.'},{status:400});
  const costCenter=params.get('cost_center')?.trim()||'30';
