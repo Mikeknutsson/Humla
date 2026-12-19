@@ -11,3 +11,29 @@
 .reviewGrid>div{background:#f7f9fa;border-radius:8px;padding:10px;display:grid;gap:4px}
 .reviewGrid span{font-weight:600;color:#205943}.reviewGrid span[data-tone='review']{color:#7a5114}
 .review p{font-size:.875rem;margin:6px 0}.review a{display:inline-block;margin-left:10px}
+
+.brief{padding:clamp(16px,3vw,34px);margin-bottom:20px;border:1px solid #dfe5ec;border-radius:14px;background:#fff;color:#142635}
+.briefHeader,.presentationHeader{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 24px;flex-wrap:wrap}
+.briefHeader h2,.presentationHeader h2{margin:0;font-size:clamp(1.2rem,2.4vw,2rem)}
+.briefHeader p,.briefHeader span{margin:6px 0;color:#465968;font-size:.95rem}
+.headlines{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:24px}
+.headline{min-width:0;background:#f3f6f7;border-radius:10px;padding:clamp(14px,2.4vw,30px)}
+.headline:nth-child(3){background:#e8f3ee}
+.headline h3{margin:0;font-size:clamp(1rem,1.4vw,1.25rem)}
+.headline strong{display:block;font-size:clamp(1.25rem,3vw,3rem);margin:.35em 0;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.headline span,.briefNotes{color:#465968;font-size:.9rem}
+.briefNotes{margin:16px 0 0;padding-left:1.2em}
+.presentation{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:clamp(16px,4vw,54px);box-sizing:border-box;border:0;background:#f1f5f5;color:#142635;overflow:auto}
+.presentationHeader{margin-bottom:22px}
+.presentation .brief{margin-top:24px}
+@media(max-width:750px){.headlines{grid-template-columns:1fr}}
+
+.headline small{display:block;color:#465968;font-size:.81rem;margin-top:8px}
+.meetingDetails{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:22px}
+.meetingDetails>section{border-top:1px solid #dfe5ec;padding-top:14px}
+.meetingDetails h3{margin:0 0 8px;font-size:1.04rem}
+.meetingDetails dl,.meetingDetails p{margin:0;color:#465968;font-size:.9rem}
+.meetingDetails dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:5px 0}
+.meetingDetails dd{margin:0;text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
+.meetingDetails small{display:block;font-weight:400}
+@media(max-width:750px){.meetingDetails{grid-template-columns:1fr}}
