@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {useFormStatus} from 'react-dom';
-import {basePermissions,basesFor,dashboardFeatures,featureCode, type BaseCode, type FeatureId} from '@/lib/hub/dashboard-features';
+import {basePermissions,basesFor,basePermissionState,dashboardFeatures,featureCode,featureRequirements, type BaseCode, type FeatureId} from '@/lib/hub/dashboard-features';
 import styles from './member-access-editor.module.css';
 
 export type MemberAccess={permissions:Partial<Record<BaseCode,boolean>>;overrides:Record<string,boolean>};
@@ -16,6 +16,7 @@ export function MemberAccessEditor({userId,role,initial,action}:{userId:string;r
   const overrides={...initial.overrides,...changes};
   const base=basesFor(role,current,overrides);
   const isAllowed=(id:FeatureId)=>overrides[featureCode(id)]!==false;
+  const effectiveCount=basePermissions.filter(p=>basePermissionState(p.code,current,overrides).effective).length;
   const count=dashboardFeatures.filter(f=>base[f.base]&&isAllowed(f.id)).length;
   function setBase(code:BaseCode,value:boolean){
     setChanges(prev=>{
@@ -37,15 +38,34 @@ export function MemberAccessEditor({userId,role,initial,action}:{userId:string;r
   return <form action={action} className={styles.editor}>
     <input type="hidden" name="id" value={userId}/>
     <input type="hidden" name="changes" value={JSON.stringify(changes)}/>
-    <div className={styles.heading}><div><h3>Åtkomst till Humla</h3><span>{count} av {dashboardFeatures.length} funktioner tillgängliga</span></div></div>
-    <details className={styles.base}><summary>Grundbehörigheter till data</summary>
-      <p>Aktivera en grundbehörighet om en funktion är gråmarkerad. Dessa rättigheter styr tillgången till gemensamma data i Hubben och kan ge åtkomst till flera funktioner. Områdestilldelningar hanteras separat.</p>
-      <div className={styles.baseGrid}>{basePermissions.map(p=><label key={p.code} className={styles.baseOption}>
-        <input type="checkbox" checked={!!current[p.code]} onChange={e=>setBase(p.code,e.target.checked)}/>
-        <span><strong>{p.label}</strong><small>{p.description}</small></span>
-      </label>)}</div>
-    </details>
-    <p className={styles.help}>Kryssa i funktioner som användaren ska kunna öppna i Humla. Avmarkerade funktioner döljs i menyn och spärras vid direkt navigering. Gemensamma data följer grundbehörigheten ovan.</p>
+    <div className={styles.heading}>
+      <div><h3>Behörigheter för användaren</h3><span>{effectiveCount} av {basePermissions.length} grundbehörigheter aktiva · {count} av {dashboardFeatures.length} funktioner tillgängliga</span></div>
+      <Save dirty={!!Object.keys(changes).length}/>
+    </div>
+    <section className={styles.base} aria-label="Grundbehörigheter">
+      <div className={styles.sectionHeading}><h3>1. Grundbehörigheter – datarättigheter</h3><span className={styles.dataBadge}>Styr åtkomst i Hubben</span></div>
+      <p>Här bestämmer du vilken gemensam data användaren får läsa och ändra. Kryssrutorna ger eller tar bort grundbehörigheten för just den här användaren.</p>
+      <div className={styles.baseGrid}>{basePermissions.map(p=>{
+        const state=basePermissionState(p.code,current,overrides);
+        const isInherited=!!state.inherited;
+        const showEffective=state.canDenyInheritance&&isInherited;
+        const checked=showEffective||state.direct;
+        const label=isInherited?'Ingår via '+state.inherited:state.effective?(state.individuallySet?'Individuellt tillåten':'Tillåten via profil'):(state.individuallySet?'Individuellt spärrad':'Ej tilldelad');
+        const kind=p.code==='kpi.manage'||p.code==='transport.workspace.manage'?'Läsa & ändra':p.code==='kpi.read'||p.code==='fleet.read'?'Läsa':'Använda';
+        return <div key={p.code} className={styles.baseCard} data-active={state.effective}>
+          <div className={styles.baseCardMeta}><span>{kind}</span><span className={state.effective?styles.activeStatus:styles.inactiveStatus}>{state.effective?'Aktiv':'Inaktiv'}</span></div>
+          <label className={styles.baseOption}>
+            <input id={userId+'-'+p.code} type="checkbox" checked={checked} onChange={e=>setBase(p.code,e.target.checked)}/>
+            <span><strong>{p.label}</strong><small>{p.description}</small></span>
+          </label>
+          <div className={styles.source}>{label}</div>
+          {isInherited&&!state.canDenyInheritance&&<small className={styles.inheritance}>Kryssrutan styr direkt tilldelning. Den ärvda åtkomsten finns kvar så länge den överordnade rättigheten är aktiv.</small>}
+          {showEffective&&<small className={styles.inheritance}>Avmarkera för att spärra viktberäkningar trots ärvd transportbehörighet.</small>}
+        </div>;
+      })}</div>
+    </section>
+    <div className={styles.sectionHeading}><h3>2. Funktioner i Humla</h3><span>{count} tillgängliga</span></div>
+    <p className={styles.help}>Välj sedan vilka sidor och verktyg användaren får öppna. En grå funktion visar vilken grundbehörighet eller profil som behövs. Gemensam data följer grundbehörigheterna ovan, även om en enskild sida döljs.</p>
     <div className={styles.groups}>{groups.map(group=>{
       const features=dashboardFeatures.filter(f=>f.group===group);
       const enabled=features.filter(f=>base[f.base]);
@@ -55,7 +75,7 @@ export function MemberAccessEditor({userId,role,initial,action}:{userId:string;r
         {!!enabled.length&&<div className={styles.groupActions}><button type="button" onClick={()=>setFeatures(enabled.map(f=>f.id),true)}>Markera alla</button><button type="button" onClick={()=>setFeatures(enabled.map(f=>f.id),false)}>Rensa alla</button></div>}
         {features.map(f=><label key={f.id} className={base[f.base]?styles.option:styles.disabledOption}>
           <input type="checkbox" disabled={!base[f.base]} checked={base[f.base]&&isAllowed(f.id)} onChange={e=>setFeatures([f.id],e.target.checked)}/>
-          <span>{f.label}{!base[f.base]&&<small>{f.base==='route'||f.base==='foreman'?'Kräver en kompatibel användarprofil':'Grundbehörighet saknas'}</small>}</span>
+          <span>{f.label}{!base[f.base]&&<small>{featureRequirements[f.base]}</small>}</span>
         </label>)}
       </section>;
     })}</div>
