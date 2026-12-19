@@ -5,6 +5,7 @@ import {fiscalMonths,monthLabels,stockholmToday} from '@/lib/kpi/period';
 import {managementPeriod,managementPreset,managementRange,type ManagementPeriod} from '@/lib/kpi/management-period';
 import {monthlyValue,monthlyReportMetrics,monthlyComparisonSections,monthlyUnitComparisons,monthlyOverview,monthlyAccountingStatus,monthlyCoverageNote,type MonthlyComparisonRow,type MonthlyTransportReport,type TransportPeriodReport} from '@/lib/kpi/monthly-report';
 import styles from './kpi-monthly-report.module.css';
+import {KpiManagementCharts} from './kpi-management-charts';
 const departments = [
  ['10','Entreprenad'],['20','Sortergården'],['30','Transport'],['40','Verkstad'],
  ['50','Fastigheter'],['60','Skåne'],['90','Övrigt'],
@@ -101,6 +102,7 @@ export function KpiMonthlyReport({query}:{query:string}){
     </article>;
    })}
   </div>
+  <KpiManagementCharts query={reportQuery} report={report} comparison={headlineRows}/>
   <div className={styles.meetingDetails}>
    <section aria-label="Utveckling hittills i år"><h3>Utveckling hittills i år</h3>
     <dl>{headlineRows.filter(row=>row.label!=='Kostnader').map(row=>{
