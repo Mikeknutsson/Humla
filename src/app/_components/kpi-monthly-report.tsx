@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {fiscalMonths,monthLabels,stockholmToday} from '@/lib/kpi/period';
 import {managementPeriod,managementPreset,managementRange,type ManagementPeriod} from '@/lib/kpi/management-period';
-import {monthlyValue,monthlyChange,monthlyReportMetrics,monthlyComparisonSections,monthlyUnitComparisons,monthlyOverview,monthlyAccountingStatus,monthlyCoverageNote,type MonthlyComparisonRow,type MonthlyTransportReport,type TransportPeriodReport} from '@/lib/kpi/monthly-report';
+import {monthlyValue,monthlyChange,monthlyReportMetrics,monthlyComparisonSections,monthlyUnitComparisons,monthlyOverview,monthlySortergardRevenue,monthlyAccountingStatus,monthlyCoverageNote,type MonthlyComparisonRow,type MonthlyTransportReport,type TransportPeriodReport} from '@/lib/kpi/monthly-report';
 import styles from './kpi-monthly-report.module.css';
 import {KpiManagementCharts} from './kpi-management-charts';
 const departments = [
@@ -96,6 +96,7 @@ export function KpiMonthlyReport({query}:{query:string}){
  const reportQuery=scope.toString();
  const report=loaded?.query===reportQuery?loaded.data:null;
  const overview=report?monthlyOverview(report):[];
+ const sortergardRevenue=report?monthlySortergardRevenue(report):[];
  const headlineRows=overview.flatMap((row,index)=>{
   const label=['Intäkter',null,'Kostnader','Operativt resultat'][index];
   return label?[{...row,label,note:''}]:[];
@@ -124,7 +125,7 @@ export function KpiMonthlyReport({query}:{query:string}){
  function selectPeriod(form:FormData){try{const next=preset==='custom'?managementRange(String(form.get('from')),String(form.get('to'))):managementPreset(preset,selectedYear,selectedMonth);const code=String(form.get('center'));setPeriod(next);setCenter(code);setError('');const p=new URLSearchParams(window.location.search);for(const key of ['report_month','period_mode','as_of'])p.delete(key);p.set('report_from',next.from);p.set('report_to',next.to);p.set('fiscal_year',String(next.fiscalYear));p.set('months',next.months.join(','));p.set('from',next.from);p.set('to',next.to);p.set('cost_center',code);window.history.replaceState(null,'','/kpi/manadsrapport?'+p);}catch(e){setError(e instanceof Error?e.message:'Ogiltig period.');}}
  async function download(format:'pdf'|'xlsx'){setExporting(true);try{const response=await fetch('/api/kpi/monthly-report?'+reportQuery+'&format='+format+'&variant=ledning');if(!response.ok)throw Error((await response.json()).error);const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=`humla-ledningsrapport-${period.from}-${period.to}.${format}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setError(e instanceof Error?e.message:'Exporten misslyckades.');}finally{setExporting(false);}}
  async function uploadReference(form:FormData){setExporting(true);setError('');try{const response=await fetch('/api/kpi/monthly-report/reference',{method:'POST',body:form});const data=await response.json();if(!response.ok)throw Error(data.error);const next=managementRange(data.from,data.to);setPeriod(next);setSelectedYear(next.fiscalYear);setSelectedMonth(next.month);setCenter(data.cost_center);setPreset('custom');setDetailFilters({});cache.current.clear();setRetry(v=>v+1);const p=new URLSearchParams({report_from:next.from,report_to:next.to,cost_center:data.cost_center});window.history.replaceState(null,'','/kpi/manadsrapport?'+p);}catch(e){setError(e instanceof Error?e.message:'Bokföringsunderlaget kunde inte sparas.');}finally{setExporting(false);}}
- function table(title:string,rows:MonthlyComparisonRow[]){return <div className={styles.table}><table aria-label={title}><thead><tr><th>Nyckeltal</th><th>Vald period</th><th>Hittills i år</th><th>Samma period i fjol</th><th>Hittills i fjol</th><th>Förändring period</th><th>Förändring hittills i år</th></tr></thead><tbody>{rows.map(row=><tr key={row.label}><th scope="row">{row.label}</th>{row.values.map((v,i)=><td key={i}>{monthlyValue(v,row.unit)}</td>)}<td><Comparison current={row.values[0]} previous={row.values[2]} unit={row.unit}/></td><td><Comparison current={row.values[1]} previous={row.values[3]} unit={row.unit}/></td></tr>)}</tbody></table></div>;}
+ function table(title:string,rows:MonthlyComparisonRow[]){return <div className={styles.table}><table aria-label={title}><thead><tr><th>Nyckeltal</th><th>Vald period</th><th>Hittills i år</th><th>Samma period i fjol</th><th>Hittills i fjol</th><th>Förändring period</th><th>Förändring hittills i år</th></tr></thead><tbody>{rows.map(row=><tr key={row.label}><th scope="row">{row.label}</th>{row.values.map((v,i)=><td key={i}>{monthlyValue(v,row.unit)}{row.shares?.[i]!=null&&<small> · {monthlyValue(row.shares[i],'%')}</small>}</td>)}<td><Comparison current={row.values[0]} previous={row.values[2]} unit={row.unit}/></td><td><Comparison current={row.values[1]} previous={row.values[3]} unit={row.unit}/></td></tr>)}</tbody></table></div>;}
  const periodForm=<form className={styles.toolbar} onSubmit={e=>{e.preventDefault();selectPeriod(new FormData(e.currentTarget));}}>
  <label>Verksamhetsår<select value={selectedYear} onChange={e=>setSelectedYear(Number(e.target.value))}>{[...new Set([selectedYear,...Array.from({length:7},(_,i)=>currentYear-i)])].sort((a,b)=>b-a).map(y=><option key={y} value={y}>{y}/{y+1}</option>)}</select></label>
  <label>Period<select value={preset} onChange={e=>setPreset(e.target.value)}>{[['month','Månad'],['q1','Kvartal 1 · sep–nov'],['q2','Kvartal 2 · dec–feb'],['q3','Kvartal 3 · mar–maj'],['q4','Kvartal 4 · jun–aug'],['ytd','Hittills i år'],['year','Hela verksamhetsåret'],['custom','Eget datumintervall']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
@@ -154,6 +155,11 @@ export function KpiMonthlyReport({query}:{query:string}){
     </article>;
    })}
   </div>
+  {sortergardRevenue.length>0&&<section aria-label="Sortergårdens intäkter">
+   <h3>Sortergårdens intäkter</h3>
+   <p>Belopp och andel av Sortergårdens intäkter i urvalet.</p>
+   {table('Sortergårdens intäkter',sortergardRevenue)}
+  </section>}
   <KpiManagementCharts query={reportQuery} report={report} comparison={headlineRows} allowUtilization={activeOperating.includes('vehicle_utilization')}/>
   <div className={styles.meetingDetails}>
    <section aria-label="Utveckling hittills i år"><h3>Utveckling hittills i år</h3>
