@@ -18,6 +18,7 @@ import {NextProjectImport} from "./next-project-import";
 import overviewStyles from './kpi-overview.module.css';
 import {DashboardSidebar} from './dashboard-sidebar';
 import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
+import {featureForRequest,featureVisible} from '@/lib/hub/dashboard-features';
 import {KpiWorkspace,KpiSidebarToggle} from './kpi-workspace';
 import workspaceStyles from './kpi-workspace.module.css';
 import { KpiMonthPeriod } from "./kpi-month-period";
@@ -171,6 +172,9 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
   const view=financialView?(liveQuery.get('view')==='overview'?'overview':'kpi'):initialView;
   function switchFinancialView(event:React.MouseEvent<HTMLAnchorElement>) {
     if(!financialView||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    const target=new URL(event.currentTarget.href);
+    const feature=featureForRequest(target.pathname,target.searchParams);
+    if(feature&&!featureVisible(navigationAccess,feature))return; // Server guard handles denied navigation.
     event.preventDefault();
     window.history.pushState(null,'',event.currentTarget.href);
   }
@@ -418,10 +422,10 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
           </Link>)}
         </section>
         <nav className={overviewStyles.shortcuts} aria-label="Genvägar från översikten">
-          <Link className="secondary" prefetch={false} href={kpiHref("kpi")} onClick={switchFinancialView}>Enhetsuppföljning <ChevronRight size={15}/></Link>
+          {featureVisible(navigationAccess,"units")&&<Link className="secondary" prefetch={false} href={kpiHref("kpi")} onClick={switchFinancialView}>Enhetsuppföljning <ChevronRight size={15}/></Link>}
           <a className="secondary" href="#faktureringsbalans">Faktureringsbalans <ChevronRight size={15}/></a>
-          <Link className="secondary" prefetch={false} href={`/kpi/manadsrapport?${periodQuery}`}>Månadsrapport <ChevronRight size={15}/></Link>
-          <Link className="secondary" prefetch={false} href={kpiHref("review")}>Granskning <ChevronRight size={15}/></Link>
+          {featureVisible(navigationAccess,"monthly")&&<Link className="secondary" prefetch={false} href={`/kpi/manadsrapport?${periodQuery}`}>Månadsrapport <ChevronRight size={15}/></Link>}
+          {featureVisible(navigationAccess,"review")&&<Link className="secondary" prefetch={false} href={kpiHref("review")}>Granskning <ChevronRight size={15}/></Link>}
         </nav>
         <KpiMonthChart points={overviewMonthly} query={periodQuery}/>
         <div id="faktureringsbalans" className={overviewStyles.anchor}><KpiBillingBalance key={periodQuery} query={periodQuery} costCenters={dashboard.cost_centers??[]}/></div>

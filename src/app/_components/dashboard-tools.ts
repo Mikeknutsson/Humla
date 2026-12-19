@@ -1,5 +1,6 @@
 import {Calculator, ClipboardCheck, Database, FileSpreadsheet, FileText, PackageCheck, Recycle, Route, Scale, Truck} from 'lucide-react';
 import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
+import {featureForRequest,featureVisible} from '@/lib/hub/dashboard-features';
 import {transportPaths as paths} from '@/lib/kpi/transport-paths';
 
 export function dashboardToolGroups(access: DashboardAccess) {
@@ -20,5 +21,5 @@ export function dashboardToolGroups(access: DashboardAccess) {
     {label:'Återvinning',icon:Recycle,links:[
       {href:paths.waste,label:'Skapa avfallsrapport',description:'Sammanställ projektets avfall och vågkvitton.',icon:FileSpreadsheet,visible:access.waste},
     ]},
-  ].map(group=>({...group,links:group.links.filter(tool=>tool.visible)})).filter(group=>group.links.length>0);
+  ].map(group=>({...group,links:group.links.filter(tool=>{const feature=featureForRequest(tool.href,new URLSearchParams());return tool.visible&&(!feature||featureVisible(access,feature));})})).filter(group=>group.links.length>0);
 }
