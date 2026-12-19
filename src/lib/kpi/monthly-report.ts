@@ -82,3 +82,15 @@ export function monthlyCoverageNote(period:TransportPeriodReport) {
  if(!requested||coverage.revenue_months>=requested&&coverage.cost_months>=requested)return null;
  return `Månader med intäktsunderlag ${coverage.revenue_months} av ${requested}. Månader med kostnadsunderlag ${coverage.cost_months} av ${requested}.`;
 }
+
+const changeNumber=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:0,signDisplay:'exceptZero'});
+const changeDecimal=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:1,signDisplay:'exceptZero'});
+export function monthlyChange(current:number|null|undefined,previous:number|null|undefined,unit:string) {
+ if(current==null||previous==null||!Number.isFinite(current)||!Number.isFinite(previous))return null;
+ const difference=current-previous;
+ if(unit==='%')return {amount:changeDecimal.format(difference)+' procentenheter',percent:null};
+ return {
+  amount:changeNumber.format(difference)+' '+unit,
+  percent:previous>0?changeDecimal.format(difference/previous*100)+' %':null,
+ };
+}
