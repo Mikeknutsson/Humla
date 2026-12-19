@@ -79,6 +79,8 @@ export function KpiMonthlyReport({query}:{query:string}){
  <label>Avdelning<select name="center" key={center} defaultValue={center}><option value="20,30">Transport + Sortergården</option><option value="20,30,40">Transport + Sortergården + Verkstad</option>{departments.map(([code,name])=><option key={code} value={code}>{code} – {name}</option>)}</select></label><button className="primary" type="submit">Visa rapport</button>
  </form>;
  const coverage=report?monthlyCoverageNote(report.month):null;
+ const partialMetrics=report?.month.metrics.filter(metric=>metric.status==='partial'&&['revenue','result','diesel_share'].includes(metric.key))??[];
+ const utilization=periodMetric(report?.month,'vehicle_utilization');
  const comparisonMissing=report&&!report.previous_available;
  const status=error?<p role="alert">{error} <button type="button" className="secondary" onClick={()=>{cache.current.delete(reportQuery);setRetry(v=>v+1);}}>Försök igen</button></p>
   :!report?<p role="status">Hämtar rapport från Hubben…</p>:null;
@@ -110,8 +112,10 @@ export function KpiMonthlyReport({query}:{query:string}){
     {accountingDeviations.length>0?<dl>{accountingDeviations.map(({label,value})=><div key={label}><dt>{label}</dt><dd>{numberFormat.format(value!)} kr</dd></div>)}</dl>:<p>{accounting?.label}</p>}
    </section>
   </div>
-  {(coverage||comparisonMissing||report.reconciliation?.status==='needs_review'||Object.keys(detailFilters).length>0)&&<ul className={styles.briefNotes}>
+  {(coverage||comparisonMissing||partialMetrics.length>0||(utilization!=null&&utilization>100)||report.reconciliation?.status==='needs_review'||Object.keys(detailFilters).length>0)&&<ul className={styles.briefNotes}>
    {coverage&&<li>{coverage}</li>}
+   {partialMetrics.length>0&&<li>Ofullständigt underlag för {partialMetrics.map(metric=>({'revenue':'intäkter','result':'resultat','diesel_share':'bränsleandel'}[metric.key])).join(', ')}.</li>}
+   {utilization!=null&&utilization>100&&<li>Rapporterad fordonstid överstiger beräknad vardagskapacitet. Kontrollera kapacitetsunderlaget.</li>}
    {comparisonMissing&&<li>Jämförelseunderlag för föregående år saknas.</li>}
    {report.reconciliation?.status==='needs_review'&&<li>Intäkter och resultat är preliminära medan Workify stäms av.</li>}
    {Object.keys(detailFilters).length>0&&<li>Visar ett filtrerat urval inom avdelningen.</li>}
