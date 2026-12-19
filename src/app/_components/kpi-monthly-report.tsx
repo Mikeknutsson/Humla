@@ -3,10 +3,34 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {fiscalMonths,monthLabels,stockholmToday} from '@/lib/kpi/period';
 import {managementPeriod,managementPreset,managementRange,type ManagementPeriod} from '@/lib/kpi/management-period';
-import {monthlyValue,monthlyReportMetrics,monthlyComparisonSections,monthlyUnitComparisons,monthlyOverview,monthlyAccountingStatus,monthlyCoverageNote,type MonthlyComparisonRow,type MonthlyTransportReport} from '@/lib/kpi/monthly-report';
+import {monthlyValue,monthlyReportMetrics,monthlyComparisonSections,monthlyUnitComparisons,monthlyOverview,monthlyAccountingStatus,monthlyCoverageNote,type MonthlyComparisonRow,type MonthlyTransportReport,type TransportPeriodReport} from '@/lib/kpi/monthly-report';
 import styles from './kpi-monthly-report.module.css';
+const departments = [
+ ['10','Entreprenad'],['20','Sortergården'],['30','Transport'],['40','Verkstad'],
+ ['50','Fastigheter'],['60','Skåne'],['90','Övrigt'],
+] as const;
+const centerName=(code:string)=>departments.find(([id])=>id===code)?.[1]??`KST ${code}`;
+
+const numberFormat=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:1,signDisplay:'exceptZero'});
+function comparisonDelta(value:number|null|undefined,previous:number|null|undefined,unit:string){
+ if(value==null||previous==null||!Number.isFinite(value)||!Number.isFinite(previous))return null;
+ return `${numberFormat.format(value-previous)} ${unit==='%'?'procentenheter':unit}`;
+}
+function periodMetric(period:TransportPeriodReport|undefined,key:string){
+ const metric=period?.metrics.find(item=>item.key===key);
+ return metric?.status==='missing'?null:metric?.value;
+}
+const operatingMetrics=[
+ {key:'vehicle_utilization',label:'Beläggningsgrad fordon',unit:'%',note:'Rapporterad fordonstid av beräknad kapacitet'},
+ {key:'diesel_share',label:'Bränsleandel',unit:'%',note:'Bränslekostnad av intäkter'},
+ {key:'cost_per_worked_hour',label:'Fordonskostnad per timme',unit:'kr/h',note:'Fordon med rapporterade timmar'},
+] as const;
+
 export function KpiMonthlyReport({query}:{query:string}){
  const initial=new URLSearchParams(query),today=stockholmToday(),currentYear=today.month>=9?today.year:today.year-1;
+ const dialog = useRef<HTMLDialogElement>(null);
+ const [presenting,setPresenting] = useState(false);
+ const [showDetails,setShowDetails] = useState(false);
  const [period,setPeriod]=useState<ManagementPeriod>(()=>{try{return managementPeriod(initial);}catch{return managementPreset('month',currentYear,today.month);}});
  const [center,setCenter]=useState(initial.get('cost_center')||'20,30'),[preset,setPreset]=useState(initial.has('report_from')?'custom':'month'),[selectedYear,setSelectedYear]=useState(period.fiscalYear),[selectedMonth,setSelectedMonth]=useState(period.month),[exporting,setExporting]=useState(false);
  const year=period.fiscalYear,month=period.month;
@@ -18,6 +42,20 @@ export function KpiMonthlyReport({query}:{query:string}){
  const reportQuery=scope.toString();
  const report=loaded?.query===reportQuery?loaded.data:null;
  const overview=report?monthlyOverview(report):[];
+ const headlineRows=overview.flatMap((row,index)=>{
+  const label=['Intäkter',null,'Kostnader','Operativt resultat'][index];
+  return label?[{...row,label,note:''}]:[];
+ });
+ const operatingRows=report?operatingMetrics.map(metric=>({
+  ...metric,
+  values:[periodMetric(report.month,metric.key),periodMetric(report.ytd,metric.key),periodMetric(report.previous?.month,metric.key),periodMetric(report.previous?.ytd,metric.key)],
+ })):[];
+ const accountingBasis=report?.month.accounting_basis;
+ const accountingDeviations=[
+  {label:'Intäkter mot bokföringen',value:accountingBasis?.revenue_difference},
+  {label:'Kostnader mot bokföringen',value:accountingBasis?.cost_difference},
+  {label:'Resultat mot bokföringen',value:accountingBasis?.difference},
+ ].filter(item=>item.value!=null&&Math.abs(item.value)>0.5);
  const accounting=report?monthlyAccountingStatus(report.month):null;
  const yearAccounting=report?monthlyAccountingStatus(report.ytd):null;
  useEffect(()=>{
@@ -33,18 +71,66 @@ export function KpiMonthlyReport({query}:{query:string}){
  async function download(format:'pdf'|'xlsx'){setExporting(true);try{const response=await fetch('/api/kpi/monthly-report?'+reportQuery+'&format='+format+'&variant=ledning');if(!response.ok)throw Error((await response.json()).error);const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=`humla-ledningsrapport-${period.from}-${period.to}.${format}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setError(e instanceof Error?e.message:'Exporten misslyckades.');}finally{setExporting(false);}}
  async function uploadReference(form:FormData){setExporting(true);setError('');try{const response=await fetch('/api/kpi/monthly-report/reference',{method:'POST',body:form});const data=await response.json();if(!response.ok)throw Error(data.error);const next=managementRange(data.from,data.to);setPeriod(next);setSelectedYear(next.fiscalYear);setSelectedMonth(next.month);setCenter(data.cost_center);setPreset('custom');setDetailFilters({});cache.current.clear();setRetry(v=>v+1);const p=new URLSearchParams({report_from:next.from,report_to:next.to,cost_center:data.cost_center});window.history.replaceState(null,'','/kpi/manadsrapport?'+p);}catch(e){setError(e instanceof Error?e.message:'Bokföringsunderlaget kunde inte sparas.');}finally{setExporting(false);}}
  function table(title:string,rows:MonthlyComparisonRow[]){return <div className={styles.table}><table aria-label={title}><thead><tr><th>Nyckeltal</th><th>Vald period</th><th>Hittills i år</th><th>Samma period i fjol</th><th>Hittills i fjol</th></tr></thead><tbody>{rows.map(row=><tr key={row.label}><th scope="row">{row.label}</th>{row.values.map((v,i)=><td key={i}>{monthlyValue(v,row.unit)}</td>)}</tr>)}</tbody></table></div>;}
- return <section aria-busy={busy}>
- <form className={styles.toolbar} onSubmit={e=>{e.preventDefault();selectPeriod(new FormData(e.currentTarget));}}>
+ const periodForm=<form className={styles.toolbar} onSubmit={e=>{e.preventDefault();selectPeriod(new FormData(e.currentTarget));}}>
  <label>Verksamhetsår<select value={selectedYear} onChange={e=>setSelectedYear(Number(e.target.value))}>{[...new Set([selectedYear,...Array.from({length:7},(_,i)=>currentYear-i)])].sort((a,b)=>b-a).map(y=><option key={y} value={y}>{y}/{y+1}</option>)}</select></label>
  <label>Period<select value={preset} onChange={e=>setPreset(e.target.value)}>{[['month','Månad'],['q1','Kvartal 1 · sep–nov'],['q2','Kvartal 2 · dec–feb'],['q3','Kvartal 3 · mar–maj'],['q4','Kvartal 4 · jun–aug'],['ytd','Hittills i år'],['year','Hela verksamhetsåret'],['custom','Eget datumintervall']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
  {preset==='month'&&<label>Månad<select value={selectedMonth} onChange={e=>setSelectedMonth(Number(e.target.value))}>{fiscalMonths.map((m,i)=><option key={m} value={m}>{monthLabels[i]}</option>)}</select></label>}
  {preset==='custom'&&<><label>Från<input type="date" name="from" defaultValue={period.from} required/></label><label>Till<input type="date" name="to" defaultValue={period.to} required/></label></>}
- <label>Avdelning<select name="center" defaultValue={center}><option value="20,30">Transport + Sortergården</option><option value="20,30,40">Transport + Sortergården + Verkstad</option>{[['10','Entreprenad'],['20','Sortergården'],['30','Transport'],['40','Verkstad'],['50','Fastigheter'],['60','Skåne'],['90','Övrigt']].map(([code,name])=><option key={code} value={code}>{code} – {name}</option>)}</select></label><button className="primary" type="submit">Visa rapport</button>
- </form>
+ <label>Avdelning<select name="center" key={center} defaultValue={center}><option value="20,30">Transport + Sortergården</option><option value="20,30,40">Transport + Sortergården + Verkstad</option>{departments.map(([code,name])=><option key={code} value={code}>{code} – {name}</option>)}</select></label><button className="primary" type="submit">Visa rapport</button>
+ </form>;
+ const coverage=report?monthlyCoverageNote(report.month):null;
+ const comparisonMissing=report&&!report.previous_available;
+ const status=error?<p role="alert">{error} <button type="button" className="secondary" onClick={()=>{cache.current.delete(reportQuery);setRetry(v=>v+1);}}>Försök igen</button></p>
+  :!report?<p role="status">Hämtar rapport från Hubben…</p>:null;
+ const brief=report&&<section className={styles.brief} aria-label="Utfall för ledningsgruppen">
+  <header className={styles.briefHeader}>
+   <div><h2>{center.split(',').map(centerName).join(' + ')}</h2><p>{report.period.from} – {report.period.to}</p></div>
+   <span>Operativ uppföljning</span>
+  </header>
+  <div className={styles.headlines}>
+   {[...headlineRows,...operatingRows].map(row=>{
+    const change=comparisonDelta(row.values[0],row.values[2],row.unit);
+    return <article key={row.label} className={styles.headline}>
+     <h3>{row.label}</h3>
+     <strong>{row.values[0]==null?'–':monthlyValue(row.values[0],row.unit)}</strong>
+     {change!==null&&<span>{change} mot samma period i fjol</span>}
+     {row.note&&<small>{row.note}</small>}
+    </article>;
+   })}
+  </div>
+  <div className={styles.meetingDetails}>
+   <section aria-label="Utveckling hittills i år"><h3>Utveckling hittills i år</h3>
+    <dl>{headlineRows.filter(row=>row.label!=='Kostnader').map(row=>{
+     const change=comparisonDelta(row.values[1],row.values[3],row.unit);
+     return <div key={row.label}><dt>{row.label}</dt><dd>{row.values[1]==null?'–':monthlyValue(row.values[1],row.unit)}
+      {change!==null&&<small>{change} mot föregående år</small>}</dd></div>;
+    })}</dl>
+   </section>
+   <section aria-label="Avvikelser i vald period"><h3>Avvikelser</h3>
+    {accountingDeviations.length>0?<dl>{accountingDeviations.map(({label,value})=><div key={label}><dt>{label}</dt><dd>{numberFormat.format(value!)} kr</dd></div>)}</dl>:<p>{accounting?.label}</p>}
+   </section>
+  </div>
+  {(coverage||comparisonMissing||report.reconciliation?.status==='needs_review'||Object.keys(detailFilters).length>0)&&<ul className={styles.briefNotes}>
+   {coverage&&<li>{coverage}</li>}
+   {comparisonMissing&&<li>Jämförelseunderlag för föregående år saknas.</li>}
+   {report.reconciliation?.status==='needs_review'&&<li>Intäkter och resultat är preliminära medan Workify stäms av.</li>}
+   {Object.keys(detailFilters).length>0&&<li>Visar ett filtrerat urval inom avdelningen.</li>}
+  </ul>}
+ </section>;
+ return <section aria-busy={busy}>
+ {!presenting&&<>{periodForm}{status}{brief}</>}
+ <div className={styles.actions}>
+  <button type="button" className="primary" onClick={()=>{dialog.current?.showModal();setPresenting(true);}}>Presentera</button>
+  <button type="button" className="secondary" aria-expanded={showDetails} onClick={()=>setShowDetails(value=>!value)}>{showDetails?'Dölj detaljrapport':'Visa detaljrapport'}</button>
+ </div>
+ <dialog ref={dialog} className={styles.presentation} aria-labelledby="management-presentation" onClose={()=>setPresenting(false)}>
+  <div className={styles.presentationHeader}><h2 id="management-presentation">Ledningsrapport</h2><button type="button" className="secondary" onClick={()=>dialog.current?.close()}>Avsluta presentation</button></div>
+  {presenting&&<>{periodForm}{status}{brief}</>}
+ </dialog>
+ {showDetails&&<>
  <div className={styles.actions}><button className="secondary" disabled={!report||busy||exporting} onClick={()=>download('pdf')}>Hämta lednings-PDF</button><button className="secondary" disabled={!report||busy||exporting} onClick={()=>download('xlsx')}>Hämta Excel med underlag</button><button className="secondary" onClick={()=>{cache.current.delete(reportQuery);setRetry(v=>v+1);}}>Hämta underlag igen</button></div>
  {!!Object.keys(detailFilters).length&&<p role="status">Rapporten begränsas av tidigare val: {Object.keys(detailFilters).map(k=>({group:'verksamhetsgrupp',unit:'enhet',vehicle:'fordon',project:'projekt'}[k])).join(', ')}. <button className="secondary" onClick={()=>{setDetailFilters({});const p=new URLSearchParams(window.location.search);for(const k of ['group','unit','vehicle','project'])p.delete(k);window.history.replaceState(null,'','/kpi/manadsrapport?'+p);}}>Visa hela avdelningen</button></p>}
 
- {error&&<p role="alert">{error} <button className="secondary" onClick={()=>{cache.current.delete(reportQuery);setRetry(v=>v+1);}}>Försök igen</button></p>}{busy&&<p role="status">Hämtar månadsrapport från Hubben…</p>}
  {report&&<>
  <section className={styles.overview} aria-labelledby="monthly-overview">
   <header className={styles.overviewHeader}>
@@ -80,5 +166,6 @@ export function KpiMonthlyReport({query}:{query:string}){
  </details>
  </>}
  <details className="panel"><summary>Läs in bokföringsrapport för avstämning</summary><details className="kpi-help"><summary>Om Excel-avstämningen</summary><p>Ladda upp Excel-exporten med Kontorubrik, Kontogrupp och Innev års utfall TD. Exportens sparade filter bestämmer period och avdelningar. Ackumulerat utfall jämförs från verksamhetsårets början. Kontrolltalen ändrar inte Humlas transaktioner.</p></details><form onSubmit={e=>{e.preventDefault();void uploadReference(new FormData(e.currentTarget));}}><label>Bokföringsexport (.xlsx, högst 3 MB)<input name="file" type="file" accept=".xlsx" required/></label><button className="secondary" type="submit" disabled={exporting}>{exporting?'Arbetar…':'Spara och jämför'}</button></form></details>
+ </>}
  </section>;
 }
