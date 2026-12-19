@@ -356,6 +356,33 @@ export function basesFor(role:string,permissions:Partial<Record<BaseCode,boolean
   const manage=!!permissions['kpi.manage'], transport=!!permissions['transport.workspace.manage'], documents=!!permissions['transport.documents.use'];
   return {read:!!permissions['kpi.read'],manage,fleet:!!permissions['fleet.read'],transport:manage||transport,documents:manage||documents,waste:manage||(transport&&documents),weights:manage||(explicit['vehicle_weights.use']??(!!permissions['vehicle_weights.use']||transport)),tonPrice:!!permissions['ton_price.use']||transport||(manage&&!!permissions['kpi.read']),route:['owner','supervisor','transport_admin'].includes(role),foreman:['owner','supervisor'].includes(role)};
 }
+
+/** Explain effective access separately from the directly stored Hub permission. */
+export function basePermissionState(code:BaseCode,permissions:Partial<Record<BaseCode,boolean>>,explicit:Partial<Record<BaseCode,boolean>>={}){
+  const bases=basesFor('',permissions,explicit);
+  const links:Record<BaseCode,keyof FeatureBases>={
+    'kpi.read':'read','kpi.manage':'manage','fleet.read':'fleet','transport.workspace.manage':'transport',
+    'transport.documents.use':'documents','vehicle_weights.use':'weights','ton_price.use':'tonPrice',
+  };
+  const effective=bases[links[code]];
+  const direct=!!permissions[code];
+  // These existing Hub permission checks grant access via broader data permissions.
+  const inherited=effective&&!direct
+    ? (permissions['kpi.manage']&&code!=='ton_price.use'?'KPI-administration'
+      :permissions['transport.workspace.manage']?'Transportadministration'
+      :permissions['kpi.manage']?'KPI-administration':null)
+    :null;
+  // Vehicle weights supports explicit denial of transport-workspace inheritance.
+  const canDenyInheritance=code==='vehicle_weights.use'&&!permissions['kpi.manage'];
+  return {effective,direct,inherited,canDenyInheritance,individuallySet:Object.hasOwn(explicit,code)};
+}
+export const featureRequirements:Record<keyof FeatureBases,string>={
+  read:'Ekonomi och KPI – läsa',manage:'KPI-administration – ändra',fleet:'Fordonsdata – läsa',
+  transport:'Transportadministration',documents:'Transportdokument',weights:'Fordonsvikter',
+  tonPrice:'Tonpriskalkyl',waste:'Transportadministration + Transportdokument (eller KPI-administration)',
+  route:'Profil: arbetsledare eller transportadministration',foreman:'Profil: arbetsledare',
+};
+
 export function featureForRequest(path:string,query:URLSearchParams):FeatureId|undefined {
   if(path==='/kpi'){
     const view=query.get('view');

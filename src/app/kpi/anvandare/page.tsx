@@ -106,7 +106,7 @@ export default async function UsersPage({searchParams}:{searchParams:Promise<{er
   const members=(accounts.data?.members??[]) as Member[];
   return <KpiDetailShell title="Användare & behörigheter" breadcrumb="Humla / Administration" query="">
     <div className="content" style={{maxWidth:950,margin:"0 auto"}}>
-    <p>Välj en användare för att tilldela moduler, verktyg och rapporter.</p>
+    <p>Välj en användare och styr både datarättigheter och tillgängliga moduler, verktyg och rapporter.</p>
     {accounts.error&&<p role="alert">Användarlistan kunde inte hämtas. Uppdatera sidan för att försöka igen.</p>}
     {params.error&&<p role="alert">{Object.hasOwn(errors,params.error)?errors[params.error]:"Åtgärden kunde inte genomföras."}</p>}
     {params.success&&<p role="status">{params.success==="created"?"Kontot har skapats.":params.success==="email_confirmed"?"E-postadressen har bekräftats.":params.success==="permissions"?"Behörigheterna har sparats.":"Ändringen har sparats."}</p>}
@@ -121,7 +121,7 @@ export default async function UsersPage({searchParams}:{searchParams:Promise<{er
       <button className="primary">Skapa konto</button>
     </form></section>
     <section className="panel"><h2>Befintliga användare</h2>
-      <p>Öppna en användare och kryssa i vilka funktioner som ska vara tillgängliga.</p>
+      <p>Öppna en användare. Välj först grundbehörigheter och därefter vilka funktioner personen ska kunna använda.</p>
       {toolAccess.error&&<p role="alert">Behörigheterna kunde inte hämtas. Inga ändringar kan sparas just nu.</p>}
       {(members??[]).map(m=><details key={m.user_id} open={params.member===m.user_id?true:undefined} style={{padding:"12px 0",borderBottom:"1px solid #8884"}}>
       <summary><strong>{m.display_name??"Utan namn"}</strong> · {m.email??"E-post saknas"} · {m.role==="owner"?"Ägare":m.role==="supervisor"?"Arbetsledare":m.role==="transport_admin"?"Transportadministration":m.role} · {m.status==="active"?"Aktiv":"Spärrad"}</summary>
