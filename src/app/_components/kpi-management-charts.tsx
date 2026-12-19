@@ -75,8 +75,9 @@ function MonthTrend({points,metric}:{points:TrendPoint[];metric:TrendKey}){
  </>;
 }
 
-export function KpiManagementCharts({query,report,comparison}:{query:string;report:MonthlyTransportReport;comparison:MonthlyComparisonRow[]}){
- const [metric,setMetric]=useState<TrendKey>('result');
+export function KpiManagementCharts({query,report,comparison,allowUtilization=true}:{query:string;report:MonthlyTransportReport;comparison:MonthlyComparisonRow[];allowUtilization?:boolean}){
+ const [selectedMetric,setMetric]=useState<TrendKey>('result');
+ const metric=allowUtilization?selectedMetric:'result';
  const [trend,setTrend]=useState<{key:string;points?:TrendPoint[];error?:string}|null>(null);
  const [retry,setRetry]=useState(0);
  const params=new URLSearchParams(query);
@@ -106,7 +107,7 @@ export function KpiManagementCharts({query,report,comparison}:{query:string;repo
    <div className={styles.chartHeading}><h3>Trend per månad</h3>
     <div className={styles.chartSwitch} aria-label="Trendmått">
      <button type="button" aria-pressed={metric==='result'} onClick={()=>setMetric('result')}>Resultat</button>
-     <button type="button" aria-pressed={metric==='utilization'} onClick={()=>setMetric('utilization')}>Beläggning</button>
+     {allowUtilization&&<button type="button" aria-pressed={metric==='utilization'} onClick={()=>setMetric('utilization')}>Beläggning</button>}
     </div>
    </div>
    <p>Sex månader till valt slutdatum.</p>
