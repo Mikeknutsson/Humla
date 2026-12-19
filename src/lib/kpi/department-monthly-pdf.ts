@@ -1,5 +1,5 @@
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
-import {monthlyValue,monthlyComparisonSections,monthlyOverview,monthlyAccountingStatus,monthlyCoverageNote,type MonthlyTransportReport,type MonthlyComparisonRow} from './monthly-report';
+import {monthlyValue,monthlyComparisonSections,monthlyOverview,monthlySortergardRevenue,monthlyAccountingStatus,monthlyCoverageNote,type MonthlyTransportReport,type MonthlyComparisonRow} from './monthly-report';
 type Department={code:string;name:string;report:MonthlyTransportReport};
 const ink=rgb(.11,.15,.20),muted=rgb(.39,.44,.49),yellow=rgb(.98,.77,.13);
 const safe=(s:string)=>s.replace(/[^\x20-\x7e\xa0-\xff]/g,'-');
@@ -37,6 +37,8 @@ export async function departmentMonthlyPdf(departments:Department[],variant:'led
   heading(`KST ${d.code.replaceAll(',',' + ')} – ${d.name}`);
   text('Samma period och YTD föregående år. Saknat underlag visas som Saknas.',left,y,9,false,muted);y-=25;
   rows('Operativt utfall',monthlyOverview(d.report));
+  const sortergardRevenue=monthlySortergardRevenue(d.report);
+  if(sortergardRevenue.length)rows('Sortergårdens intäkter',sortergardRevenue);
   paragraph('Vald period: '+monthlyAccountingStatus(d.report.month).label+'. Hittills i år: '+monthlyAccountingStatus(d.report.ytd).label+'.');
   const currentCoverage=monthlyCoverageNote(d.report.month),yearCoverage=monthlyCoverageNote(d.report.ytd);
   if(currentCoverage)paragraph('Vald period: '+currentCoverage);

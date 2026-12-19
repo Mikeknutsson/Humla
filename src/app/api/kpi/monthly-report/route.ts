@@ -31,7 +31,7 @@ export async function GET(request:Request){
  if(!/^(10|20|30|40|50|60|90)(,(10|20|30|40|50|60|90))*$/.test(costCenter))return Response.json({error:'Ogiltigt kostnadsställe.'},{status:400});
  const filters=Object.fromEntries(['group','unit','vehicle','project'].filter(k=>params.get(k)).map(k=>[k,params.get(k)!]));
  if(JSON.stringify(filters).length>2000)return Response.json({error:'För stort urval.'},{status:400});
- const load=(p:ManagementPeriod,code:string,selectedFilters:Record<string,string>)=>cachedKpiReport<MonthlyTransportReport>(userId,member.tenant_id,{report:'management-period-v4-personnel-comparison',from:p.from,to:p.to,costCenter:code,filters:selectedFilters},async()=>db.rpc('hub_kpi_management_report_v1',{p_tenant_id:member.tenant_id,p_from:p.from,p_to:p.to,p_cost_center:code,p_filters:selectedFilters}));
+ const load=(p:ManagementPeriod,code:string,selectedFilters:Record<string,string>)=>cachedKpiReport<MonthlyTransportReport>(userId,member.tenant_id,{report:code==='20'?'management-period-v5-sortergard-revenue':'management-period-v4-personnel-comparison',from:p.from,to:p.to,costCenter:code,filters:selectedFilters},async()=>db.rpc('hub_kpi_management_report_v1',{p_tenant_id:member.tenant_id,p_from:p.from,p_to:p.to,p_cost_center:code,p_filters:selectedFilters}));
  if(params.get('trend')==='1'&&!format){
   const [year,month]=period.to.split('-').map(Number);
   const starts=Array.from({length:6},(_,index)=>new Date(Date.UTC(year,month-6+index,1)));
