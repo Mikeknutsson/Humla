@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { parseMonthPeriod, monthPeriodFromDates,periodFilters,previousYearDate,usesDashboardMonths } from "@/lib/kpi/period";
 import { filterKeys } from "@/lib/kpi/analysis";
 import { KpiLiveReport } from "../_components/kpi-live-report";
-import {navigationForMember} from "@/lib/hub/dashboard-navigation";
+import {featureForRequest,featureVisible} from "@/lib/hub/dashboard-features";
+import {availableWorkspace,navigationForMember} from "@/lib/hub/dashboard-navigation";
 import {toolsPath} from "@/lib/kpi/transport-paths";
 import { previousInternalMonth } from "@/lib/kpi/internal-period";
 
@@ -33,9 +34,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     if (query.auth_retry !== "1") redirect("/kpi?auth_retry=1");
     return <main className="access-denied"><div><span>!</span><h1>Din session fungerar, men KPI-arbetsytan kunde inte öppnas</h1><p>Ingen aktiv KPI-arbetsyta kunde läsas för användaren.</p><a className="primary" href="/kpi/login?stay=1">Hantera KPI-sessionen</a></div></main>;
   }
-  if (member.role === "worker") redirect(toolsPath);
-  if (member.role === "transport_admin") redirect("/kpi/transportadministration/transportdokument");
-  if (member.role === "supervisor") redirect("/kpi/mina-enheter");
   const [{ data: tenant }, { data: canRead, error: readError }, { data: canManage, error: manageError }, { data: settings }, navigationAccess] = await Promise.all([
     supabase.from("hub_tenants").select("name").eq("id", member.tenant_id).maybeSingle(),
     supabase.rpc("hub_has_permission", { p_tenant_id: member.tenant_id, p_permission: "kpi.read" }),
@@ -43,8 +41,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     supabase.from("kpi_settings").select("financial_year_start_month,financial_year_start_day").eq("tenant_id", member.tenant_id).maybeSingle(),
     navigationForMember(supabase,member.tenant_id,member.role),
   ]);
-  if (!canRead && (navigationAccess.weights || navigationAccess.tonPrice)) redirect(toolsPath);
-  if (!canRead) return <main className="access-denied"><div><span>403</span><h1>Du saknar åtkomst till KPI-appen</h1><p>Be en administratör aktivera din KPI-behörighet.</p></div></main>;
+  if(!query.view&&member.role!=='owner'&&featureVisible(navigationAccess,'foreman'))redirect('/kpi/mina-enheter');
+  if(!canRead)redirect(availableWorkspace(navigationAccess,toolsPath));
+  const requestedFeature=featureForRequest('/kpi',new URLSearchParams({view:query.view??'kpi',cost_center:query.cost_center??''}));
+  if(requestedFeature&&!featureVisible(navigationAccess,requestedFeature))redirect(availableWorkspace(navigationAccess,toolsPath));
   const internalDefaultPeriod = previousInternalMonth();
   const fallback = query.view === 'internal' ? internalDefaultPeriod : fiscalPeriod(settings?.financial_year_start_month ?? 9, settings?.financial_year_start_day ?? 1);
   const initialView = query.view === "monthly" || query.view === "internal" || query.view === "kpi" || query.view === "import" || query.view === "importhistorik" || query.view === "definitions" || query.view === "accounts" || query.view === "units" || query.view === "review" || (query.view === "transpa" && canManage) ? query.view : query.view==="overview"?"overview":"kpi";

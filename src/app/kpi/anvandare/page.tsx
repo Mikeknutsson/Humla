@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { ForemanPasswordForm, type PasswordResult } from "./foreman-password-form";
+import {MemberAccessEditor, type MemberAccess} from "./member-access-editor";
+import {basePermissions,dashboardFeatures,featureCode} from "@/lib/hub/dashboard-features";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +30,7 @@ const errors:Record<string,string> = {
   confirm_email:"E-postadressen kunde inte bekräftas.",
   email_changed:"E-postadressen har ändrats. Uppdatera sidan och kontrollera adressen igen.",
   shared_account:"Kontot används i flera arbetsytor. Användaren behöver själv använda en inloggningslänk.",
-  weights:"Behörigheten för Fordonsvikter kunde inte sparas.",
+  permissions:"Behörigheterna kunde inte sparas. Kontrollera uppgifterna och försök igen.",
   unavailable:"Kontohanteringen kunde inte nås. Försök igen.",
 };
 
@@ -76,36 +78,38 @@ async function resetPassword(_previous:PasswordResult, formData:FormData):Promis
   return {success:true,message:"Lösenordet har ändrats. Användaren kan logga in med det nya lösenordet."};
 }
 
-async function changeVehicleWeights(formData:FormData) {
+async function saveMemberAccess(formData:FormData) {
   "use server";
   const owner=await ownerContext();
-  if (!owner) redirect("/kpi");
-  const userId=formData.get("id"), value=formData.get("weights");
-  if (typeof userId!=="string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(userId) ||
-      (value!=="default" && value!=="allow" && value!=="deny")) redirect("/kpi/anvandare?error=weights");
-  const {error}=await owner.db.rpc("hub_set_vehicle_weights_member_access",{
-    p_tenant_id:owner.tenantId,p_user_id:userId,p_allowed:value==="default"?null:value==="allow",
-  });
-  redirect(error?"/kpi/anvandare?error=weights":"/kpi/anvandare?success=weights");
+  if(!owner)redirect("/kpi");
+  const userId=formData.get("id"), raw=formData.get("changes");
+  if(typeof userId!=="string"||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(userId)||typeof raw!=="string"||raw.length>10000)redirect("/kpi/anvandare?error=permissions");
+  let changes:Record<string,boolean>;
+  try {
+    const value=JSON.parse(raw);
+    const allowed=new Set<string>([...basePermissions.map(p=>p.code),...dashboardFeatures.map(f=>featureCode(f.id))]);
+    if(!value||typeof value!=="object"||Array.isArray(value)||Object.entries(value).some(([k,v])=>!allowed.has(k)||typeof v!=="boolean"))throw new Error("invalid");
+    changes=value;
+  }catch{redirect("/kpi/anvandare?error=permissions");}
+  const {error}=await owner.db.rpc("hub_set_dashboard_member_access",{p_tenant_id:owner.tenantId,p_user_id:userId,p_changes:changes});
+  redirect("/kpi/anvandare?"+new URLSearchParams(error?{error:"permissions",member:userId}:{success:"permissions",member:userId}));
 }
 
-export default async function UsersPage({searchParams}:{searchParams:Promise<{error?:string;success?:string}>}) {
+export default async function UsersPage({searchParams}:{searchParams:Promise<{error?:string;success?:string;member?:string}>}) {
   const owner=await ownerContext();
   if(!owner)return <main className="kpi-app"><section className="panel"><h1>Åtkomst nekad</h1><a href="/kpi">Tillbaka</a></section></main>;
   const [params, accounts, toolAccess]=await Promise.all([
     searchParams,accountRequest(owner,{action:"list"}),
-    owner.db.rpc("hub_vehicle_weights_member_access",{p_tenant_id:owner.tenantId}),
+    owner.db.rpc("hub_dashboard_member_access",{p_tenant_id:owner.tenantId}),
   ]);
-  const weightsAccess=new Map<string,boolean>(
-    (toolAccess.data??[]).map((row:{user_id:string;allowed:boolean})=>[row.user_id,row.allowed]),
-  );
+  const accessByUser=new Map<string,MemberAccess>((toolAccess.data??[]).map((row:MemberAccess & {user_id:string})=>[row.user_id,row]));
   const members=(accounts.data?.members??[]) as Member[];
   return <KpiDetailShell title="Användare & behörigheter" breadcrumb="Humla / Administration" query="">
     <div className="content" style={{maxWidth:950,margin:"0 auto"}}>
-    <p>Skapa konton för arbetsledare eller transportadministration.</p>
+    <p>Välj en användare för att tilldela moduler, verktyg och rapporter.</p>
     {accounts.error&&<p role="alert">Användarlistan kunde inte hämtas. Uppdatera sidan för att försöka igen.</p>}
     {params.error&&<p role="alert">{Object.hasOwn(errors,params.error)?errors[params.error]:"Åtgärden kunde inte genomföras."}</p>}
-    {params.success&&<p role="status">{params.success==="created"?"Kontot har skapats.":params.success==="email_confirmed"?"E-postadressen har bekräftats.":params.success==="weights"?"Behörigheten har sparats.":"Ändringen har sparats."}</p>}
+    {params.success&&<p role="status">{params.success==="created"?"Kontot har skapats.":params.success==="email_confirmed"?"E-postadressen har bekräftats.":params.success==="permissions"?"Behörigheterna har sparats.":"Ändringen har sparats."}</p>}
     <section className="panel"><h2>Skapa konto</h2><form action={createAccount} style={{display:"grid",gap:12,maxWidth:440}}>
       <label>Profil<select name="role" defaultValue="supervisor">
         <option value="supervisor">Arbetsledare</option>
@@ -117,19 +121,12 @@ export default async function UsersPage({searchParams}:{searchParams:Promise<{er
       <button className="primary">Skapa konto</button>
     </form></section>
     <section className="panel"><h2>Befintliga användare</h2>
-      <p>Du kan ge varje person åtkomst till beräkningarna i Fordonsvikter. KPI-administratörer hanterar fordonsunderlaget.</p>
-      {toolAccess.error&&<p role="alert">Verktygsbehörigheterna kunde inte hämtas.</p>}
-      {(members??[]).map(m=><details key={m.user_id} style={{padding:"12px 0",borderBottom:"1px solid #8884"}}>
+      <p>Öppna en användare och kryssa i vilka funktioner som ska vara tillgängliga.</p>
+      {toolAccess.error&&<p role="alert">Behörigheterna kunde inte hämtas. Inga ändringar kan sparas just nu.</p>}
+      {(members??[]).map(m=><details key={m.user_id} open={params.member===m.user_id?true:undefined} style={{padding:"12px 0",borderBottom:"1px solid #8884"}}>
       <summary><strong>{m.display_name??"Utan namn"}</strong> · {m.email??"E-post saknas"} · {m.role==="owner"?"Ägare":m.role==="supervisor"?"Arbetsledare":m.role==="transport_admin"?"Transportadministration":m.role} · {m.status==="active"?"Aktiv":"Spärrad"}</summary>
-      {m.role!=="owner"&&!toolAccess.error&&<form action={changeVehicleWeights} style={{display:"flex",alignItems:"end",gap:12,flexWrap:"wrap",padding:12}}>
-        <input type="hidden" name="id" value={m.user_id}/>
-        <label>Fordonsvikter<select name="weights" defaultValue={weightsAccess.has(m.user_id)?weightsAccess.get(m.user_id)?"allow":"deny":"default"}>
-          <option value="default">Följ befintlig behörighet</option>
-          <option value="allow">Tillåt beräkningar</option>
-          <option value="deny">Spärra beräkningar</option>
-        </select></label>
-        <button type="submit" className="secondary">Spara behörighet</button>
-      </form>}
+      {m.role==="owner"?<p style={{padding:12}}>Ägaren har full åtkomst och kan inte spärras här.</p>:
+        !toolAccess.error&&accessByUser.has(m.user_id)&&<MemberAccessEditor key={m.user_id+JSON.stringify(accessByUser.get(m.user_id))} userId={m.user_id} role={m.role} initial={accessByUser.get(m.user_id)!} action={saveMemberAccess}/>}
       {(m.role==="supervisor"||m.role==="transport_admin")&&<div style={{display:"grid",gap:12,padding:12}}>
         <form action={changeStatus}><input type="hidden" name="id" value={m.user_id}/><input type="hidden" name="status" value={m.status==="active"?"inactive":"active"}/><button>{m.status==="active"?"Spärra konto":"Aktivera konto"}</button></form>
         {m.email&&<div>
