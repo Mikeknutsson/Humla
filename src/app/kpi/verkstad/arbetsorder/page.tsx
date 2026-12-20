@@ -58,7 +58,7 @@ async function OrderReport({access,from,to,selectedCenter,status,page}:{
   const completedWithDeadline=completed.filter(row=>row.order.planned_end!==null);
   const completedOnTime=completedWithDeadline.filter(row=>
     Date.parse(row.order.completed_at!)<=Date.parse(row.order.planned_end!)).length;
-  const openOverdue=scoped.filter(({order})=>!order.completed_at&&order.planned_end&&workshopDay(order.planned_end)!<today()).length;
+  const openOverdue=scoped.filter(({order})=>!order.completed_at&&order.planned_end&&workshopDay(order.planned_end)! < today()).length;
   const completedWithRegisteredTime=completed.filter(row=>row.hours!==null&&row.approval==='approved').length;
   const filtered=scoped.filter(row=>!status||status===row.status).sort((a,b)=>
     (b.order.completed_at??b.order.planned_start??'').localeCompare(a.order.completed_at??a.order.planned_start??'')||
@@ -90,7 +90,7 @@ async function OrderReport({access,from,to,selectedCenter,status,page}:{
       {result.warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
       <div className="mini-kpi-grid">
         <div><span>Avslutade i vald period</span><strong>{completed.length}</strong></div>
-        <div><span>Klart inom planerat slutfönster</span><strong>{completedWithDeadline.length?completedOnTime+' av '+completedWithDeadline.length:'–'}</strong></div>
+        <div><span>Klart senast planerat slut</span><strong>{completedWithDeadline.length?completedOnTime+' av '+completedWithDeadline.length:'–'}</strong></div>
         <div><span>Öppna med passerat planerat slutdatum</span><strong>{openOverdue}</strong></div>
         <div><span>Avslutade med godkänd matchad tid</span><strong>{completed.length?completedWithRegisteredTime+' av '+completed.length:'–'}</strong></div>
       </div>
