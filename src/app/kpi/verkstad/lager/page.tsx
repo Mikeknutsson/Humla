@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import Link from 'next/link';
 import {Suspense} from 'react';
+import {WorkshopPurchaseImport} from './workshop-purchase-import';
 import {WorkshopNextSales} from './workshop-next-sales';
 import {redirect} from 'next/navigation';
 import {KpiDetailShell} from '@/app/_components/kpi-detail-shell';
@@ -104,6 +105,7 @@ export default async function WorkshopStock({searchParams}:{searchParams:Promise
      </>}
     </>}
    </section>
+   {stock?.can_edit&&<WorkshopPurchaseImport/>}
    <Suspense fallback={<section className="panel" role="status">Hämtar lagerförsäljning från NeXT…</section>}>
     <WorkshopNextSales access={access} query={query}/>
    </Suspense>
