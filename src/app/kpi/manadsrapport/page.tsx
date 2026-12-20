@@ -14,5 +14,5 @@ export default async function MonthlyMeetingReport({searchParams}:{searchParams:
  const company=canViewCompany&&query.get('vd')==='1';
  const toggle=new URLSearchParams(query);
  if(company)toggle.delete('vd');else toggle.set('vd','1');
- return <KpiDetailShell query={query.toString()}title="Månadsrapport till ledningsgruppen"breadcrumb="Humla Dashboard / Månadsrapport"><div className="content">{canViewCompany&&<p><Link className="secondary" prefetch={false} href={"/kpi/manadsrapport?"+toggle}>{company?"Till avdelningsrapporten":"Öppna VD-översikt"}</Link></p>}{company?<KpiCompanyReport query={query.toString()}/>:<KpiMonthlyReport key={query.toString()} query={query.toString()}/>}</div></KpiDetailShell>;
+ return <KpiDetailShell query={query.toString()}title="Månadsrapport till ledningsgruppen"breadcrumb="Humla Dashboard / Månadsrapport"><div className="content">{canViewCompany&&<p><Link className="secondary" prefetch={false} href={"/kpi/manadsrapport?"+toggle}>{company?"Till avdelningsrapporten":"Öppna VD-översikt"}</Link></p>}{company?<KpiCompanyReport key={query.toString()} query={query.toString()}/>:<KpiMonthlyReport key={query.toString()} query={query.toString()}/>}</div></KpiDetailShell>;
 }
