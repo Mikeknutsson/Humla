@@ -15,3 +15,7 @@ export function foremanWidgetReturn(value: unknown) {
   if (profile && profile !== 'transport' && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(profile)) return null;
   return foremanWidgetHref(widget, profile);
 }
+
+export function kpiLoginReturn(value:unknown){
+  return value==='/kpi/verkstad/lager/uttag'?value:foremanWidgetReturn(value);
+}

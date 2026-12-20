@@ -1,13 +1,13 @@
 "use server";
 
-import { foremanWidgetReturn } from "@/lib/kpi/foreman-widget";
+import { kpiLoginReturn } from "@/lib/kpi/foreman-widget";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
 export async function login(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
-  const returnTo = foremanWidgetReturn(formData.get("return_to"));
+  const returnTo = kpiLoginReturn(formData.get("return_to"));
   const params = new URLSearchParams(returnTo ? { return_to: returnTo } : {});
   if (!email || !password) {
     params.set("error", "Fyll i e-postadress och lösenord.");

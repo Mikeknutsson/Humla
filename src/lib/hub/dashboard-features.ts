@@ -394,6 +394,8 @@ export function featureForRequest(path:string,query:URLSearchParams):FeatureId|u
       default:return view? (query.get('cost_center')==='20'?'recycling':query.get('cost_center')==='30'?'transport_economy':'units') : undefined; // Entry page selects a workspace.
     }
   }
+  // The mobile stock form and its API use the dedicated Hub issue permission.
+  if(path==='/kpi/verkstad/lager/uttag')return undefined;
   // Longest path wins (e.g. workshop work orders before workshop overview).
   const matches=dashboardFeatures.flatMap(f=>[...(f.href.includes('?')?[]:[f.href]),...f.api].map(prefix=>({id:f.id,prefix})));
   return matches.sort((a,b)=>b.prefix.length-a.prefix.length).find(({prefix})=>path===prefix||path.startsWith(prefix+'/'))?.id;

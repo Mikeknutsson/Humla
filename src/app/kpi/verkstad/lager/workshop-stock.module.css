@@ -1,0 +1,29 @@
+.overview{display:grid;gap:14px;margin:18px 0}
+.hero{background:#173830;color:#fff;border-radius:12px;padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.hero h3,.warehouse h3,.allocation h3{margin:0 0 6px;font-size:1rem}
+.hero strong{font-size:clamp(1.35rem,4vw,2.1rem);line-height:1.2}
+.launch{background:#fff;color:#173830;text-decoration:none;font-weight:700;border-radius:8px;padding:11px 15px}
+.launch:focus-visible{outline:2px solid #e8ba55;outline-offset:3px}
+.warehouses,.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}
+.warehouse,.flow>div{border:1px solid #d5e0dc;border-radius:10px;padding:14px;display:grid;gap:5px;color:#213932}
+.warehouse{border-left:6px solid #27846b;background:#e8f4ee}
+.warehouse[data-tone=fluid]{border-left-color:#3e6ba3;background:#eaf1fa;color:#233e62}
+.warehouse[data-tone=unknown]{border-left-color:#ae6c22;background:#fbf2df;color:#67461f}
+.warehouse h3 small{font-weight:500;margin-left:4px}
+.warehouse strong,.flow strong{font-size:1.25rem;font-variant-numeric:tabular-nums}
+.warehouse span,.flow span{font-size:.875rem}
+.flow>div{background:#f6faf8;border-top:3px solid #27846b}
+.flow>div[data-flow=issue]{border-top-color:#547eaf;background:#f4f8fc}
+.flow>div[data-flow=count]{border-top-color:#a97430;background:#fbf8f0}
+.allocation{border:1px solid #d5e0dc;border-radius:10px;padding:14px}
+.allocation p{margin:0}
+.allocation ul{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:10px}
+.allocation li>div:first-child{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.track{height:8px;background:#e1ebe7;border-radius:5px;overflow:hidden;margin-top:3px}
+.track>div{background:#27846b;height:100%}
+.issueForm fieldset{margin:0;padding:0;border:0;display:grid;gap:14px;min-width:0}
+.issueForm label{display:grid;gap:5px;font-weight:600;min-width:0}
+.issueForm input,.issueForm select,.issueForm button{min-height:44px;font-size:1rem;min-width:0}
+.issueForm button{margin-top:5px}
+.settings{border:1px solid #d5e0dc;border-radius:8px;padding:12px;margin:12px 0}
+.settings form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px}

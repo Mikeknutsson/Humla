@@ -1,6 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import Link from 'next/link';
 import {Suspense} from 'react';
+import {WorkshopStockVisual,warehouses,type Warehouse} from './workshop-stock-visual';
+import styles from './workshop-stock.module.css';
 import {WorkshopPurchaseImport} from './workshop-purchase-import';
 import {WorkshopNextSales} from './workshop-next-sales';
 import {redirect} from 'next/navigation';
@@ -16,14 +18,15 @@ const centerOptions=[
 ];
 const kinds={receipt:'Inleverans',issue:'Uttag',count:'Inventering'};
 type Kind=keyof typeof kinds;
-type Item={sku:string;label:string;unit:string;quantity:number;value:number};
+type Item={sku:string;label:string;unit:string;quantity:number;value:number;warehouse:Warehouse};
 type Movement={id:string;sku:string;kind:Kind;quantity:number;value:number;reference:string;created_at:string;center:string|null;recipient:string|null;recipient_ref:string|null};
-type Stock={can_edit:boolean;items:Item[];movements:Movement[];total_value:number|null;monthly:Record<Kind,number|null>};
+type Stock={can_edit:boolean;can_issue:boolean;issue_members:{id:string;name:string|null;allowed:boolean}[];issues_by_center:{center:string|null;value:number}[];items:Item[];movements:Movement[];total_value:number|null;monthly:Record<Kind,number|null>};
 const kronor=new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK',maximumFractionDigits:2});
 const amount=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:3});
 const date=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Stockholm'});
 const notices:Record<string,string>={
  saved:'Lagerhändelsen är registrerad.',
+ settings:'Lagerinställningen sparades.',
  invalid:'Kontrollera artikelkod, enhet, antal och referens. En registrerad artikel behåller sin enhet.',
  recipient:'Ange ett entydigt NeXT-projektnummer eller registreringsnummer för mottagaren.',
  missing:'Artikelkoden saknas. Registrera artikeln genom inleverans eller inventering först.',
@@ -52,6 +55,20 @@ async function postStock(form:FormData) {
   p_recipient_ref:field('recipient_ref')||null,p_reference:field('reference'),
  });
  redirect(path+'?status='+(error?errors[error.code]??'error':'saved'));
+}
+
+async function saveStockSettings(form:FormData){
+ 'use server';
+ const access=await reviewAccess();
+ if(!access)redirect(path+'?status=denied');
+ const field=(key:string)=>String(form.get(key)??'').trim();
+ const member=field('member'),sku=field('sku');
+ const {error}=member?await access.db.rpc('hub_workshop_stock_set_issue_access_v1',{
+  t:access.tenantId,p_user:member,p_allowed:field('allowed')==='yes',
+ }):await access.db.rpc('hub_workshop_stock_warehouse_v1',{
+  t:access.tenantId,p_sku:sku,p_warehouse:field('warehouse')||null,
+ });
+ redirect(path+'?status='+(error?errors[error.code]??'error':'settings')+'#lagerinstallningar');
 }
 
 function StockForm({kind}:{kind:Kind}) {
@@ -89,19 +106,24 @@ export default async function WorkshopStock({searchParams}:{searchParams:Promise
    <section className="panel">
     <div className="panel-head"><div><h2>Verkstadslager · KST 40</h2><p>4202 Lager Verkstad och 3032 Lager Olja &amp; Fett är NeXT:s ekonomiprojekt. Lagervärdet här bygger på registrerade lagerhändelser i Humla.</p></div><Link prefetch={false} href="/kpi/verkstad">Verkstaden</Link></div>
     <p>Intern lageruppföljning med vägt genomsnitt. Lagerhändelserna bokförs inte automatiskt i Fortnox eller NeXT.</p>
-    {status&&Object.hasOwn(notices,status)&&<p role={status==='saved'?'status':'alert'}>{notices[status]}</p>}
+    {status&&Object.hasOwn(notices,status)&&<p role={status==='saved'||status==='settings'?'status':'alert'}>{notices[status]}</p>}
     {!stock?<p role="alert">Lagret kunde inte hämtas. Försök igen.</p>:<>
-     <div className="mini-kpi-grid">
-      <div><span>Registrerat lagervärde</span><strong>{stock.total_value==null?'Inventering saknas':kronor.format(stock.total_value)}</strong></div>
-      <div><span>Artiklar med saldo</span><strong>{stock.items.filter(item=>item.quantity>0).length}</strong></div>
-      {([['receipt','Inlevererat denna månad'],['issue','Uttaget denna månad'],['count','Inventeringsjustering denna månad']] as const).map(([key,label])=>
-       <div key={key}><span>{label}</span><strong>{stock.monthly[key]==null?'–':kronor.format(stock.monthly[key])}</strong></div>
-      )}
-     </div>
+     <WorkshopStockVisual items={stock.items} monthly={stock.monthly} centers={stock.issues_by_center} canIssue={stock.can_issue}/>
      {stock.can_edit&&<>
       <p>Starta med inventering och anskaffningsvärde. Vid uttag till annan avdelning behövs ett matchat projekt eller fordon.</p>
       <datalist id="workshop-stock-skus">{stock.items.map(item=><option value={item.sku} key={item.sku}>{item.label}</option>)}</datalist>
-      <StockForm kind="count"/><StockForm kind="receipt"/><StockForm kind="issue"/>
+      <StockForm kind="count"/><StockForm kind="receipt"/>
+      <details className={styles.settings} id="lagerinstallningar" open={status==='settings'}>
+       <summary>Lagerplatser och behörighet för mekaniker</summary>
+       <p>Ge valda konton åtkomst till sidan för uttag. De ser tillgängligt antal och registrerar uttag, medan lageransvarig hanterar priser, lagerplatser och inköp.</p>
+       <Link href="/kpi/verkstad/lager/uttag" prefetch={false}>Öppna mekanikernas sida</Link>
+       {stock.issue_members.map(member=><form key={member.id} action={saveStockSettings}>
+        <input type="hidden" name="member" value={member.id}/>
+        <input type="hidden" name="allowed" value={member.allowed?'no':'yes'}/>
+        <span>{member.name||'Medlem'} · {member.allowed?'Har åtkomst':'Saknar åtkomst'}</span>
+        <button className="secondary" type="submit">{member.allowed?'Stäng av uttag':'Tillåt uttag'}</button>
+       </form>)}
+      </details>
      </>}
     </>}
    </section>
@@ -112,8 +134,14 @@ export default async function WorkshopStock({searchParams}:{searchParams:Promise
    {stock&&<section className="panel">
     <h2>Artiklar och saldo</h2>
     {!stock.items.length?<p>Lagret får sitt första saldo när startinventeringen registreras.</p>:<div className="table-wrap"><table>
-     <thead><tr><th>Artikelkod</th><th>Namn</th><th>Saldo</th><th>Värde per enhet</th><th>Lagervärde</th></tr></thead>
-     <tbody>{stock.items.map(item=><tr key={item.sku}><th scope="row">{item.sku}</th><td>{item.label}</td><td>{amount.format(item.quantity)} {item.unit}</td><td>{item.quantity>0?kronor.format(item.value/item.quantity):'–'}</td><td>{kronor.format(item.value)}</td></tr>)}</tbody>
+     <thead><tr><th>Artikelkod</th><th>Namn</th><th>Lagerplats</th><th>Saldo</th><th>Värde per enhet</th><th>Lagervärde</th></tr></thead>
+     <tbody>{stock.items.map(item=><tr key={item.sku}><th scope="row">{item.sku}</th><td>{item.label}</td><td>{stock.can_edit?<form className={styles.issueForm} action={saveStockSettings}>
+      <input type="hidden" name="sku" value={item.sku}/>
+      <select aria-label={'Lagerplats för '+item.label} name="warehouse" defaultValue={item.warehouse??''}>
+       <option value="">Lagerplats saknas</option>
+       {warehouses.flatMap(([id,label])=>id?[<option key={id} value={id}>{id} · {label}</option>]:[])}
+      </select>{' '}<button className="secondary" type="submit">Spara</button>
+     </form>:warehouses.find(([id])=>id===item.warehouse)?.[1]}</td><td>{amount.format(item.quantity)} {item.unit}</td><td>{item.quantity>0?kronor.format(item.value/item.quantity):'–'}</td><td>{kronor.format(item.value)}</td></tr>)}</tbody>
     </table></div>}
    </section>}
    {stock&&<section className="panel">
