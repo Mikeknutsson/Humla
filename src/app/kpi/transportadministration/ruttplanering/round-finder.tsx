@@ -5,7 +5,8 @@ import {useGoogleMapsKey} from '@/app/_components/google-maps-provider';
 import type {RouteOpportunity} from '@/lib/hub/route-opportunities';
 import {initialClock,scheduleStep,type Clock,type Leg,type Stop,type Rules} from '@/lib/hub/round-schedule';
 import styles from './workspace.module.css';
-type Round={departureDate:string;legs:{empty:number;loaded:number;minutes:number;deliveryDate:string;dateShift:number}[];jobs:RouteOpportunity[];clock:Clock;stops:Stop[];empty:number;loaded:number;driving:number;place:string};
+type CostBasis={miles:number;hours:number;days:number;nights:number};
+type Round={emptyReturn?:CostBasis;departureDate:string;legs:{empty:number;loaded:number;minutes:number;deliveryDate:string;dateShift:number}[];jobs:RouteOpportunity[];clock:Clock;stops:Stop[];empty:number;loaded:number;driving:number;place:string};
 const dateAdd=(d:string,n:number)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 const swedishHour=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',hourCycle:'h23'});
 const utcOffset=(date:string)=>60*(Number(swedishHour.format(new Date(date+'T12:00:00Z')))-12);
@@ -24,6 +25,11 @@ function dailyHours(r:Round){
  for(const row of result)row.paid=Math.max(480,row.work);
  return result;
 }
+function costBasis(round:Round):CostBasis{
+ const days=dailyHours(round);
+ return {miles:round.loaded+round.empty,hours:days.reduce((sum,day)=>sum+day.paid,0)/60,days:days.length,nights:round.clock.nights};
+}
+const amount=(value:string)=>Math.max(0,Number(value)||0);
 const fmt=(n:number)=>n.toLocaleString('sv-SE',{maximumFractionDigits:1});
 const time=(n:number)=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 function stopTime(date:string,stop:Stop){
@@ -38,12 +44,19 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
  const [start,S]=useState('Pukavik'),[end,E]=useState('Pukavik'),[date,D]=useState(today),[days,Y]=useState(5),[nights,N]=useState(4),[sunday,U]=useState(false),[departure,T]=useState('06:00'),[equipment,Q]=useState(''),[reg,G]=useState(''),[rate,R]=useState(125.15),[driverRate,setDriverRate]=useState<number|null>(null),[vehicleRate,setVehicleRate]=useState<number|null>(null),[nightCost,C]=useState(0),[mode,M]=useState('loaded'),[busy,B]=useState(false),[notice,A]=useState(''),[rounds,F]=useState<Round[]>([]),[departureRounds,setDepartureRounds]=useState<Round[]>([]),[resultStart,RS]=useState(''),[resultEnd,RE]=useState('');
  const [firstLimit,setFirstLimit]=useState(5),[linkLimit,setLinkLimit]=useState(5),[homeLimit,setHomeLimit]=useState(10),[emptyLimit,setEmptyLimit]=useState(25);
  const [dateFlex,setDateFlex]=useState(2);
+ const [extraDay,setExtraDay]=useState(0),[service,setService]=useState(30);
+ const [fees,setFees]=useState<Record<string,number>>({});
  const [margin,setMargin]=useState(6),[quotes,setQuotes]=useState<Record<string,{tons:number;price:number}>>({});
  const [distantJobs,setDistantJobs]=useState<{job:RouteOpportunity;miles:number}[]>([]);
  const [gaps,setGaps]=useState<{round:Round;home:number}[]>([]);const started=useRef(false);
  useEffect(()=>{if(automatic&&key&&!started.current){started.current=true;void find();} // One analysis per mounted overview; manual refresh remains available.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[automatic,key]);
+ function tripCost(basis:CostBasis,jobs:RouteOpportunity[]){
+  if(driverRate===null||vehicleRate===null)return null;
+  return basis.miles*vehicleRate+basis.hours*driverRate+basis.days*extraDay+basis.nights*nightCost
+   +jobs.reduce((sum,job)=>sum+(fees[job.id]??0),0);
+ }
  const exceedsTargets=(r:Round)=>r.legs.slice(1).some(l=>l.empty>linkLimit)||
      r.empty-r.legs.reduce((sum,l)=>sum+l.empty,0)>homeLimit+0.001||
      r.empty/Math.max(0.001,r.empty+r.loaded)*100>emptyLimit;
@@ -89,7 +102,7 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
    const distant=new Map<string,{job:RouteOpportunity;miles:number}>();
    const shiftOffsets=[0,...Array.from({length:dateFlex},(_,i)=>[-i-1,i+1]).flat()];
    async function searchDeparture(date:string, days:number){
-    const rules:Rules={days,nights:Math.min(nights,days-1),sunday,startWeekday:new Date(date+'T12:00:00Z').getUTCDay(),arrival:930,opening:420,closing:960,service:30,utcOffsets:Array.from({length:days},(_,day)=>utcOffset(dateAdd(date,day)))};
+    const rules:Rules={days,nights:Math.min(nights,days-1),sunday,startWeekday:new Date(date+'T12:00:00Z').getUTCDay(),arrival:930,opening:420,closing:960,service,utcOffsets:Array.from({length:days},(_,day)=>utcOffset(dateAdd(date,day)))};
     let beam:Round[]=[{departureDate:date,legs:[],jobs:[],clock:initialClock(plannedDeparture),stops:[{day:0,minute:plannedDeparture,label:'Start '+start}],empty:0,loaded:0,driving:0,place:start}];
     const complete:Round[]=[];
     const candidates=jobs.flatMap(j=>{
@@ -103,6 +116,12 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
     for(let depth=0;depth<Math.min(14,Math.max(4,days*3))&&beam.length;depth++){
      const next:Round[]=[];
      for(const state of beam){
+      // Use the same dated driving and rest schedule for the empty-return alternative.
+      const direct=state.jobs.length&&state.jobs.at(-1)?.source!=='flexible'?leg(state.place,end):null;
+      const arrival=direct&&scheduleStep(state.clock,direct,rules,false,'Ankomst '+end,undefined,'Tom retur '+state.place+' → '+end);
+      const emptyReturn=direct&&arrival?costBasis({
+        ...state,clock:arrival.clock,stops:[...state.stops,...arrival.stops],empty:state.empty+direct.miles,
+      }):undefined;
       const used=new Set(state.jobs.map(job=>job.id));
       const options=candidates.filter(({job,originalDay,offsets})=>
         !used.has(job.id)&&(depth===0||job.source!=='flexible')&&
@@ -143,7 +162,7 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
        const unload=scheduleStep(load.clock,b,rules,true,'Lossa '+j.destination,
          j.source==='flexible'&&!j.timeEnd?undefined:{day,latest:minute(j.timeEnd)},
          'Lastad körning '+j.origin+' → '+j.destination);if(!unload)continue;
-       const n:Round={departureDate:date,legs:[...state.legs,{empty:a.miles,loaded:b.miles,minutes:a.minutes+b.minutes+60,deliveryDate:dateAdd(date,unload.clock.day),dateShift:j.source==='stena'?offset:0}],jobs:[...state.jobs,j],clock:unload.clock,stops:[...state.stops,...load.stops,...unload.stops],empty:state.empty+a.miles,loaded:state.loaded+b.miles,driving:state.driving+a.minutes+b.minutes,place:j.destination};
+       const n:Round={departureDate:date,legs:[...state.legs,{empty:a.miles,loaded:b.miles,minutes:a.minutes+b.minutes+2*service,deliveryDate:dateAdd(date,unload.clock.day),dateShift:j.source==='stena'?offset:0}],jobs:[...state.jobs,j],clock:unload.clock,stops:[...state.stops,...load.stops,...unload.stops],empty:state.empty+a.miles,loaded:state.loaded+b.miles,driving:state.driving+a.minutes+b.minutes,place:j.destination};
        next.push(n);
        // A standing load only positions the truck for the next registered job.
        if(j.source==='flexible'||!home)continue;
@@ -155,7 +174,7 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
        }
        const finish=scheduleStep(n.clock,home,rules,false,'Ankomst '+end,undefined,'Tom retur '+n.place+' → '+end);
        if(finish&&complete.length<3500)complete.push({
-        ...n,clock:finish.clock,stops:[...n.stops,...finish.stops],empty:n.empty+home.miles,
+        ...n,emptyReturn,clock:finish.clock,stops:[...n.stops,...finish.stops],empty:n.empty+home.miles,
         driving:n.driving+home.minutes,place:end,
        });
        }
@@ -201,9 +220,7 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
   const income=prices.every(quote=>quote.price>0)
     ?prices.reduce((sum,quote)=>sum+Math.max(34,quote.tons)*quote.price,0)
     :null;
-  const cost=driverRate!==null&&vehicleRate!==null
-    ?paidHours*driverRate+(round.loaded+round.empty)*vehicleRate+round.clock.nights*nightCost
-    :null;
+  const cost=tripCost(costBasis(round),round.jobs);
   return {round,paidHours,result:income!==null&&cost!==null?income-cost:null};
  });
  const baseline=departureOptions[0];
@@ -227,7 +244,9 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
  <label>Lastbärartyp (tomt = alla)<input value={equipment} onChange={e=>Q(e.target.value)}/></label><label>Registreringsnummer (valfritt)<input value={reg} onChange={e=>G(e.target.value)}/></label>
  <label>Historisk delkostnad kr/mil (referens)<input type="number" min="0" value={rate} onChange={e=>R(Math.max(0,Number(e.target.value)))}/></label>
  <label>Fordonskostnad exkl. chaufför, kr/mil<input type="number" min="0" placeholder="Ange verifierad kostnad" value={vehicleRate??''} onChange={e=>setVehicleRate(e.target.value===''?null:Math.max(0,Number(e.target.value)))}/></label>
- <label>Chaufförskostnad inkl. PO, kr/betald timme<input type="number" min="0" placeholder="Ange verifierad kostnad" value={driverRate??''} onChange={e=>setDriverRate(e.target.value===''?null:Math.max(0,Number(e.target.value)))}/></label><label>Merkostnad kr/natt<input type="number" min="0" value={nightCost} onChange={e=>C(Number(e.target.value))}/></label>
+ <label>Chaufförskostnad inkl. PO, kr/betald timme<input type="number" min="0" placeholder="Ange verifierad kostnad" value={driverRate??''} onChange={e=>setDriverRate(e.target.value===''?null:Math.max(0,Number(e.target.value)))}/></label><label>Merkostnad kr/natt<input type="number" min="0" value={nightCost} onChange={e=>C(amount(e.target.value))}/></label>
+ <label>Tid per lastning eller lossning inkl. väntan (min)<input type="number" min="0" max="180" value={service} onChange={e=>setService(Math.round(Math.min(180,amount(e.target.value))))}/></label>
+ <label>Fast extrakostnad kr/dag, utöver milpriset<input type="number" min="0" value={extraDay} onChange={e=>setExtraDay(amount(e.target.value))}/></label>
  <label>Max tommil till första lass<input type="number" min="0" max="100" step="1" value={firstLimit} onChange={e=>setFirstLimit(Math.max(0,Number(e.target.value)))}/></label>
  <label>Riktvärde tommil mellan lass<input type="number" min="0" max="100" step="1" value={linkLimit} onChange={e=>setLinkLimit(Math.max(0,Number(e.target.value)))}/></label>
  <label>Riktvärde tommil hem<input type="number" min="0" max="100" step="1" value={homeLimit} onChange={e=>setHomeLimit(Math.max(0,Number(e.target.value)))}/></label>
@@ -250,9 +269,17 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
  </section>}
  {rounds.map((r,i)=>{
  const daily=dailyHours(r),paidHours=daily.reduce((sum,d)=>sum+d.paid,0)/60,workHours=daily.reduce((sum,d)=>sum+d.work,0)/60;
- const costReady=vehicleRate!==null&&driverRate!==null;
- const totalMiles=r.loaded+r.empty, effectiveRate=vehicleRate??0, totalCost=totalMiles*effectiveRate+r.clock.nights*nightCost+paidHours*(driverRate??0);
- const rows=r.jobs.map((j,k)=>{const l=r.legs[k],direct=(l.empty+l.loaded)*effectiveRate;const share=totalMiles>0?(l.empty+l.loaded)/Math.max(0.001,r.legs.reduce((s,x)=>s+x.empty+x.loaded,0)):1/r.jobs.length;const common=totalCost-r.legs.reduce((s,x)=>s+(x.empty+x.loaded)*effectiveRate,0);const cost=direct+common*share;const entered=quotes[j.id]??{tons:34,price:j.targetPricePerTon??0};const q={...entered,tons:Math.max(34,entered.tons)};return {j,l,cost,q,revenue:q.tons*q.price};});
+ const estimate=tripCost(costBasis(r),r.jobs);
+ const costReady=estimate!==null;
+ const totalMiles=r.loaded+r.empty, effectiveRate=vehicleRate??0, totalCost=estimate??0;
+ const jobFees=r.jobs.reduce((sum,job)=>sum+(fees[job.id]??0),0);
+ const rows=r.jobs.map((j,k)=>{const l=r.legs[k],direct=(l.empty+l.loaded)*effectiveRate+(fees[j.id]??0);const share=totalMiles>0?(l.empty+l.loaded)/Math.max(0.001,r.legs.reduce((s,x)=>s+x.empty+x.loaded,0)):1/r.jobs.length;const common=totalCost-r.legs.reduce((s,x)=>s+(x.empty+x.loaded)*effectiveRate,0)-jobFees;const cost=direct+common*share;const entered=quotes[j.id]??{tons:34,price:j.targetPricePerTon??0};const q={...entered,tons:Math.max(34,entered.tons)};return {j,l,cost,q,revenue:q.tons*q.price};});
+ const last=rows.at(-1);
+ const prefix=rows.slice(0,-1);
+ const priorRevenue=prefix.every(x=>x.q.price>0)?prefix.reduce((sum,row)=>sum+row.revenue,0):null;
+ const emptyCost=r.emptyReturn?tripCost(r.emptyReturn,r.jobs.slice(0,-1)):null;
+ const extraCost=costReady&&emptyCost!==null?totalCost-emptyCost:null;
+ const floor=totalCost/(1-margin/100);
  const homeMiles=r.empty-r.legs.reduce((sum,leg)=>sum+leg.empty,0);
  const warnings=[
   r.legs.slice(1).some(l=>l.empty>linkLimit)?'tomkörning mellan lass':null,
@@ -263,8 +290,22 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
  return <article key={i} className={styles.routeCard}><h3>Runda {i+1} · Avresa {r.departureDate} · {r.jobs.length} uppdrag</h3>{warnings.length>0&&<p className={styles.warning}>Över riktvärdet för {warnings.join(', ')}.</p>}<p><strong>{fmt(r.loaded+r.empty)} mil</strong> totalt · {fmt(r.empty)} mil tomt · {fmt(r.driving/60)} h körning · {r.clock.nights} nätter</p><p>{costReady?'Kalkylkostnad '+fmt(totalCost)+' kr':'Kostnad ej komplett – ange separata fordons- och chaufförskostnader. Historisk referens '+fmt(totalMiles*rate)+' kr.'} Intäkter och budpris ej verifierade. Körningen är preliminär och kräver kontroll av tillgänglig mängd, aktuella anbud, BK1-vägar och förarhistorik.</p>{r.legs.some(l=>l.dateShift!==0)&&<p className={styles.warning} role="status"><strong>Kolla om datumflytt är möjlig.</strong> Rundan förutsätter godkänd ändring av Stenas leveransdatum.</p>}<p>Tomkörningsandel {fmt(r.empty/Math.max(0.001,totalMiles)*100)} % · Första tomsträckan {fmt(r.legs[0]?.empty??0)} mil · Avslutande tommil {fmt(r.empty-r.legs.reduce((s,x)=>s+x.empty,0))}</p>
  <div className={styles.tableScroll}><table className={styles.table}><thead><tr><th>Dag</th><th>Körtid (mål 9 h)</th><th>Arbetstid</th><th>Betald tid (min 8 h)</th><th>Chaufförskostnad</th></tr></thead><tbody>{daily.map(d=><tr key={d.day}><td>{dateAdd(r.departureDate,d.day)}</td><td>{fmt(d.drive/60)} h {d.drive===0?'· Stillastående':''}</td><td>{fmt(d.work/60)} h</td><td>{fmt(d.paid/60)} h</td><td>{driverRate===null?'–':fmt(d.paid/60*driverRate)+' kr'}</td></tr>)}</tbody></table></div><p><strong>{fmt(paidHours)} h betald tid</strong> · {fmt(workHours)} h arbete · {fmt(r.driving/60/daily.length)} h körtid/dag i snitt · {fmt(paidHours-workHours)} h garantibetald tid.</p>
  <div className={styles.chain}><strong>Rundans körkedja</strong><ol>{r.jobs.map((j,k)=><li key={k}><span>{k+1}</span><div><strong>{j.origin} → {j.destination}</strong><small>{r.legs[k].deliveryDate} · {j.source==='stena'?'Stena-anbud – ej bokat':j.source==='flexible'?'Stående möjlighet – bekräfta avrop':'Registrerat uppdrag'} · {fmt(r.legs[k].loaded)} lastade mil</small></div></li>)}</ol><small>Slutpunkt: {resultEnd} · {fmt(r.empty-r.legs.reduce((sum,l)=>sum+l.empty,0))} mil avslutande tomkörning.</small></div>
- <div className={styles.tableScroll}><table className={styles.table}><thead><tr><th>Lass</th><th>Lastat / tomt mil</th><th>Delkostnad inkl gemensamt</th><th>Kalkylton (min 34)</th><th>Bud kr/ton</th><th>Intäkt</th><th>Resultat</th><th>Bud vid marginalmål</th></tr></thead><tbody>{rows.map(({j,l,cost,q,revenue:income})=><tr key={j.id+'-'+l.deliveryDate+'-'+l.empty}><td>{j.origin} → {j.destination}<small>{j.title} · Målpris {j.targetPricePerTon??'saknas'}{j.source==='flexible'&&!j.quantity?' · Tillgänglig mängd ej bekräftad':''}</small><small>Leverans: {l.deliveryDate}</small>{l.dateShift!==0&&<small className={styles.warning}>Kolla om datumflytt är möjlig: {j.date} → {l.deliveryDate} ({l.dateShift>0?'+':''}{l.dateShift} dagar)</small>}</td><td>{fmt(l.loaded)} / {fmt(l.empty)}</td><td>{costReady?fmt(cost)+' kr':'–'}</td><td><input aria-label="Kalkylton (minst 34)" type="number" min="34" value={quotes[j.id]?.tons??34} onChange={e=>setQuotes(v=>({...v,[j.id]:{...q,tons:Math.max(0,Number(e.target.value))}}))}/></td><td><input aria-label="Bud kr per ton" type="number" min="0" value={q.price||''} onChange={e=>setQuotes(v=>({...v,[j.id]:{...q,price:Math.max(0,Number(e.target.value))}}))}/></td><td>{q.tons>0&&q.price>0?fmt(income)+' kr':'–'}</td><td>{costReady&&q.tons>0&&q.price>0?fmt(income-cost)+' kr':'–'}</td><td>{costReady&&q.tons>0?fmt(cost/(1-margin/100)/q.tons)+' kr/ton':'–'}{costReady&&q.tons>0&&rows.filter(x=>x.j.id!==j.id).every(x=>x.q.tons>0&&x.q.price>0)&&<small>Villkorat rundbud: {fmt(Math.max(0,totalCost/(1-margin/100)-(revenue-income))/q.tons)} kr/ton</small>}</td></tr>)}</tbody></table></div>
- <p><strong>Hela rundan:</strong> {costReady?<>kalkylkostnad {fmt(totalCost)} kr · {allPriced?'Intäkt '+fmt(revenue)+' kr · Resultat '+fmt(revenue-totalCost)+' kr · Marginal '+fmt((revenue-totalCost)/revenue*100)+' %':'Komplettera pris på samtliga lass för resultat.'} · Intäktskrav {fmt(totalCost/(1-margin/100))} kr.</>:<>Komplettera fordonskostnad och chaufförskostnad för resultat och budpris.</>}</p><p>Fordonskostnad och chaufförskostnad beräknas separat. Gemensam retur, chaufförskostnad och nattkostnad fördelas proportionellt efter mil. Villkorat rundbud förutsätter alla övriga lass. Kalkylen räknar minst 34 ton per lass; BK1 är obligatorisk kalkylgrund; kontrollera faktisk tillåten lastvikt och debiterbar mängd.</p><ol>{r.stops.map((s,k)=><li key={k}>{stopTime(r.departureDate,s)} · {s.label}</li>)}</ol><a target="_blank" rel="noreferrer" href={'https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',travelmode:'driving',origin:location(resultStart),destination:location(resultEnd),waypoints:r.jobs.flatMap(j=>[location(j.origin),location(j.destination)]).join('|')})}>Visa runda i Google Maps</a><p>Stena-anbud är inte bokade. Endast BK1 som kalkylgrund. Kontrollera faktisk BK1-farbarhet, axeltryck, bruttovikt, parkering, veckovila och övrig arbetstid innan tilldelning.</p></article>})}
+ <div className={styles.tableScroll}><table className={styles.table}><thead><tr><th>Lass</th><th>Lastat / tomt mil</th><th>Delkostnad inkl gemensamt</th><th>Kalkylton (min 34)</th><th>Bud kr/ton</th><th>Extra avgift kr</th><th>Intäkt</th><th>Resultat</th><th>Bud vid marginalmål</th></tr></thead><tbody>{rows.map(({j,l,cost,q,revenue:income})=><tr key={j.id+'-'+l.deliveryDate+'-'+l.empty}><td>{j.origin} → {j.destination}<small>{j.title} · Målpris {j.targetPricePerTon??'saknas'}{j.source==='flexible'&&!j.quantity?' · Tillgänglig mängd ej bekräftad':''}</small><small>Leverans: {l.deliveryDate}</small>{l.dateShift!==0&&<small className={styles.warning}>Kolla om datumflytt är möjlig: {j.date} → {l.deliveryDate} ({l.dateShift>0?'+':''}{l.dateShift} dagar)</small>}</td><td>{fmt(l.loaded)} / {fmt(l.empty)}</td><td>{costReady?fmt(cost)+' kr':'–'}</td><td><input aria-label="Kalkylton (minst 34)" type="number" min="34" value={quotes[j.id]?.tons??34} onChange={e=>setQuotes(v=>({...v,[j.id]:{...q,tons:Math.max(0,Number(e.target.value))}}))}/></td><td><input aria-label="Bud kr per ton" type="number" min="0" value={q.price||''} onChange={e=>setQuotes(v=>({...v,[j.id]:{...q,price:Math.max(0,Number(e.target.value))}}))}/></td><td><input aria-label="Extra avgift för lasset i kronor" type="number" min="0" placeholder="0" value={fees[j.id]??''} onChange={e=>setFees(v=>({...v,[j.id]:amount(e.target.value)}))}/></td><td>{q.tons>0&&q.price>0?fmt(income)+' kr':'–'}</td><td>{costReady&&q.tons>0&&q.price>0?fmt(income-cost)+' kr':'–'}</td><td>{costReady&&q.tons>0?fmt(cost/(1-margin/100)/q.tons)+' kr/ton':'–'}{costReady&&q.tons>0&&rows.filter(x=>x.j.id!==j.id).every(x=>x.q.tons>0&&x.q.price>0)&&<small>Villkorat rundbud: {fmt(Math.max(0,totalCost/(1-margin/100)-(revenue-income))/q.tons)} kr/ton</small>}</td></tr>)}</tbody></table></div>
+ <p><strong>Hela rundan:</strong> {costReady?<>kalkylkostnad {fmt(totalCost)} kr · {allPriced?'Intäkt '+fmt(revenue)+' kr · Resultat '+fmt(revenue-totalCost)+' kr · Marginal '+fmt((revenue-totalCost)/revenue*100)+' %':'Komplettera pris på samtliga lass för resultat.'} · Intäktskrav {fmt(totalCost/(1-margin/100))} kr.</>:<>Komplettera fordonskostnad och chaufförskostnad för resultat och budpris.</>}</p><p>Extra avgifter hör till respektive lass. Gemensamma kostnader fördelas efter mil.</p>
+  {costReady&&<div className={styles.stats}>
+   <div><span>Nollresultat</span><strong>{fmt(Math.ceil(totalCost))} kr</strong></div>
+   <div><span>Kundpris vid {fmt(margin)} % marginal</span><strong>{fmt(Math.ceil(floor))} kr</strong></div>
+   {allPriced&&paidHours>0&&<div><span>Resultat per betald timme</span><strong>{fmt((revenue-totalCost)/paidHours)} kr</strong></div>}
+  </div>}
+  {last&&r.jobs.length>1&&<div className={styles.chain}>
+   <strong>Sista lasset eller tom retur</strong>
+   {extraCost!==null?<><p>Tom retur efter föregående lass {fmt(emptyCost!)} kr i rundkostnad · med sista lasset {fmt(totalCost)} kr.</p>
+    <p>För att matcha resultatet med tom retur behöver sista lasset ge minst <strong>{fmt(Math.ceil(Math.max(0,extraCost)))} kr</strong>.
+     {priorRevenue!==null&&<> Vid {fmt(margin)} % marginal för hela rundan krävs <strong>{fmt(Math.ceil(Math.max(0,floor-priorRevenue)))} kr</strong> från sista lasset.</>}</p>
+    {last.q.price>0&&<p>Resultatförändring med sista lasset <strong>{fmt(last.revenue-extraCost)} kr</strong>.</p>}
+   </>:<p>En jämförbar tom retur och kompletta kostnadsuppgifter behövs för att visa skillnaden.</p>}
+  </div>}
+  <p> Villkorat rundbud förutsätter alla övriga lass. Kalkylen räknar minst 34 ton per lass; BK1 är obligatorisk kalkylgrund; kontrollera faktisk tillåten lastvikt och debiterbar mängd.</p><ol>{r.stops.map((s,k)=><li key={k}>{stopTime(r.departureDate,s)} · {s.label}</li>)}</ol><a target="_blank" rel="noreferrer" href={'https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',travelmode:'driving',origin:location(resultStart),destination:location(resultEnd),waypoints:r.jobs.flatMap(j=>[location(j.origin),location(j.destination)]).join('|')})}>Visa runda i Google Maps</a><p>Stena-anbud är inte bokade. Endast BK1 som kalkylgrund. Kontrollera faktisk BK1-farbarhet, axeltryck, bruttovikt, parkering, veckovila och övrig arbetstid innan tilldelning.</p></article>})}
  {distantJobs.length>0&&<section className={styles.routeCard}>
   <h3>Kända lass längre från startplatsen</h3>
   <p>Fristående uppdrag med mer än {fmt(firstLimit)} mil till första hämtningen.</p>
