@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import Link from 'next/link';
 import {managementPeriod,managementPreset,managementRange,type ManagementPeriod} from '@/lib/kpi/management-period';
 import {fiscalMonths,monthLabels,stockholmToday} from '@/lib/kpi/period';
 import {monthlyChange,monthlyValue} from '@/lib/kpi/monthly-report';
@@ -60,8 +61,10 @@ export function KpiCompanyReport({query}:{query:string}){
   const revenueShare=values&&total&&total.revenue>0?values.revenue/total.revenue*100:null;
   const costShare=values&&values.revenue>0?values.cost/values.revenue*100:null;
   const delta=monthlyChange(values?.result,before?.result,'kr');
+  const departmentQuery=new URLSearchParams({cost_center:code,report_from:period.from,report_to:period.to});
+  const hasDepartmentReport=/^(10|20|30|40|50|60|90)$/.test(code);
   return <tr key={code} data-unclassified={code==='unclassified'}>
-   <th scope="row">{label}</th>
+   <th scope="row">{hasDepartmentReport?<Link prefetch={false} href={'/kpi/manadsrapport?'+departmentQuery}>{label}</Link>:label}</th>
    <td>{amount(values?.revenue)}{revenueShare!=null&&<small>{amount(revenueShare,'%')} av rapporterade intäkter</small>}</td>
    <td>{amount(values?.cost)}{costShare!=null&&<small>{amount(costShare,'%')} av avdelningens intäkt</small>}</td>
    <td>{amount(values?.result)}{values?.margin!=null&&<small>{amount(values.margin,'%')} marginal</small>}</td>
