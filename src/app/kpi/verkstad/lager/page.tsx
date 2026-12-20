@@ -1,5 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import Link from 'next/link';
+import {Suspense} from 'react';
+import {WorkshopNextSales} from './workshop-next-sales';
 import {redirect} from 'next/navigation';
 import {KpiDetailShell} from '@/app/_components/kpi-detail-shell';
 import {reviewAccess} from '@/lib/hub/review-access';
@@ -74,10 +76,11 @@ function StockForm({kind}:{kind:Kind}) {
  </details>;
 }
 
-export default async function WorkshopStock({searchParams}:{searchParams:Promise<{status?:string}>}) {
+export default async function WorkshopStock({searchParams}:{searchParams:Promise<{status?:string;sales_from?:string;sales_to?:string;sales_page?:string}>}) {
  const access=await reviewAccess();
  if(!access)return <main className="content"><p>Åtkomst till lagret saknas.</p></main>;
- const {status}=await searchParams;
+ const query=await searchParams;
+ const {status}=query;
  const response=await access.db.rpc('hub_workshop_stock_report_v1',{p_tenant_id:access.tenantId}).abortSignal(AbortSignal.timeout(8000));
  const stock=response.error?null:response.data as Stock|null;
  return <KpiDetailShell title="Verkstadslager" breadcrumb="Humla Dashboard / Verkstad / Lager" query="cost_center=40">
@@ -101,6 +104,9 @@ export default async function WorkshopStock({searchParams}:{searchParams:Promise
      </>}
     </>}
    </section>
+   <Suspense fallback={<section className="panel" role="status">Hämtar lagerförsäljning från NeXT…</section>}>
+    <WorkshopNextSales access={access} query={query}/>
+   </Suspense>
    {stock&&<section className="panel">
     <h2>Artiklar och saldo</h2>
     {!stock.items.length?<p>Lagret får sitt första saldo när startinventeringen registreras.</p>:<div className="table-wrap"><table>
