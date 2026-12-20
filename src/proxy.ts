@@ -47,7 +47,7 @@ export async function proxy(request: NextRequest) {
     }
   }
   const widget=path==='/kpi/mina-enheter'&&['month','ytd'].includes(request.nextUrl.searchParams.get('widget')??'');
-  if(!widget&&!['/kpi/verkstad/internjobb','/kpi/maskiner'].includes(path)&&userId&&(path==='/kpi'||path.startsWith('/kpi/'))&&!path.startsWith('/kpi/login')&&request.method==='GET'&&!request.headers.has('next-router-prefetch')){
+  if(!widget&&!['/kpi/verkstad/internjobb','/kpi/verkstad/lager/uttag','/kpi/maskiner'].includes(path)&&userId&&(path==='/kpi'||path.startsWith('/kpi/'))&&!path.startsWith('/kpi/login')&&request.method==='GET'&&!request.headers.has('next-router-prefetch')){
     const name=selectionCookie(userId);
     const saved=readSavedSelection(request.cookies.get(name)?.value);
     const restored=restoreSelection(request.nextUrl.searchParams,saved);
