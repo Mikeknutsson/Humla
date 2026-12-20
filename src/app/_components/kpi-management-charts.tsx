@@ -3,8 +3,9 @@ import {useEffect,useState} from 'react';
 import {monthlyValue,type MonthlyComparisonRow,type MonthlyTransportReport} from '@/lib/kpi/monthly-report';
 import styles from './kpi-monthly-report.module.css';
 
-type TrendPoint={from:string;to:string;result:number|null;resultPartial:boolean;utilization:number|null;unavailable:boolean};
-type TrendKey='result'|'utilization';
+type TrendKey='result'|'revenue'|'cost'|'utilization';
+type TrendPoint=Record<TrendKey,number|null>&{from:string;to:string;resultPartial:boolean;unavailable:boolean};
+const trendLabels:Record<TrendKey,string>={result:'Resultat',revenue:'Intäkter',cost:'Kostnader',utilization:'Beläggning'};
 const selectedColor='#19735c';
 const priorColor='#8495a7';
 const compact=new Intl.NumberFormat('sv-SE',{notation:'compact',maximumFractionDigits:1});
@@ -54,7 +55,7 @@ function MonthTrend({points,metric}:{points:TrendPoint[];metric:TrendKey}){
  const positions=points.map((point,index)=>({point,x:53+index*67}));
  const y=scale(points.map(point=>point[metric]),13,104);
  return <>
-  <svg className={styles.chartSvg} viewBox="0 0 418 132" role="img" aria-label={metric==='result'?'Operativt resultat per månad':'Fordonsbeläggning per månad'}>
+  <svg className={styles.chartSvg} viewBox="0 0 418 132" role="img" aria-label={trendLabels[metric]+' per månad'}>
    <line x1="20" x2="406" y1={y(0)} y2={y(0)} stroke="#b1c0c6"/>
    <text x="17" y={y(0)+3} fontSize="9" textAnchor="end" fill="#465968">0</text>
    {positions.map(({point,x},index)=>{
@@ -69,7 +70,7 @@ function MonthTrend({points,metric}:{points:TrendPoint[];metric:TrendKey}){
     </g>;
    })}
   </svg>
-  <details><summary>Visa månadsvärden</summary><table><thead><tr><th>Period</th><th>{metric==='result'?'Resultat':'Beläggning'}</th></tr></thead><tbody>
+  <details><summary>Visa månadsvärden</summary><table><thead><tr><th>Period</th><th>{trendLabels[metric]}</th></tr></thead><tbody>
    {points.map(point=><tr key={point.from}><td>{point.from} – {point.to}</td><td>{monthlyValue(point[metric],unit)}</td></tr>)}
   </tbody></table></details>
  </>;
@@ -77,7 +78,8 @@ function MonthTrend({points,metric}:{points:TrendPoint[];metric:TrendKey}){
 
 export function KpiManagementCharts({query,report,comparison,allowUtilization=true}:{query:string;report:MonthlyTransportReport;comparison:MonthlyComparisonRow[];allowUtilization?:boolean}){
  const [selectedMetric,setMetric]=useState<TrendKey>('result');
- const metric=allowUtilization?selectedMetric:'result';
+ const metric=!allowUtilization&&selectedMetric==='utilization'?'result':selectedMetric;
+ const trendMetrics:TrendKey[]=allowUtilization?['result','revenue','cost','utilization']:['result','revenue','cost'];
  const [trend,setTrend]=useState<{key:string;points?:TrendPoint[];error?:string}|null>(null);
  const [retry,setRetry]=useState(0);
  const params=new URLSearchParams(query);
@@ -106,8 +108,7 @@ export function KpiManagementCharts({query,report,comparison,allowUtilization=tr
   <figure className={styles.managementChart}>
    <div className={styles.chartHeading}><h3>Trend per månad</h3>
     <div className={styles.chartSwitch} aria-label="Trendmått">
-     <button type="button" aria-pressed={metric==='result'} onClick={()=>setMetric('result')}>Resultat</button>
-     {allowUtilization&&<button type="button" aria-pressed={metric==='utilization'} onClick={()=>setMetric('utilization')}>Beläggning</button>}
+     {trendMetrics.map(key=><button key={key} type="button" aria-pressed={metric===key} onClick={()=>setMetric(key)}>{trendLabels[key]}</button>)}
     </div>
    </div>
    <p>Sex månader till valt slutdatum.</p>

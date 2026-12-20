@@ -19,9 +19,13 @@ export async function departmentMonthlyPdf(departments:Department[],variant:'led
    const label=safe(row.label.replace(' – TransPA-indikator','').replace('Beläggningsgrad fordon – TransPA','Beläggningsgrad fordon').replace('NEXT egen tank, avstämning utanför summan','NEXT egen tank (avstämning)'));
    const labels:string[]=[];let current='';
    for(const word of label.split(' ')){const candidate=current?current+' '+word:word;if(current&&regular.widthOfTextAtSize(candidate,8.5)>220){labels.push(current);current=word;}else current=candidate;}if(current)labels.push(current);
-   const height=Math.max(24,labels.length*11+10);
+   const height=Math.max(row.shares?32:24,labels.length*11+10);
    if(y-height<48){newPage();heading(title+' (forts.)');headers();}
-   labels.forEach((part,i)=>text(part,left,y-i*11,8.5));row.values.forEach((v,i)=>text(v==null?'Saknas':monthlyValue(v,row.unit),columns[i],y,8,true));y-=height;
+   labels.forEach((part,i)=>text(part,left,y-i*11,8.5));row.values.forEach((v,i)=>{
+    text(v==null?'Saknas':monthlyValue(v,row.unit),columns[i],y,8,true);
+    const share=row.shares?.[i];
+    if(share!=null)text(monthlyValue(share,'%'),columns[i],y-12,8,false,muted);
+   });y-=height;
   }
   y-=10;
  }
@@ -38,7 +42,10 @@ export async function departmentMonthlyPdf(departments:Department[],variant:'led
   text('Samma period och YTD föregående år. Saknat underlag visas som Saknas.',left,y,9,false,muted);y-=25;
   rows('Operativt utfall',monthlyOverview(d.report));
   const sortergardRevenue=monthlySortergardRevenue(d.report);
-  if(sortergardRevenue.length)rows('Sortergårdens intäkter',sortergardRevenue);
+  if(sortergardRevenue.length){
+   rows('Sortergårdens intäkter',sortergardRevenue);
+   paragraph('Andel av Sortergårdens intäkter. Externa uppdrag omfattar extern krossning samt lastning och lossning med hjullastare åt externa kunder.');
+  }
   paragraph('Vald period: '+monthlyAccountingStatus(d.report.month).label+'. Hittills i år: '+monthlyAccountingStatus(d.report.ytd).label+'.');
   const currentCoverage=monthlyCoverageNote(d.report.month),yearCoverage=monthlyCoverageNote(d.report.ytd);
   if(currentCoverage)paragraph('Vald period: '+currentCoverage);

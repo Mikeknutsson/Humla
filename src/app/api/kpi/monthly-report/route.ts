@@ -50,11 +50,15 @@ export async function GET(request:Request){
     if(report&&(report.generation!==expectedGeneration||String(report.correction_revision??'')!==expectedRevision)){
      return Response.json({error:'Rapportunderlaget har uppdaterats. Hämta månadsrapporten igen.'},{status:409});
     }
-    const resultMetric=report?.month.metrics.find(entry=>entry.key==='result');
+    const monthReport=report?.month;
+    const resultMetric=monthReport?.metrics.find(entry=>entry.key==='result');
+    const coverage=monthReport?.coverage;
     const utilizationMetric=report?.month.metrics.find(entry=>entry.key==='vehicle_utilization');
     points.push({from:range.from,to:range.to,
      result:resultMetric?.status==='missing'?null:resultMetric?.value??null,
      resultPartial:resultMetric?.status==='partial',
+     revenue:coverage?.revenue_months?monthReport?.recorded_revenue??null:null,
+     cost:coverage?.cost_months?monthReport?.cost??null:null,
      utilization:utilizationMetric?.status==='missing'?null:utilizationMetric?.value??null,
      unavailable:!report});
    }
