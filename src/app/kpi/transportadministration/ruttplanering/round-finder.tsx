@@ -45,6 +45,7 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
  const [firstLimit,setFirstLimit]=useState(5),[linkLimit,setLinkLimit]=useState(5),[homeLimit,setHomeLimit]=useState(10),[emptyLimit,setEmptyLimit]=useState(25);
  const [dateFlex,setDateFlex]=useState(2);
  const [extraDay,setExtraDay]=useState(0),[service,setService]=useState(30);
+ const [fuelConsumption,setFuelConsumption]=useState(0),[fuelChange,setFuelChange]=useState(0);
  const [fees,setFees]=useState<Record<string,number>>({});
  const [margin,setMargin]=useState(6),[quotes,setQuotes]=useState<Record<string,{tons:number;price:number}>>({});
  const [distantJobs,setDistantJobs]=useState<{job:RouteOpportunity;miles:number}[]>([]);
@@ -247,6 +248,8 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
  <label>Chaufförskostnad inkl. PO, kr/betald timme<input type="number" min="0" placeholder="Ange verifierad kostnad" value={driverRate??''} onChange={e=>setDriverRate(e.target.value===''?null:Math.max(0,Number(e.target.value)))}/></label><label>Merkostnad kr/natt<input type="number" min="0" value={nightCost} onChange={e=>C(amount(e.target.value))}/></label>
  <label>Tid per lastning eller lossning inkl. väntan (min)<input type="number" min="0" max="180" value={service} onChange={e=>setService(Math.round(Math.min(180,amount(e.target.value))))}/></label>
  <label>Fast extrakostnad kr/dag, utöver milpriset<input type="number" min="0" value={extraDay} onChange={e=>setExtraDay(amount(e.target.value))}/></label>
+ <label>Dieselförbrukning i snitt (l/mil)<input type="number" min="0" step="0.1" value={fuelConsumption||''} onChange={e=>setFuelConsumption(amount(e.target.value))}/></label>
+ <label>Testa ändrat dieselpris (kr/l exkl. moms)<input type="number" step="0.1" value={fuelChange||''} onChange={e=>setFuelChange(Number(e.target.value)||0)}/></label>
  <label>Max tommil till första lass<input type="number" min="0" max="100" step="1" value={firstLimit} onChange={e=>setFirstLimit(Math.max(0,Number(e.target.value)))}/></label>
  <label>Riktvärde tommil mellan lass<input type="number" min="0" max="100" step="1" value={linkLimit} onChange={e=>setLinkLimit(Math.max(0,Number(e.target.value)))}/></label>
  <label>Riktvärde tommil hem<input type="number" min="0" max="100" step="1" value={homeLimit} onChange={e=>setHomeLimit(Math.max(0,Number(e.target.value)))}/></label>
@@ -297,6 +300,7 @@ export default function RoundFinder({jobs,today,automatic=false}:{jobs:RouteOppo
    <div><span>Kundpris vid {fmt(margin)} % marginal</span><strong>{fmt(Math.ceil(floor))} kr</strong></div>
    {allPriced&&paidHours>0&&<div><span>Resultat per betald timme</span><strong>{fmt((revenue-totalCost)/paidHours)} kr</strong></div>}
   </div>}
+  {costReady&&fuelConsumption>0&&fuelChange!==0&&<p>Vid {fuelChange>0?'+':''}{fmt(fuelChange)} kr/l ändras rundkostnaden med <strong>{fmt(totalMiles*fuelConsumption*fuelChange)} kr</strong>. Kundpris vid marginalmålet blir <strong>{fmt(Math.ceil(Math.max(0,totalCost+totalMiles*fuelConsumption*fuelChange)/(1-margin/100)))} kr</strong>.</p>}
   {last&&r.jobs.length>1&&<div className={styles.chain}>
    <strong>Sista lasset eller tom retur</strong>
    {extraCost!==null?<><p>Tom retur efter föregående lass {fmt(emptyCost!)} kr i rundkostnad · med sista lasset {fmt(totalCost)} kr.</p>
