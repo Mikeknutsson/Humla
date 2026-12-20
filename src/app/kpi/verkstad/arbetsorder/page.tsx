@@ -54,6 +54,12 @@ async function OrderReport({access,from,to,selectedCenter,status,page}:{
     row.project?.center||'Okänt kostnadsställe';
   const centers=[...new Set([...matches.map(centerOf),...(selectedCenter?[selectedCenter]:[])])].sort((a,b)=>a.localeCompare(b,'sv'));
   const scoped=matches.filter(row=>!selectedCenter||centerOf(row)===selectedCenter);
+  const completed=scoped.filter(row=>row.order.completed_at!==null);
+  const completedWithDeadline=completed.filter(row=>row.order.planned_end!==null);
+  const completedOnTime=completedWithDeadline.filter(row=>
+    Date.parse(row.order.completed_at!)<=Date.parse(row.order.planned_end!)).length;
+  const openOverdue=scoped.filter(({order})=>!order.completed_at&&order.planned_end&&workshopDay(order.planned_end)!<today()).length;
+  const completedWithRegisteredTime=completed.filter(row=>row.hours!==null&&row.approval==='approved').length;
   const filtered=scoped.filter(row=>!status||status===row.status).sort((a,b)=>
     (b.order.completed_at??b.order.planned_start??'').localeCompare(a.order.completed_at??a.order.planned_start??'')||
     (a.order.order_number??'').localeCompare(b.order.order_number??''));
@@ -82,6 +88,13 @@ async function OrderReport({access,from,to,selectedCenter,status,page}:{
     </form>
     {!result?<p role="alert">Arbetsordrarna kunde inte läsas för perioden. Försök igen.</p>:<>
       {result.warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
+      <div className="mini-kpi-grid">
+        <div><span>Avslutade i vald period</span><strong>{completed.length}</strong></div>
+        <div><span>Klart inom planerat slutfönster</span><strong>{completedWithDeadline.length?completedOnTime+' av '+completedWithDeadline.length:'–'}</strong></div>
+        <div><span>Öppna med passerat planerat slutdatum</span><strong>{openOverdue}</strong></div>
+        <div><span>Avslutade med godkänd matchad tid</span><strong>{completed.length?completedWithRegisteredTime+' av '+completed.length:'–'}</strong></div>
+      </div>
+      <p>Öppna jobb bedöms mot dagens datum inom det valda urvalet. Planerat slutfönster är en indikator på planhållning och säger inget om faktisk stilleståndstid.</p>
       <div className={styles.summary}>
         <span><strong>{scoped.length}</strong> arbetsordrar</span>
         <span><strong>{scoped.filter(row=>row.status==='strong').length}</strong> starka träffar</span>
