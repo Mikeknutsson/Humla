@@ -394,6 +394,8 @@ export function featureForRequest(path:string,query:URLSearchParams):FeatureId|u
       default:return view? (query.get('cost_center')==='20'?'recycling':query.get('cost_center')==='30'?'transport_economy':'units') : undefined; // Entry page selects a workspace.
     }
   }
+  // The operational project report shares the existing Projects feature; its server also requires KPI management.
+  if(path==='/kpi/transportadministration/projektrapport')return 'projects';
   // The mobile stock form and its API use the dedicated Hub issue permission.
   if(path==='/kpi/verkstad/lager/uttag')return undefined;
   // Longest path wins (e.g. workshop work orders before workshop overview).

@@ -16,6 +16,7 @@ export function dashboardToolGroups(access: DashboardAccess) {
     {label:'Transportadmin',icon:ClipboardCheck,links:[
       {href:paths.settlement,label:'Avräkningskontroll',description:'Stäm av körningar mot avräkningar.',icon:ClipboardCheck,visible:access.transport},
       {href:paths.material,label:'Materialkontroll Johanssons',description:'Kontrollera materialleveranser och priser.',icon:PackageCheck,visible:access.transport},
+      {href:paths.projectActivity,label:'Projektrapport',description:'Sammanställ utförda transporter, material och NeXT-resurser per projektnummer.',icon:FileSpreadsheet,visible:access.manage&&access.read},
       {href:paths.gravel,label:'Leveransrapport grusmaterial',description:'Sammanställ leveranser av grusmaterial.',icon:FileSpreadsheet,visible:access.waste},
     ]},
     {label:'Återvinning',icon:Recycle,links:[
