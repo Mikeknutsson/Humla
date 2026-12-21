@@ -31,7 +31,7 @@ export default async function PartnerSettlementPage({params}:{params:Promise<{pa
   <div className={`content ${styles.workspace}`}><p><Link href={settlementsPath} prefetch={false}>Alla avräkningskontroller</Link></p>
   <MissingWorkify data={(missing?.data??null) as MissingWorkifyReport|null} error={Boolean(!missing||missing.error)}/>
   <MailSettlements files={(mail?.data??[]) as MailSettlement[]} error={Boolean(!mail||mail.error)}/>
-  <WorkifyComparison data={(workify?.data??[]) as WorkifySettlement[]} error={Boolean(!workify||workify.error)}/>
+  <WorkifyComparison showCommission={partner==='bjorklunds-grus'} data={(workify?.data??[]) as WorkifySettlement[]} error={Boolean(!workify||workify.error)}/>
   <FileComparison key={partner} partner={target.name}/></div>
  </KpiDetailShell>;
 }

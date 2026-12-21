@@ -25,6 +25,7 @@
 .table table tbody th { font-weight:800; color:#132a44; }
 .table table tbody td { vertical-align:middle; }
 .table table .money { text-align:right; font-weight:760; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.table table .amountDetail { color:#475569; font-weight:500; }
 .table table .amountMissing { color:#991b1b; }
 .table table .muted { color:var(--settlement-muted,#4a6078); font-size:.8rem; }
 .empty { padding:.85rem; background:#f3f7fb; border-radius:.5rem; color:#34526f; }
