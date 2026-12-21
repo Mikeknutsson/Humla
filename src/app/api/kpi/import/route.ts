@@ -1,3 +1,4 @@
+import { isNextProjectOverview } from "@/lib/kpi/next-project-mapping";
 import { isNextArticleResourceExport } from "@/lib/kpi/next-article-file";
 import {queueImportedKpiData} from '@/lib/kpi/import-publication';
 import { allocateWorkify, isWorkify } from "@/lib/kpi/workify";
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const fileHash = createHash("sha256").update(bytes).digest("hex");
     const table = await parseImportFile(new File([bytes], file.name, { type: file.type }));
+    if(isNextProjectOverview(table.headers))return Response.json({error:'Importera Projektöversikt under Projekt från NeXT.'},{status:422});
     if(isNextArticleResourceExport(table.headers))return Response.json({error:'Importera resursuppföljningen under Artiklar från NeXT.'},{status:422});
     const workifySnapshot = kind === "revenue" && isWorkify(table);
     const verifiedSourceDate = formData.get("workifySourceDate");

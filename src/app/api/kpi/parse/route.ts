@@ -1,3 +1,5 @@
+import { isNextProjectOverview } from "@/lib/kpi/next-project-mapping";
+import { readNextProjectFile, nextProjectImportPreview } from "@/lib/kpi/next-project-file";
 import { isNextArticleResourceExport, nextArticleImportPreview, readNextArticleFile } from "@/lib/kpi/next-article-file";
 import {detectStenaWorkbook} from "@/lib/hub/stena-import";
 import { parseImportFile } from "@/lib/kpi/parser";
@@ -30,6 +32,11 @@ export async function POST(request: Request) {
         return Response.json({error:'Välj en Excel-fil (.xlsx eller .xls) på högst 4 MB.'},{status:400});
       const articles=readNextArticleFile(new Uint8Array(await file.arrayBuffer()));
       return Response.json({detectedSource:'next_articles',articlePreview:nextArticleImportPreview(articles)});
+    }
+    if(isNextProjectOverview(table.headers)){
+      if(!/\.xlsx?$/i.test(file.name)||file.size>4_000_000||file.name.length>200)
+        return Response.json({error:'Välj en Excel-fil (.xlsx eller .xls) på högst 4 MB.'},{status:400});
+      return Response.json({detectedSource:'next_projects',projectPreview:nextProjectImportPreview(readNextProjectFile(new Uint8Array(await file.arrayBuffer())))});
     }
     const detectedKind = isNextRevenue(table) ? "next_revenue" : detectDataKind(table.headers);
     const kind = requestedKind === "auto" ? detectedKind : requestedKind as DataKind;
