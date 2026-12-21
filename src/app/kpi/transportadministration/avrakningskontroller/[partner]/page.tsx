@@ -8,6 +8,7 @@ import FileComparison from './file-comparison';
 import MailSettlements,{type MailSettlement} from './mail-settlements';
 import WorkifyComparison,{type WorkifySettlement} from './workify-comparison';
 import MissingWorkify,{type MissingWorkifyReport} from './missing-workify';
+import styles from '../settlement-workspace.module.css';
 import {createClient} from '@/lib/supabase/server';
 
 export default async function PartnerSettlementPage({params}:{params:Promise<{partner:string}>}){
@@ -27,7 +28,7 @@ export default async function PartnerSettlementPage({params}:{params:Promise<{pa
   db.rpc('hub_partner_workify_missing_settlements_v1',{p_tenant:member.tenant_id,p_partner:partner}),
  ]):[null,null,null];
  return <KpiDetailShell query="" title={target.name} breadcrumb="Transportadministration / Avräkningskontroller">
-  <div className="content"><p><Link href={settlementsPath} prefetch={false}>Alla avräkningskontroller</Link></p>
+  <div className={`content ${styles.workspace}`}><p><Link href={settlementsPath} prefetch={false}>Alla avräkningskontroller</Link></p>
   <MissingWorkify data={(missing?.data??null) as MissingWorkifyReport|null} error={Boolean(!missing||missing.error)}/>
   <MailSettlements files={(mail?.data??[]) as MailSettlement[]} error={Boolean(!mail||mail.error)}/>
   <WorkifyComparison data={(workify?.data??[]) as WorkifySettlement[]} error={Boolean(!workify||workify.error)}/>

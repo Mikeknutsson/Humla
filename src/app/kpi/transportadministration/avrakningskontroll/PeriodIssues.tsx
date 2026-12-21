@@ -66,7 +66,7 @@ export default function PeriodIssues({data,month,query}:{data:PeriodBuckets;mont
   <h2 id="stena-issues">Avvikelser och matchningar att kontrollera</h2>
   <div className={styles.invoiceFilters} role="group" aria-label="Filtrera kontrollpunkter">
    <button className="secondary" type="button" aria-pressed={category==="all"} onClick={()=>setCategory("all")}>Alla <small>{candidates.length}</small></button>
-   {(Object.entries(categories) as [Category,string][]).map(([key,label])=><button key={key} className="secondary" type="button" aria-pressed={category===key} onClick={()=>setCategory(key)}>
+   {(Object.entries(categories) as [Category,string][]).map(([key,label])=><button key={key} className="secondary" type="button" data-control-tone={key} aria-pressed={category===key} onClick={()=>setCategory(key)}>
     {label} <small>{candidates.filter(r=>r.category===key).length}</small>
    </button>)}
   </div>
@@ -78,12 +78,12 @@ export default function PeriodIssues({data,month,query}:{data:PeriodBuckets;mont
      const lookup=r.booking||r.orders[0];
      const href=settlementPath+"?"+new URLSearchParams(r.invoice?{month,tab:"invoices",invoice:r.invoice,booking:r.booking??""}:r.bookingId?{month,tab:"all",focus:r.bookingId}:{month,tab:"all",q:lookup??""});
      return <tr key={r.key}>
-      <td><span className={styles.invoiceBadge} data-tone={r.category==="match"?"waiting":"review"}>{categories[r.category]}</span>{r.reviewed&&<small> Hanterad</small>}</td>
+      <td><span className={styles.invoiceBadge} data-tone={r.category==="shortfall"?"shortfall":r.category==="match"?"waiting":r.category==="conflict"?"conflict":"review"}>{categories[r.category]}</span>{r.reviewed&&<small> Hanterad</small>}</td>
       <td>{r.booking||"–"} · {r.registration||"–"}<small className={styles.issueSource}>{r.date}</small></td>
       <td>{r.orders.length?r.orders.map(o=><button className={styles.copyOrder} key={o} type="button" onClick={()=>void copy(o)} aria-label={"Kopiera Workify-order "+o}>{o}</button>):"–"}</td>
-      <td>{money(r.workify)}</td>
+      <td className={styles.numeric}>{money(r.workify)}</td>
       <td>{money(r.compared)}<small className={styles.issueSource}>{r.source}</small></td>
-      <td className={styles.numeric} data-difference={r.difference!==null&&Math.abs(r.difference)>=200}>{money(r.difference)}</td>
+      <td className={styles.numeric} data-difference={r.difference!==null&&Math.abs(r.difference)>=200} data-shortfall={r.category==="shortfall"}>{money(r.difference)}</td>
       <td>{(r.invoice||r.bookingId||lookup)&&<Link className="secondary" href={href} prefetch={false}>{r.invoice?"Öppna faktura":"Öppna bokning"}</Link>}</td>
      </tr>;
     })}</tbody>

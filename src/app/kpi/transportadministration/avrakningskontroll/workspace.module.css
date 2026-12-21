@@ -145,3 +145,11 @@
 .issueSource { display:block; margin-top:.2rem; color:var(--muted); }
 .copyOrder { appearance:none; padding:.15rem .3rem; border:0; background:transparent; color:inherit; font:inherit; font-weight:700; text-decoration:underline; text-underline-offset:.2em; cursor:pointer; }
 .copyOrder:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.invoiceBadge[data-tone=shortfall] { background:#fef2f2; color:#991b1b; border:1px solid #fecaca; }
+.invoiceBadge[data-tone=conflict] { background:#f5f0ff; color:#552894; border:1px solid #ddccfa; }
+.numeric[data-shortfall=true] { font-weight:800; color:#991b1b; }
+.issuePanel .invoiceFilters button[data-control-tone=shortfall] { border-left:4px solid #b91c1c; }
+.issuePanel .invoiceFilters button[data-control-tone=amount] { border-left:4px solid #a4510b; }
+.issuePanel .invoiceFilters button[data-control-tone=match] { border-left:4px solid #25638d; }
+.issuePanel .invoiceFilters button[data-control-tone=conflict] { border-left:4px solid #6d3ab0; }
+.issuePanel .invoiceFilters button[aria-pressed=true] { box-shadow:inset 0 0 0 1px #b58b09; font-weight:750; }

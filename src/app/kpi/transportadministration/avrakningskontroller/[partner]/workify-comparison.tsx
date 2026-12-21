@@ -1,5 +1,6 @@
 'use client';
 import {useState} from 'react';
+import styles from '../settlement-workspace.module.css';
 
 export type WorkifySettlement={invoice:string;order_number:string;transport_day:string;registration:string|null;net_ore:number;gross_ore:number;status:'matched'|'missing'|'ambiguous';workify_orders:string[]|null;published_amount:number|null};
 const money=new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK'});
@@ -15,8 +16,8 @@ export default function WorkifyComparison({data,error}:{data:WorkifySettlement[]
  const rows=period.filter(row=>!status||row.status===status);
  const matched=period.filter(row=>row.status==='matched');
  const total=(lines:WorkifySettlement[])=>money.format(lines.reduce((sum,row)=>sum+row.net_ore,0)/100);
- return <section className="panel" aria-labelledby="partner-workify">
-  <h2 id="partner-workify">Avräkning mot Workify</h2>
+ return <section className={`panel ${styles.panel}`} aria-labelledby="partner-workify">
+  <header className={styles.heading}><h2 id="partner-workify">Avräkning mot Workify</h2></header>
   {error?<p role="alert">Workify-jämförelsen kunde inte hämtas.</p>:!data.length?<p>Inga kontrollerade avräkningsrader ännu.</p>:<>
    <p>Workify används för att verifiera uppdrag, transportdatum och fordon. Avräkningsbelopp visas exklusive moms och efter eventuell provision.</p>
    <div className="period-form">
@@ -27,12 +28,12 @@ export default function WorkifyComparison({data,error}:{data:WorkifySettlement[]
      <option value="">Alla</option>{Object.entries(titles).map(([v,label])=><option key={v} value={v}>{label}</option>)}
     </select></label>
    </div>
-   <p><strong>{total(period)}</strong> enligt avräkning. Av detta har <strong>{matched.length} rader på {total(matched)}</strong> en verifierad Workify-koppling. {period.length-matched.length} rader väntar på kontroll.</p>
-   <div className="table-wrap"><table className="data-table">
-    <thead><tr><th>Datum / fordon</th><th>Självfaktura</th><th>Partnerns order</th><th>Workify-order</th><th>Avräkning netto</th><th>Publicerat i KPI</th><th>Kontroll</th></tr></thead>
+   <p className={styles.summary}><strong>{total(period)}</strong> enligt avräkning. Av detta har <strong>{matched.length} rader på {total(matched)}</strong> en verifierad Workify-koppling. {period.length-matched.length} rader väntar på kontroll.</p>
+   <div className={`table-wrap ${styles.table}`}><table className="data-table">
+    <thead><tr><th>Datum / fordon</th><th>Självfaktura</th><th>Partnerns order</th><th>Workify-order</th><th className={styles.money}>Avräkning netto</th><th className={styles.money}>Publicerat i KPI</th><th>Kontroll</th></tr></thead>
     <tbody>{rows.slice(page*size,(page+1)*size).map(r=><tr key={[r.invoice,r.order_number,r.transport_day,r.registration].join(':')}>
      <td>{r.transport_day} · {r.registration??'–'}</td><td>{r.invoice}</td><th scope="row">{r.order_number}</th>
-     <td>{r.workify_orders?.join(', ')||'–'}</td><td>{money.format(r.net_ore/100)}</td><td>{r.status!=='matched'||r.published_amount===null?'–':money.format(r.published_amount)}</td><td>{titles[r.status]}</td>
+     <td>{r.workify_orders?.join(', ')||'–'}</td><td className={styles.money}>{money.format(r.net_ore/100)}</td><td className={styles.money}>{r.status!=='matched'||r.published_amount===null?'–':money.format(r.published_amount)}</td><td><span className={styles.badge} data-tone={r.status==='ambiguous'?'review':r.status}>{titles[r.status]}</span></td>
     </tr>)}</tbody>
    </table></div>
    {!rows.length&&<p>Inga rader i det valda urvalet.</p>}
