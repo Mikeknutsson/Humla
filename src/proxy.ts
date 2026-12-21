@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {featureForRequest} from '@/lib/hub/dashboard-features';
 import {readSavedSelection,restoreSelection,selectionCookie,selectionFromQuery} from '@/lib/kpi/selection';
 
 export async function proxy(request: NextRequest) {
@@ -32,8 +33,21 @@ export async function proxy(request: NextRequest) {
   const {data}=await supabase.auth.getClaims();
   const userId=data?.claims?.sub;
   const path=request.nextUrl.pathname;
+  const feature=featureForRequest(path,request.nextUrl.searchParams);
+  if(userId&&feature){
+    const {data:denied,error}=await supabase.rpc('hub_dashboard_my_feature_denials');
+    if(error||!Array.isArray(denied)||denied.includes(feature)){
+      const message=error?'Behörigheten kunde inte verifieras.':'Du saknar åtkomst till funktionen.';
+      const blocked=path.startsWith('/api/')||request.method!=='GET'
+        ? NextResponse.json({error:message},{status:error?503:403})
+        : NextResponse.redirect(new URL('/kpi/verktyg?access_denied=1',request.url));
+      blocked.headers.set('Cache-Control','private, no-store');
+      response.cookies.getAll().forEach(cookie=>blocked.cookies.set(cookie));
+      return blocked;
+    }
+  }
   const widget=path==='/kpi/mina-enheter'&&['month','ytd'].includes(request.nextUrl.searchParams.get('widget')??'');
-  if(!widget&&!['/kpi/verkstad/internjobb','/kpi/maskiner'].includes(path)&&userId&&(path==='/kpi'||path.startsWith('/kpi/'))&&!path.startsWith('/kpi/login')&&request.method==='GET'&&!request.headers.has('next-router-prefetch')){
+  if(!widget&&!['/kpi/verkstad/internjobb','/kpi/verkstad/lager/uttag','/kpi/maskiner'].includes(path)&&userId&&(path==='/kpi'||path.startsWith('/kpi/'))&&!path.startsWith('/kpi/login')&&request.method==='GET'&&!request.headers.has('next-router-prefetch')){
     const name=selectionCookie(userId);
     const saved=readSavedSelection(request.cookies.get(name)?.value);
     const restored=restoreSelection(request.nextUrl.searchParams,saved);

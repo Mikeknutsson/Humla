@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import {ArrowLeft} from 'lucide-react';
+import {featureVisible} from '@/lib/hub/dashboard-features';
 import {availableWorkspace,dashboardNavigation} from '@/lib/hub/dashboard-navigation';
 import styles from './kpi-detail-shell.module.css';
 import {DashboardSidebar} from './dashboard-sidebar';
@@ -14,7 +15,7 @@ export async function KpiDetailShell({
  const p=new URLSearchParams(query);
  for(const k of ['level','grain','page','view','auth_retry']) p.delete(k);
  p.set('view','kpi');
- const back=navigation && (navigation.access.read?`/kpi?${p}`:availableWorkspace(navigation.access));
+ const back=navigation && (featureVisible(navigation.access,"units")?`/kpi?${p}`:availableWorkspace(navigation.access));
  return <div className="kpi-app"><KpiWorkspace hasSidebar={Boolean(navigation)}>
   {navigation&&<DashboardSidebar userName={navigation.userName} access={navigation.access} query={query}/>}
   <main className={styles.main}>

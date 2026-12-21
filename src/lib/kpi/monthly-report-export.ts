@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
-import {monthlyRows,monthlyReportMetrics,monthlyValue,monthlyComparisonSections,monthlyUnitComparisons,metricStatus,type MonthlyTransportReport} from './monthly-report';
+import {monthlyRows,monthlyReportMetrics,monthlyValue,monthlyComparisonSections,monthlySortergardRevenue,monthlyUnitComparisons,metricStatus,type MonthlyTransportReport} from './monthly-report';
 export function monthlyExcel(report:MonthlyTransportReport){
  const book=XLSX.utils.book_new();
  const metadata=[{Fält:'Rapport',Värde:`${report.tenant} · ${report.title}`},{Fält:'Vald period',Värde:`${report.period.from} – ${report.period.to}`},{Fält:'YTD',Värde:`${report.period.ytd_from} – ${report.period.to}`},{Fält:'Urval',Värde:JSON.stringify(report.scope)},{Fält:'Underlag synkat',Värde:report.synced_at},{Fält:'Underlagsversion',Värde:report.generation},{Fält:'Definition',Värde:report.invoicing_rule}];
@@ -15,6 +15,24 @@ export function monthlyExcel(report:MonthlyTransportReport){
  const indicators=[{Indikator:'Registrerade intäkter',Månad:report.month.recorded_revenue,YTD:report.ytd.recorded_revenue,Enhet:'kr'},{Indikator:'Intäkter utanför rapportens faktureringsregel',Månad:report.month.uninvoiced_revenue,YTD:report.ytd.uninvoiced_revenue,Enhet:'kr'},{Indikator:'Totalt bränsle, ej enbart diesel',Månad:report.month.fuel,YTD:report.ytd.fuel,Enhet:'kr'},{Indikator:'Bränsle / fakturerad omsättning',Månad:report.month.fuel_share,YTD:report.ytd.fuel_share,Enhet:'%'},{Indikator:'Personalschablon TransPA',Månad:report.month.estimated_payroll,YTD:report.ytd.estimated_payroll,Enhet:'kr'},{Indikator:'Aktiva egna fordonsenheter',Månad:report.month.active_vehicle_count,YTD:report.ytd.active_vehicle_count,Enhet:'st'},{Indikator:'Arbetad fordonstid / kapacitet – fordon med timmar',Månad:report.indicators.reported_vehicle_utilization,YTD:null,Enhet:'%'}];
  for(const [name,rows] of Object.entries({'Nyckeltal':monthlyRows(report),'Jämförelse':comparisonRows,'Enhetsjämförelse':unitComparisons,'Rapportunderlag':metadata,'Stena perioder':(report.month.accounting_basis?.stena_timing??[]).map(s=>({Körmånad:s.delivery_month,Intäkt:s.amount,Rader:s.rows,'Antaget fakturadatum':s.invoice_date_assumed,'Antagen betalningsdag':s.payment_date_assumed,'Rader med faktiskt fakturadatum':s.actual_invoice_date_rows,Definition:report.month.accounting_basis?.stena_rule})),'Kontrolltal bokföring':([['Vald period',report.month],['YTD',report.ytd]] as const).flatMap(([period,p])=>Object.entries(p.accounting_basis?.reference_metrics??{}).map(([key,m])=>({Period:period,Mått:key,Belopp:m.value,'Källrad':m.row,Källa:p.accounting_basis?.reference_file,'Intäktsdifferens':key==='revenue'?p.accounting_basis?.revenue_difference:null,'Resultatdifferens':key==='result'?p.accounting_basis?.difference:null}))),'Bokföringsavstämning':([['Vald period',report.month],['YTD',report.ytd]] as const).flatMap(([period,p])=>(p.accounting_basis?.sources??[]).map(s=>({Period:period,Källa:s.source,Typ:s.kind,Rader:s.rows,Belopp:s.amount,'Fortnox avstämt':p.accounting_basis?.fortnox_verified?'Ja':'Nej – underlag saknas'}))),'Fordonsenheter månad':vehicleRows(report.month),'Fordonsenheter YTD':vehicleRows(report.ytd),'Indikatorer':indicators,'Bränsle månad':fuelRows(report.month),'Bränsle YTD':fuelRows(report.ytd),'NEXT tid och Rep':(report.month.next_time?.workshop_cost_references??[]).map(r=>({Projekt:r.project,Månad:r.month_start,Verkstadstimmar:r.hours,'Befintlig Rep-debitering':r.posted_repair_debit,'Preliminär Rep-schablon':r.estimated_repair_cost,'Kostnadsrader':r.cost_rows})),'TransPA månad':timeRows(report.month),'TransPA YTD':timeRows(report.ytd),'Kostnadsenheter månad':unitRows(report.month),'Kostnadsenheter YTD':unitRows(report.ytd)})){
  const sheet=XLSX.utils.json_to_sheet(rows);sheet['!cols']=[{wch:42},{wch:24},{wch:24},{wch:18},{wch:35},{wch:35},{wch:110}];XLSX.utils.book_append_sheet(book,sheet,name);
+ }
+ const sortergardRevenue=monthlySortergardRevenue(report);
+ if(sortergardRevenue.length){
+  const labels=['Vald period','Hittills i år','Samma period i fjol','Hittills i fjol'];
+  const header=['Intäkt',...labels.flatMap(label=>[label+' (kr)',label+' (andel)'])];
+  const values=sortergardRevenue.map(row=>[row.label,...row.values.flatMap((amount,index)=>{
+   const share=row.shares?.[index];
+   return [amount??null,share==null?null:share/100];
+  })]);
+  const sheet=XLSX.utils.aoa_to_sheet([header,...values]);
+  sheet['!cols']=[{wch:28},...header.slice(1).map(()=>({wch:27}))];
+  for(let row=1;row<=values.length;row++){
+   for(let column=2;column<header.length;column+=2){
+    const cell=sheet[XLSX.utils.encode_cell({r:row,c:column})];
+    if(cell)cell.z='0.0%';
+   }
+  }
+  XLSX.utils.book_append_sheet(book,sheet,'Sortergårdens intäkter');
  }
  return XLSX.write(book,{type:'buffer',bookType:'xlsx'}) as Buffer;
 }

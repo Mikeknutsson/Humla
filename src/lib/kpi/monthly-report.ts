@@ -6,7 +6,8 @@ export type TranspaPeriodTime={worked_hours?:number|null;reported_vehicle_hours:
 export type MonthlyCostUnit={utilization?:number|null;cost_per_hour?:number|null;revenue_per_hour?:number|null;next_project_hours?:number|null;next_workshop_hours?:number|null;key:string;label:string;revenue:number;cost:number;fuel:number;fuel_liters:number|null;worked_hours:number|null;occupied_hours:number|null;available_hours:number|null;children:Array<{vehicle?:string|null;project?:string|null}>};
 export type NextTimePeriod={available:boolean;project_hours:number|null;workshop_hours:number|null;absence_hours:number;supplement_hours:number;review_rows:number;unmapped_unit_hours:number;workshop_hours_without_cost_reference:number;workshop_estimated_repair_cost?:number;basis:string;workshop_cost_references:Array<{project:string;project_id:string|null;month_start:string;hours:number;posted_repair_debit:number|null;estimated_repair_cost?:number|null;cost_rows:number}>};
 export type PersonnelComparison={calculated_cost?:number|null;transpa_estimate?:number|null;next_personnel_cost?:number|null;provisional_work_cost?:number|null;other_personnel_cost?:number|null;booked_cost?:number|null;cost_difference?:number|null;result_effect?:number|null;overhead_allocation?:number|null;management_allocation?:number|null;next_management_cost?:number|null;basis?:string};
-export type AccountingBasis={personnel_comparison?:PersonnelComparison;stena_rule?:string;stena_timing?:Array<{delivery_month:string;rows:number;amount:number;actual_invoice_date_rows:number;invoice_date_assumed:string;payment_date_assumed:string}>;fortnox_verified:boolean;status:string;revenue_basis:string;cost_basis:string;next_cost_in_report:number|null;cost_before_report_adjustments:number|null;report_cost_adjustment:number|null;unallocated_cost:number|null;fortnox_revenue?:number|null;fortnox_cost?:number|null;fortnox_result?:number|null;difference?:number|null;revenue_difference?:number|null;cost_difference?:number|null;reference_file?:string|null;reference_notes?:string|null;reference_metrics?:Record<string,{value:number;previous:number|null;row:number}>;sources:Array<{source:string;kind:string;rows:number;amount:number}>};
+export type SortergardRevenue={production:number;external_jobs:number;other:number};
+export type AccountingBasis={sortergard_revenue?:SortergardRevenue|null;personnel_comparison?:PersonnelComparison;stena_rule?:string;stena_timing?:Array<{delivery_month:string;rows:number;amount:number;actual_invoice_date_rows:number;invoice_date_assumed:string;payment_date_assumed:string}>;fortnox_verified:boolean;status:string;revenue_basis:string;cost_basis:string;next_cost_in_report:number|null;cost_before_report_adjustments:number|null;report_cost_adjustment:number|null;unallocated_cost:number|null;fortnox_revenue?:number|null;fortnox_cost?:number|null;fortnox_result?:number|null;difference?:number|null;revenue_difference?:number|null;cost_difference?:number|null;reference_file?:string|null;reference_notes?:string|null;reference_metrics?:Record<string,{value:number;previous:number|null;row:number}>;sources:Array<{source:string;kind:string;rows:number;amount:number}>};
 export type TransportPeriodReport={accounting_basis?:AccountingBasis;next_time?:NextTimePeriod;internal_revenue?:number|null;internal_revenue_basis?:string;workshop_repair_debit?:number|null;overhead?:OverheadKpi;economic_units?:MonthlyCostUnit[];fuel_sources?:FuelSourceReport;time?:TranspaPeriodTime;metrics:MonthlyMetric[];recorded_revenue:number|null;uninvoiced_revenue:number|null;cost:number|null;estimated_payroll:number|null;fuel:number|null;fuel_share:number|null;active_vehicle_count:number;coverage:{requested_months:number[];revenue_months:number;cost_months:number};vehicles:MonthlyVehicle[]};
 export type MonthlyTransportReport={version:1;previous?:{period:MonthlyTransportReport['period'];month:TransportPeriodReport;ytd:TransportPeriodReport}|null;previous_available?:boolean;excluded_projects?:Array<{project_id:string;name:string}>;reconciliation?:{status:string;workify_in_kpi:number;reported_workify:number;difference:number;reference:string;basis:string};correction_revision?:number;title:string;tenant:string;period:{fiscal_year:number;month:number;months?:number[];from:string;to:string;ytd_from:string;ytd_months:number[]};scope:Record<string,string>;cost_centers?:{code:string;name:string}[];month:TransportPeriodReport;ytd:TransportPeriodReport;indicators:{reported_vehicle_utilization:number|null;reported_hours:number|null;available_hours:number|null;definition:string};generation:string;synced_at:string;generated_at:string;source_document:string;invoicing_rule:string};
 export const metricStatus={source:'Enligt underlag och rapportregel',estimate:'Preliminärt / uppskattning',partial:'Ofullständigt periodunderlag',missing:'Underlag saknas'};
@@ -14,7 +15,7 @@ export function monthlyValue(value:number|null|undefined,unit:string){return val
 export function monthlyReportMetrics(report:MonthlyTransportReport){const metrics=report.month.metrics.filter(m=>! /^(overhead|management)(_|$)/.test(m.key));const internal=metrics.find(m=>m.key==='internal_revenue');return metrics.filter(m=>m.key!=='internal_revenue').flatMap(m=>m.key==='revenue'&&internal?[m,internal]:[m]);}
 export function monthlyRows(report:MonthlyTransportReport){return monthlyReportMetrics(report).map((metric)=>({Nyckeltal:metric.label,Månad:metric.value,YTD:report.ytd.metrics.find(m=>m.key===metric.key)?.value??null,'Månad fg. år':report.previous?.month.metrics.find(m=>m.key===metric.key)?.value??null,'YTD fg. år':report.previous?.ytd.metrics.find(m=>m.key===metric.key)?.value??null,Enhet:metric.unit,Status:metricStatus[metric.status],'Status YTD':metricStatus[report.ytd.metrics.find(m=>m.key===metric.key)?.status??'missing'],Definition:metric.basis}));}
 
-export type MonthlyComparisonRow={label:string;unit:string;values:Array<number|null|undefined>};
+export type MonthlyComparisonRow={label:string;unit:string;values:Array<number|null|undefined>;shares?:Array<number|null>};
 export type MonthlyComparisonSection={key:string;title:string;note?:string;rows:MonthlyComparisonRow[]};
 export function monthlyComparisonSections(report:MonthlyTransportReport):MonthlyComparisonSection[]{
  const periods=[report.month,report.ytd,report.previous?.month,report.previous?.ytd];
@@ -59,6 +60,25 @@ export function monthlyUnitComparisons(report:MonthlyTransportReport){
  ]as const).map(([key,label,unit])=>({label,unit,values:periods.map(p=>p?.economic_units?.find(x=>x.key===u.key)?.[key])}))}));
 }
 
+export function monthlySortergardRevenue(report:MonthlyTransportReport):MonthlyComparisonRow[] {
+ const periods=[report.month,report.ytd,report.previous?.month,report.previous?.ytd];
+ if(!periods.some(period=>period?.accounting_basis?.sortergard_revenue))return [];
+ const categories=[
+  ['production','Intäkt Produktion'],
+  ['external_jobs','Intäkt externa uppdrag'],
+  ['other','Övriga intäkter'],
+ ] as const;
+ return categories.flatMap(([key,label])=>{
+  const values=periods.map(period=>period?.accounting_basis?.sortergard_revenue?.[key]);
+  if(key==='other'&&!values.some(value=>value!=null&&value!==0))return [];
+  const shares=values.map((value,index)=>{
+   const total=periods[index]?.recorded_revenue;
+   return value!=null&&total ? value/total*100 : null;
+  });
+  return [{label,unit:'kr',values,shares}];
+ });
+}
+
 export function monthlyOverview(report:MonthlyTransportReport):MonthlyComparisonRow[] {
  const periods=[report.month,report.ytd,report.previous?.month,report.previous?.ytd];
  return [
@@ -81,4 +101,16 @@ export function monthlyCoverageNote(period:TransportPeriodReport) {
  const requested=coverage?.requested_months?.length;
  if(!requested||coverage.revenue_months>=requested&&coverage.cost_months>=requested)return null;
  return `Månader med intäktsunderlag ${coverage.revenue_months} av ${requested}. Månader med kostnadsunderlag ${coverage.cost_months} av ${requested}.`;
+}
+
+const changeNumber=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:0,signDisplay:'exceptZero'});
+const changeDecimal=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:1,signDisplay:'exceptZero'});
+export function monthlyChange(current:number|null|undefined,previous:number|null|undefined,unit:string) {
+ if(current==null||previous==null||!Number.isFinite(current)||!Number.isFinite(previous))return null;
+ const difference=current-previous;
+ if(unit==='%')return {amount:changeDecimal.format(difference)+' procentenheter',percent:null};
+ return {
+  amount:changeNumber.format(difference)+' '+unit,
+  percent:previous>0?changeDecimal.format(difference/previous*100)+' %':null,
+ };
 }

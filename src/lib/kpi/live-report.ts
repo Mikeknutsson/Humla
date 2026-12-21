@@ -1,4 +1,5 @@
 import 'server-only';
+import {featureForRequest} from '@/lib/hub/dashboard-features';
 import {cookies} from 'next/headers';
 import {createClient} from '@/lib/supabase/server';
 import {cachedKpiReport} from '@/lib/kpi/report-cache';
@@ -35,6 +36,9 @@ export async function loadKpiPeriod(query:string) {
  if(memberError||!member)throw new Error('Arbetsytan kunde inte öppnas.');
  const {data:canRead,error:permissionError}=await db.rpc('hub_has_permission',{p_tenant_id:member.tenant_id,p_permission:'kpi.read'});
  if(permissionError||!canRead)throw new Error('KPI-behörigheten kunde inte verifieras.');
+ const feature=featureForRequest('/kpi',new URLSearchParams({...Object.fromEntries(p),view:p.get('view')==='overview'?'overview':'kpi'}));
+ const {data:denied,error:denialError}=await db.rpc('hub_dashboard_my_feature_denials');
+ if(denialError||!Array.isArray(denied)||!feature||denied.includes(feature))throw new Error('Rapportbehörigheten kunde inte verifieras.');
  const result=await cachedKpiReport<Report>(userId,member.tenant_id,{useMonths:true,monthPeriod,costCenter,activeFilters,from,to},async()=>db.rpc('hub_kpi_overview_months_v1',{p_tenant_id:member.tenant_id,p_fiscal_year:monthPeriod.fiscalYear,p_selected_months:monthPeriod.months,p_cost_center:costCenter,p_filters:activeFilters}));
  if(result.error||!result.data)throw new Error('Rapporten kunde inte hämtas. Tidigare urval visas fortfarande. Försök igen.');
  const saved=JSON.stringify({version:1,query:selectionFromQuery(p).toString()});

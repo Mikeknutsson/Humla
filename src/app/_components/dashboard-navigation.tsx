@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
+import {featureForRequest,featureVisible} from '@/lib/hub/dashboard-features';
 import {toolsPath, transportPaths as paths} from '@/lib/kpi/transport-paths';
 import styles from './dashboard-navigation.module.css';
 import {dashboardToolGroups} from './dashboard-tools';
@@ -28,7 +29,7 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
     if (value) period.set(key,value);
   }
   const link = (href:string,label:string,icon:LucideIcon,visible:boolean,match?:string):Entry =>
-    ({href,label,icon,visible,match});
+    {const [pathname,query='']=href.split('?');const feature=featureForRequest(pathname,new URLSearchParams(query));return {href,label,icon,visible:visible&&(!feature||featureVisible(access,feature)),match};};
   const withQuery = (path:string, params:URLSearchParams) => params.size ? path+'?'+params : path;
   const report = (path:string, params:Record<string,string>={}, keepMode=false) => {
     const search = new URLSearchParams(period);

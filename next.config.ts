@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   agentRules: false,
-  serverExternalPackages: ["pdf-parse", "@napi-rs/canvas"],
+  outputFileTracingIncludes: {
+    "/api/kpi/workshop-stock-import": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+  },
+  serverExternalPackages: ["pdf-parse", "pdfjs-dist", "@napi-rs/canvas"],
 };
 export default nextConfig;
