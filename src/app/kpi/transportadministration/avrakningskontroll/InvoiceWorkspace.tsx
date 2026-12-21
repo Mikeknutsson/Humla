@@ -1,5 +1,7 @@
 "use client";
 import {useState,useMemo,useEffect,useRef} from "react";
+import Link from "next/link";
+import {settlementPath} from "@/lib/kpi/transport-paths";
 import {createClient} from "@/lib/supabase/client";
 import styles from "./workspace.module.css";
 
@@ -107,7 +109,7 @@ export default function InvoiceWorkspace({initial,tenant}:{initial:Invoice[];ten
    {selected.error&&<p role="alert">{selected.error}</p>}
    {selected.changed_since_review&&<p role="alert">Underlaget har ändrats sedan senaste uppföljningen. Kontrollera på nytt.</p>}
    <label className={styles.check}><input type="checkbox" checked={onlyIssues} onChange={e=>setOnlyIssues(e.target.checked)}/> Visa bara bokningar som inte är klara</label>
-   {shown.length?<div className="table-wrap"><table className={"data-table "+styles.invoiceTable}><thead><tr><th>Datum</th><th>Bokning</th><th>Workify-order</th><th>Fordon</th><th>PDF</th><th>Stena portal</th><th>Workify</th><th>Workify − PDF</th><th>Kontroll</th></tr></thead><tbody>{shown.map((l,i)=><tr key={i}><td>{l.date}</td><td>{l.booking}</td><td>{l.workify_orders?.join(", ")||"–"}</td><td>{l.registration}</td><td>{money(l.amount)}</td><td>{money(l.portal_amount)}</td><td>{money(l.workify_amount)}</td><td className={styles.numeric} data-difference={l.difference!=null&&Math.abs(l.difference)>=200}>{money(l.difference)}</td><td><span className={styles.invoiceBadge} data-tone={l.status}>{lineLabel[l.status]}</span></td></tr>)}</tbody></table></div>:<p>{selected.bookings?"Inga bokningar med avvikelse eller saknad matchning i urvalet.":"Inga bokningar har kunnat läsas från PDF-filen ännu."}</p>}
+   {shown.length?<div className="table-wrap"><table className={"data-table "+styles.invoiceTable}><thead><tr><th>Datum</th><th>Bokning</th><th>Workify-order</th><th>Fordon</th><th>PDF</th><th>Stena portal</th><th>Workify</th><th>Workify − PDF</th><th>Kontroll</th></tr></thead><tbody>{shown.map((l,i)=><tr key={i}><td>{l.date}</td><td><Link href={settlementPath+"?"+new URLSearchParams({tab:"all",month:l.date.slice(0,7),q:l.booking})}>{l.booking}</Link></td><td>{l.workify_orders?.join(", ")||"–"}</td><td>{l.registration}</td><td>{money(l.amount)}</td><td>{money(l.portal_amount)}</td><td>{money(l.workify_amount)}</td><td className={styles.numeric} data-difference={l.difference!=null&&Math.abs(l.difference)>=200}>{money(l.difference)}</td><td><span className={styles.invoiceBadge} data-tone={l.status}>{lineLabel[l.status]}</span></td></tr>)}</tbody></table></div>:<p>{selected.bookings?"Inga bokningar med avvikelse eller saknad matchning i urvalet.":"Inga bokningar har kunnat läsas från PDF-filen ännu."}</p>}
    <form className={styles.invoiceReview} onSubmit={e=>{e.preventDefault();void save();}}>
     <h3>Uppföljning</h3><div className={styles.invoiceInfo}><label>Status<select value={state} onChange={e=>setState(e.target.value)}>{Object.entries(states).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label><span>Kontrollstatusen ändras inte manuellt.</span></div>
     <label>Anteckning<textarea value={note} onChange={e=>setNote(e.target.value)} maxLength={1000} required={state==="reviewed"} rows={3} placeholder="Vad behöver följas upp eller vad är åtgärdat?"/></label>

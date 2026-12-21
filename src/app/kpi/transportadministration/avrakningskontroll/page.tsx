@@ -83,6 +83,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
  }).format(new Date());
  const month = typeof params.month === "string" && /^20\d{2}-(0[1-9]|1[0-2])$/.test(params.month)
   ? params.month : currentMonth;
+ const search = typeof params.q === "string" ? params.q.trim().slice(0,100) : "";
  const requestedPage = Number(typeof params.page === "string" ? params.page : "0");
  const page = Number.isInteger(requestedPage) && requestedPage >= 0 && requestedPage <= 1000 ? requestedPage : 0;
  const tab = params.tab === "all" || params.tab === "imports" || params.tab === "queue" ? params.tab : params.review === "0" ? "all" : params.review === "1" ? "queue" : "invoices";
@@ -105,8 +106,8 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
   <p>{permissionError ? "Behörigheten kunde inte kontrolleras." : "Behörighet saknas för avräkningskontrollen."}</p></section>;
 
  const [summary, imports, mail, pdfInvoices] = await Promise.all([
-  isImport || isInvoice ? null : db.rpc("hub_stena_settlement_workspace", {
-   p_tenant: member.tenant_id, p_month: month + "-01", p_page: page, p_only_review: review,
+  isImport || isInvoice ? null : db.rpc("hub_stena_settlement_workspace_search", {
+   p_tenant: member.tenant_id, p_month: month + "-01", p_page: page, p_only_review: review, p_search: search,
   }),
   isImport ? db.rpc("hub_kpi_import_history",{t:member.tenant_id,p_kind:"stena",p_page:0}) : null,
   isImport && (member.role === "owner" || transportOnly) ? db.from("hub_gmail_attachments").select("id,filename,sender,subject,received_at,document_id")
@@ -118,7 +119,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
  const report = summary?.data as Report | null;
  const importFiles = (imports?.data?.imports ?? []) as ImportFile[];
  const pageUrl = (index: number) => base + "?" + new URLSearchParams({
-  month, page: String(index), tab,
+  month, page: String(index), tab, q:search,
  });
 
  return <KpiDetailShell query="" title="Avräkningskontroll"
@@ -135,7 +136,8 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
     <form method="get" action={base} className="period-form">
      <input type="hidden" name="tab" value={tab}/>
      <label>Leveransmånad<input type="month" name="month" min="2000-01" max="2099-12" defaultValue={month} required/></label>
-     <button type="submit">Visa period</button>
+     <label>Sök bokning, fordon eller Workify-order<input type="search" name="q" defaultValue={search} maxLength={100} placeholder="Sök hela månaden"/></label>
+     <button type="submit">Visa</button>
     </form>
     {!transportOnly && <Link className="secondary" href="/kpi/betalningsprognos">Betalningsprognos</Link>}
    </section>}
@@ -163,7 +165,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
     </details>}
    </>}
   {report && <section className="panel weekly-panel">
-   <h2>{review ? "Workify att följa upp" : "Alla bokningar"}</h2>
+   <h2>{review ? "Workify att följa upp" : "Alla bokningar"} {search && <small> · {report.filtered_count} träffar</small>}</h2>
    {review&&<p>Beloppsskillnader från 200 kr visas först. Därefter kommer Workify-rader som behöver matchas eller saknar belopp i Historik.</p>}
    {report.rows.length ? <div className={styles.rows}>{report.rows.map(row => <details key={row.id} className={styles.row} data-status={row.awaiting_settlement ? "open" : row.review_reason??row.status}>
     <summary>
@@ -188,7 +190,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
      </dl>
      {row.fingerprint&&<ReviewEditor key={row.revision + row.fingerprint} row={row} month={month} page={page} review={review} embedded/>}
     </div>
-   </details>)}</div> : <p>{report.filtered_count && page>0 ? "Sidan är tom. Gå till föregående sida." : review ? "Inga öppna avvikelser för perioden." : "Inga bokningar för perioden."}</p>}
+   </details>)}</div> : <p>{report.filtered_count && page>0 ? "Sidan är tom. Gå till föregående sida." : search ? "Inga bokningar matchar sökningen." : review ? "Inga öppna avvikelser för perioden." : "Inga bokningar för perioden."}</p>}
    <nav className={styles.pagination} aria-label="Kontrollrader">
     {page > 0 && <Link className="secondary" href={pageUrl(page - 1)}>← Föregående</Link>}
     <span>{report.rows.length ? `${page*80+1}–${page*80+report.rows.length} av ${report.filtered_count}` : null}</span>

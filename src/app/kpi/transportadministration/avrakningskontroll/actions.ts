@@ -22,7 +22,7 @@ export async function saveReview(_previous: string, form: FormData): Promise<str
     || !Number.isInteger(page) || !Number.isInteger(revision)) return "Kontrollera uppgifterna och försök igen.";
  if (state === "reviewed" && !note) return "Skriv en kort anteckning om vad du har kontrollerat.";
 
- const {error} = await db.rpc("hub_save_stena_review", {
+ const {error} = await db.rpc("hub_save_stena_review_search", {
   p_tenant: member.tenant_id, p_month: month+"-01", p_page: page, p_only_review: form.get("review") === "1",
   p_row_id: form.get("id"), p_fingerprint: form.get("fingerprint"), p_revision: revision, p_state: state, p_note: note,
  });
