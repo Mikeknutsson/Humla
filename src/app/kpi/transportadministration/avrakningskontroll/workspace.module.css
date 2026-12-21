@@ -73,3 +73,33 @@
   --status-text: #166534;
   --status-background: #f0fdf4;
 }
+
+.invoiceStats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem;margin:1rem 0;}
+.stat {display:flex;flex-direction:column;align-items:flex-start;gap:.45rem;background:var(--card,#fff);border:1px solid var(--line,#ddd);border-radius:8px;color:inherit;padding:1rem;cursor:pointer;text-align:left;}
+.stat strong {font-size:1.75rem;font-variant-numeric:tabular-nums;}
+.stat[data-tone="review"] {border-left:4px solid #b45309;}
+.stat[data-tone="complete"] {border-left:4px solid #15803d;}
+.stat[data-tone="waiting"] {border-left:4px solid #0369a1;}
+.stat[data-tone="pending"] {border-left:4px solid #64748b;}
+.invoiceToolbar,.invoiceInfo,.invoiceFilters {display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;}
+.invoiceToolbar {justify-content:space-between;margin:.65rem 0;}
+.invoiceToolbar h2 {margin:0;}
+.invoiceToolbar input {flex:1;min-width:220px;max-width:560px;}
+.invoiceFilters {margin:.5rem 0;}
+.invoiceFilters button[aria-pressed=true] {border-color:#cba400;background:#fff8db;color:#332800;}
+.invoiceFilters small {margin-left:.25em;font-weight:700;}
+.invoiceBadge {display:inline-block;font-size:.8rem;font-weight:700;border-radius:4px;padding:.2rem .4rem;background:#f1f5f9;color:#334155;white-space:nowrap;}
+.invoiceBadge[data-tone=complete] {background:#dcfce7;color:#166534;}
+.invoiceBadge[data-tone=review],.invoiceBadge[data-tone=portal_difference] {background:#fff7ed;color:#9a3412;}
+.invoiceBadge[data-tone=waiting] {background:#e0f2fe;color:#075985;}
+.invoiceTable td {vertical-align:middle;white-space:nowrap;}
+.invoiceTable tr[data-selected=true] td {background:#fff8db;color:#332800;}
+.numeric {font-variant-numeric:tabular-nums;font-weight:600;}
+.numeric[data-difference=true] {color:#b45309;}
+.invoiceReview {display:grid;gap:.7rem;border-top:1px solid var(--line,#ddd);margin-top:1rem;padding-top:1rem;}
+.invoiceReview h3 {margin:0;}
+.invoiceReview label {display:grid;gap:.3rem;}
+.invoiceReview textarea {width:100%;resize:vertical;}
+.invoiceHint {color:var(--muted);font-size:.875rem;}
+.check {display:flex;align-items:center;gap:.5rem;margin:.75rem 0;}
+@media(max-width:700px){.invoiceStats{grid-template-columns:repeat(2,minmax(0,1fr));}}

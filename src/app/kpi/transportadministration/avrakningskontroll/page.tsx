@@ -6,6 +6,7 @@ import {settlementPath as base} from "@/lib/kpi/transport-paths";
 import {createClient} from "@/lib/supabase/server";
 import {stenaPaymentDate} from "@/lib/hub/payment-evidence-model";
 import MailAttachments from "./MailAttachments";
+import InvoiceWorkspace from "./InvoiceWorkspace";
 import ReviewEditor from "./ReviewEditor";
 import {StenaImport} from "@/app/_components/stena-import";
 import {reviewLabels} from "./review";
@@ -14,7 +15,7 @@ import type {RowReview} from "./review";
 
 export const dynamic = "force-dynamic";
 
-const tabs = {queue:"Att granska", all:"Alla bokningar", imports:"Underlag & import"} as const;
+const tabs = {invoices:"Självfakturor",queue:"Workify-avvikelser", all:"Alla bokningar", imports:"Underlag & import"} as const;
 type ImportFile = {entry_id:string;file_name:string;kind:string;status:string;imported_at:string;period_start:string|null;period_end:string|null;row_count:number;review_rows:number};
 const dateTime = new Intl.DateTimeFormat("sv-SE",{dateStyle:"short",timeZone:"Europe/Stockholm"});
 const amounts = new Intl.NumberFormat("sv-SE", {style: "currency", currency: "SEK"});
@@ -84,7 +85,8 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
   ? params.month : currentMonth;
  const requestedPage = Number(typeof params.page === "string" ? params.page : "0");
  const page = Number.isInteger(requestedPage) && requestedPage >= 0 && requestedPage <= 1000 ? requestedPage : 0;
- const tab = params.tab === "all" || params.tab === "imports" ? params.tab : params.review === "0" ? "all" : "queue";
+ const tab = params.tab === "all" || params.tab === "imports" || params.tab === "queue" ? params.tab : params.review === "0" ? "all" : params.review === "1" ? "queue" : "invoices";
+ const isInvoice = tab === "invoices";
  const review = tab === "queue";
  const isImport = tab === "imports";
 
@@ -103,7 +105,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
   <p>{permissionError ? "Behörigheten kunde inte kontrolleras." : "Behörighet saknas för avräkningskontrollen."}</p></section>;
 
  const [summary, imports, mail, pdfInvoices] = await Promise.all([
-  isImport ? null : db.rpc("hub_stena_settlement_workspace", {
+  isImport || isInvoice ? null : db.rpc("hub_stena_settlement_workspace", {
    p_tenant: member.tenant_id, p_month: month + "-01", p_page: page, p_only_review: review,
   }),
   isImport ? db.rpc("hub_kpi_import_history",{t:member.tenant_id,p_kind:"stena",p_page:0}) : null,
@@ -111,7 +113,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
    .eq("tenant_id", member.tenant_id).eq("status", "stored")
    .or("filename.ilike.%.pdf,filename.ilike.%.xlsx,filename.ilike.%.xls")
    .order("received_at", {ascending: false}).order("id").limit(500) : null,
-  isImport ? db.rpc('hub_stena_pdf_overview',{p_tenant:member.tenant_id}) : null,
+  isInvoice ? db.rpc('hub_stena_invoice_workspace',{p_tenant:member.tenant_id}) : null,
  ]);
  const report = summary?.data as Report | null;
  const importFiles = (imports?.data?.imports ?? []) as ImportFile[];
@@ -123,13 +125,13 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
   breadcrumb="Humla Dashboard / Transportadministration">
   <div className="content">
    <section className="overview-hero">
-    <div><h2>Stena Recycling AB</h2><p>Beräknat betalningsdatum <strong>{stenaPaymentDate(month + "-01")}</strong> · Belopp exklusive moms</p></div>
+    <div><h2>Stena Recycling AB</h2><p>{isInvoice ? "Självfakturor från mejlen · Belopp exklusive moms" : <>Beräknat betalningsdatum <strong>{stenaPaymentDate(month + "-01")}</strong> · Belopp exklusive moms</>}</p></div>
    </section>
    <nav className={styles.tabs} aria-label="Avräkningskontroll">
     {Object.entries(tabs).map(([key,label]) => <Link key={key} aria-current={tab===key?"page":undefined}
      className="secondary" href={base+"?"+new URLSearchParams({month,tab:key})}>{label}{key==="queue"&&report ? ` (${report.totals.review_rows})` : ""}</Link>)}
    </nav>
-   {!isImport && <section className={`period-bar ${styles.filters}`} aria-label="Leveransperiod">
+   {!isImport && !isInvoice && <section className={`period-bar ${styles.filters}`} aria-label="Leveransperiod">
     <form method="get" action={base} className="period-form">
      <input type="hidden" name="tab" value={tab}/>
      <label>Leveransmånad<input type="month" name="month" min="2000-01" max="2099-12" defaultValue={month} required/></label>
@@ -137,6 +139,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
     </form>
     {!transportOnly && <Link className="secondary" href="/kpi/betalningsprognos">Betalningsprognos</Link>}
    </section>}
+   {isInvoice && (pdfInvoices?.error ? <p role="alert">Självfakturorna kunde inte hämtas. Ladda om sidan.</p> : <InvoiceWorkspace initial={pdfInvoices?.data??[]} tenant={member.tenant_id}/>)}
    {summary?.error && <p role="alert">Underlaget kunde inte hämtas. Försök igen.</p>}
    {report && <>
     {report.report_available ? <p>Workify följer den senast publicerade KPI-beräkningen. Nya Excelunderlag visas så snart de har importerats.</p> :
@@ -206,12 +209,6 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
    </table></div>
   </details>}
   {isImport && <>
-   <section className="panel weekly-panel"><h2>Stena – självfakturor</h2>
-    <p>Grönt = alla bokningar stämmer mot portalen och Workify (differens under 200 kr). Avräknat är inte samma sak som utbetalt.</p>
-    {pdfInvoices?.error ? <p role="alert">Självfakturornas status kunde inte hämtas.</p> : <div className="table-wrap"><table className="data-table"><thead><tr><th>Faktura</th><th>Nettobelopp</th><th>Utbetalningsdatum</th><th>Avstämda bokningar</th><th>Status</th></tr></thead><tbody>
-    {((pdfInvoices?.data??[]) as {id:string;filename:string;net_amount:number|null;payment_date:string|null;bookings:number;cleared:number;deviations:number;status:string;error:string|null}[]).map(f=><tr key={f.id}><td>{f.filename}</td><td>{money(f.net_amount)}</td><td>{f.payment_date??"–"}</td><td>{f.cleared}/{f.bookings}</td><td><strong style={{color:f.status==='complete'?'#15803d':f.status==='review'?'#b45309':undefined}}>{f.status==='complete'?'✓ Klar':f.status==='review'?'Att granska':f.status==='waiting'?'Inväntar matchning':'Bearbetas'}</strong>{f.error&&<small> · {f.error}</small>}{f.deviations>0&&<small> · {f.deviations} differenser</small>}</td></tr>)}
-    </tbody></table></div>}
-   </section>
    <StenaImport refreshOnImport/>
    <section className="panel weekly-panel">
     <h2>Importerade Stena-filer</h2>
