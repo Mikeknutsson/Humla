@@ -68,3 +68,11 @@ export async function saveYardAddressBatch(year:number,entries:{id:string;candid
   if(error) return {error:'De sannolika adresserna kunde inte sparas.'};
   return {saved:Number(data??0)};
 }
+
+export async function saveYardCompliance(year:number,action:'reception'|'treatment'|'void',args:object){
+  if(!Number.isInteger(year)||!['reception','treatment','void'].includes(action))return {error:'Ogiltig åtgärd.'};
+  const access=await yardAccess();if(!access)return {error:'Behörighet saknas.'};
+  const {error}=await access.db.rpc('hub_sortergard_compliance_v1',{p_tenant:access.tenantId,p_year:year,p_action:action,p_args:args});
+  if(error)return {error:error.code==='P0001'?error.message:'Underlaget kunde inte sparas. Kontrollera uppgifter och vikt.'};
+  revalidatePath('/kpi/sortergarden/arsrapport');return {error:null};
+}
