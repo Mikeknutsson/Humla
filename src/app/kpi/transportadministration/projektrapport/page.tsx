@@ -21,7 +21,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  type ProjectRow={project_number:string;project_name:string|null;project_status:string|null;cost_center:string|null};
  let projects:ProjectRow[]=[],projectCount=0,listError=false;
  if(allowed&&member){
-  let list=db.from('kpi_next_project_register').select('project_number,project_name,project_status,cost_center',{count:'exact'}).eq('tenant_id',member.tenant_id);
+  let list=db.from('kpi_next_project_register').select('project_number,project_name,project_status,cost_center',{count:'exact'}).eq('tenant_id',member.tenant_id).regexMatch('project_number','^1[0-9]{4}$');
   const safe=search.replace(/[^\p{L}\p{N}\s._/-]/gu,' ').trim();
   if(safe)list=list.or(`project_number.ilike.*${safe}*,project_name.ilike.*${safe}*`);
   const result=await list.order('project_number',{ascending:false}).range((listPage-1)*pageSize,listPage*pageSize-1);
@@ -50,7 +50,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  <form className={styles.form}><label>Projektnummer<input name="projekt" required maxLength={35} defaultValue={number} placeholder="T.ex. 12664"/></label>
  <label>Från (valfritt)<input type="date" name="fran" defaultValue={from}/></label>
  <label>Till (valfritt)<input type="date" name="till" defaultValue={to}/></label>
- <button className="primary">Hämta projektrapport</button><Link className="secondary" href={listHref(1)}>Visa alla projekt</Link></form>
+ <button className="primary">Hämta projektrapport</button><Link className="secondary" href={listHref(1)}>Visa projektlistan</Link></form>
  {error&&<p role="alert">{error}</p>}
  {!number&&<p>Utan datumbegränsning visas allt tillgängligt underlag för projektet.</p>}</section>
  {report&&<><ActivityReport report={report} from={from} to={to}/>
@@ -58,10 +58,10 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  <Link className="secondary" href={`/kpi/projekt?project=${encodeURIComponent(report.id)}${from&&to?'&from='+from+'&to='+to:''}`}>Projektets ekonomi</Link>
  <Link className="secondary" href="/kpi/transportadministration/avfallsrapport">Avfallsrapport och kvitton</Link>
  </div></section></>}
- <section className={`panel ${styles.noPrint} ${styles.projectList}`}><details open={!report||undefined}><summary>Alla projekt i NeXT-registret{!listError&&` · ${projectCount.toLocaleString('sv-SE')} ${search?'träffar':'poster'}`}</summary>
+ <section className={`panel ${styles.noPrint} ${styles.projectList}`}><details open={!report||undefined}><summary>Projekt i NeXT med femsiffriga nummer som börjar på 1{!listError&&` · ${projectCount.toLocaleString('sv-SE')} ${search?'träffar':'poster'}`}</summary>
  <form className={styles.form}><label>Sök projektnummer eller projektnamn<input name="sok" defaultValue={search} placeholder="T.ex. Sturkö eller 12664"/></label><input type="hidden" name="fran" value={from}/><input type="hidden" name="till" value={to}/><button className="primary">Sök projekt</button>{search&&<Link className="secondary" href="?">Rensa sökning</Link>}</form>
  {listError?<p role="alert">Projektregistret kunde inte hämtas.</p>:<><div className={styles.scroll}><table className={styles.table}><thead><tr><th>Projekt</th><th>Namn</th><th>Status</th><th>KST</th><th></th></tr></thead><tbody>
- {projects.map(row=><tr key={row.project_number}><td>{row.project_number}</td><td>{row.project_name||'—'}</td><td>{row.project_status||'—'}</td><td>{row.cost_center||'—'}</td><td>{projectNumberPattern.test(row.project_number)?<Link prefetch={false} href={projectHref(row.project_number)}>Öppna rapport</Link>:<small>Ej rapportnummer</small>}</td></tr>)}
+ {projects.map(row=><tr key={row.project_number}><td>{row.project_number}</td><td>{row.project_name||'—'}</td><td>{row.project_status||'—'}</td><td>{row.cost_center||'—'}</td><td><Link prefetch={false} href={projectHref(row.project_number)}>Öppna rapport</Link></td></tr>)}
  </tbody></table></div>{!projects.length&&<p>Inga projekt matchar sökningen.</p>}
  <div className={styles.pagination}>{listPage>1?<Link className="secondary" href={listHref(listPage-1)}>Föregående</Link>:<span/>}<span>Sida {listPage} av {Math.max(1,Math.ceil(projectCount/pageSize))}</span>{listPage*pageSize<projectCount?<Link className="secondary" href={listHref(listPage+1)}>Nästa</Link>:<span/>}</div></>}
  </details></section>
