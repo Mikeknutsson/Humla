@@ -26,7 +26,7 @@ export function NextArticleImport({initial,onBusyChange}:{initial?:{file:File;pr
       if(mode==='preview')setPreview(result);
       else {
         setPreview(null);
-        setMessage(result.duplicate?'Filen finns redan i NeXT-artiklarnas importhistorik.':`${count.format(result.rows)} artikelvarianter behandlades.${result.skipped?` ${count.format(result.skipped)} rader hoppades över.`:''}`);
+        setMessage(`${count.format(result.resource_rows??0)} resursrader sparade i journalen.${result.duplicate?' Originalfilen finns redan i importhistoriken.':''}${result.skipped?` ${count.format(result.skipped)} rader saknar giltiga artikeluppgifter men finns i journalen.`:''}`);
       }
     } catch(failure) {
       setError(failure instanceof Error?failure.message:'Artikelunderlaget kunde inte läsas.');
@@ -36,7 +36,7 @@ export function NextArticleImport({initial,onBusyChange}:{initial?:{file:File;pr
   }
 
   return <section className="panel" id="next-artikelimport">
-    <div className="panel-head"><h2>Importera artiklar från NeXT</h2><Link prefetch={false} className="secondary" href="/kpi/next-artiklar">Visa NeXT-artiklar</Link></div>
+    <div className="panel-head"><h2>Importera artiklar från NeXT</h2><Link prefetch={false} className="secondary" href="/kpi/next-artiklar">Visa NeXT-artiklar</Link><Link prefetch={false} className="secondary" href="/kpi/resursuppfoljning/journal">Resursjournal</Link></div>
     {initial?<p>Identifierat som <strong>Arbetsorder – Resursuppföljning</strong> · {initial.file.name}</p>:
       <p>Välj Excel-exporten <strong>Arbetsorder – Resursuppföljning</strong>. Humla samlar återkommande rader från arbetsordrar i ett separat NeXT-register.</p>}
     <fieldset disabled={busy} style={{border:0,padding:0,minWidth:0}}>
@@ -47,12 +47,12 @@ export function NextArticleImport({initial,onBusyChange}:{initial?:{file:File;pr
       {preview&&<>
         <p>{count.format(preview.sourceRows)} källrader innehåller {count.format(preview.rows)} artikelvarianter.
           {preview.periodStart&&` Utfört ${preview.periodStart} – ${preview.periodEnd}.`}</p>
-        {preview.skipped>0&&<p role="status">{count.format(preview.skipped)} rader med ofullständiga eller för långa artikeluppgifter hoppas över. {preview.skippedExamples.join(' · ')}</p>}
+        {preview.skipped>0&&<p role="status">{count.format(preview.skipped)} rader saknar giltiga artikeluppgifter men sparas i resursjournalen. {preview.skippedExamples.join(' · ')}</p>}
         <div className="table-wrap"><table className="data-table">
           <thead><tr><th scope="col">Kod</th><th scope="col">Benämning</th><th scope="col">Enhet</th><th scope="col">Prislista</th><th scope="col">Källrader</th></tr></thead>
           <tbody>{preview.preview.map((article,index)=><tr key={index}><td>{article.code}</td><td>{article.name}</td><td>{article.unit||'–'}</td><td>{article.price_list||'–'}</td><td>{count.format(article.source_rows)}</td></tr>)}</tbody>
         </table></div>
-        <button type="button" className="primary" onClick={()=>void run('import')}>Importera {count.format(preview.rows)} artikelvarianter</button>
+        <button type="button" className="primary" onClick={()=>void run('import')}>Importera {count.format(preview.sourceRows)} resursrader</button>
       </>}
     </fieldset>
     {busy&&<p role="status">Bearbetar resursuppföljningen …</p>}
