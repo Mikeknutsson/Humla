@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@/lib/supabase/server';
+import { saveNextResourceRows } from '@/lib/kpi/next-resource-journal';
 import { nextArticleImportPreview, nextArticleImportSummary, readNextArticleFile } from '@/lib/kpi/next-article-file';
 
 export const runtime='nodejs';
@@ -23,12 +24,12 @@ export async function POST(request:Request) {
   const bytes=new Uint8Array(await file.arrayBuffer());
   let parsed:ReturnType<typeof readNextArticleFile>;
   try {
-    parsed=readNextArticleFile(bytes,{includeWorkshop:mode==='import'});
+    parsed=readNextArticleFile(bytes,{includeWorkshop:mode==='import',includeResources:mode==='import'});
   } catch(error) {
     return Response.json({error:error instanceof Error?error.message:'Excel-filen kunde inte läsas.'},{status:422});
   }
   if(mode==='preview')return Response.json(nextArticleImportPreview(parsed));
-  const {articles,sourceRows,periodStart,periodEnd,workshopRows}=parsed;
+  const {articles,sourceRows,periodStart,periodEnd,workshopRows,resourceRows}=parsed;
   const workshopEvidence=workshopRows.flatMap(({
     sheet,source_row,project,work_order,center,performed_on,customer,billable,value,code,article,quantity,unit,
   }) => {
@@ -53,5 +54,11 @@ export async function POST(request:Request) {
     console.error('[next-article-import]',{code:error?.code});
     return Response.json({error:'NeXT-artiklarna kunde inte sparas. Kontrollera Importhistorik innan du försöker igen.'},{status:422});
   }
-  return Response.json({...nextArticleImportSummary(parsed),...data});
+  try{
+    const resourceCount=await saveNextResourceRows(db,tenantId,data.batch_id,hash,resourceRows);
+    return Response.json({...nextArticleImportSummary(parsed),...data,resource_rows:resourceCount});
+  }catch(error){
+    console.error('[next-resource-journal]',{message:error instanceof Error?error.message:'Unknown'});
+    return Response.json({error:'Originalfil och artiklar sparades, men resursjournalen är inte komplett. Importera samma fil igen för att slutföra utan dubbletter.'},{status:422});
+  }
 }
