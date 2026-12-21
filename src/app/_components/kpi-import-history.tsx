@@ -69,7 +69,7 @@ export async function KpiImportHistory({db,tenantId,query}:{
               <td><time dateTime={entry.imported_at}>{time.format(new Date(entry.imported_at))}</time></td>
               <td>{entry.kind==='next_projects'?'Projektregister':periodLabel(entry.period_start,entry.period_end)}</td>
               <td>{count.format(entry.row_count)}</td>
-              <td>{statusNames[entry.status]??entry.status}{entry.review_rows>0&&entry.status!=='failed'&&<small style={{display:'block'}}>{count.format(entry.review_rows)} {entry.kind.startsWith('stena_')?'utan pris':'rader att kontrollera'}</small>}</td>
+              <td>{statusNames[entry.status]??entry.status}{entry.review_rows>0&&entry.status!=='failed'&&<small style={{display:'block'}}>{count.format(entry.review_rows)} {entry.kind.startsWith('stena_')?'utan pris':'rader att kontrollera'}</small>}{entry.kind==='revenue'&&entry.entry_id.startsWith('kpi:')&&entry.status!=='failed'&&entry.file_name.toLowerCase().startsWith('workify')&&<Link prefetch={false} href={'/kpi/workify-import?batch='+entry.entry_id.slice(4)} style={{display:'block'}}>Granska importen</Link>}</td>
             </tr>)}</tbody>
           </table>
         </div>}
