@@ -1,0 +1,10 @@
+.open { display:inline-flex; gap:.3rem; align-items:center; background:none; border:0; border-radius:.2rem; padding:.2rem .15rem; color:#15558b; font:inherit; font-weight:750; text-decoration:underline; text-underline-offset:.18em; cursor:pointer; white-space:nowrap; }
+.open:hover { color:#102f51; }
+.dialog { color:#142942; background:#fff; border:1px solid #c9d8e6; border-radius:12px; margin:auto; padding:0; width:min(73rem,96vw); max-width:none; }
+.dialog::backdrop { background:#142942a8; }
+.header { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; padding:.85rem 1rem; background:#eff5fb; border-bottom:1px solid #d6e4f0; }
+.header > div { margin-right:auto; }
+.header h2 { font-size:1.15rem; line-height:1.25; margin:0; }
+.header p { color:#465f77; font-size:.8rem; margin:.2rem 0 0; }
+.status { padding:.55rem 1rem; margin:0; font-size:.85rem; }
+.preview { display:block; width:100%; height:calc(87vh - 7rem); min-height:20rem; border:0; background:#e9eff4; }

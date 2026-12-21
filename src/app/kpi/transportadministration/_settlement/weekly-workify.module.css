@@ -38,6 +38,7 @@
 .table tbody tr:nth-child(even) { background:#f7fafc; }
 .table tbody tr:hover { background:#edf5fc; }
 .table .edit { color:#194c77; font-weight:750; white-space:nowrap; }
+.comment { min-width:8rem; max-width:18rem; white-space:pre-wrap; overflow-wrap:anywhere; color:#364f69; }
 .amount,.date { font-variant-numeric:tabular-nums; white-space:nowrap; }
 .amount { font-weight:750; }
 .detail { margin-top:.22rem; max-width:22ch; }

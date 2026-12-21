@@ -9,6 +9,7 @@ type StenaRow = RowReview & {
  date: string;
  registration: string | null;
  booking: string | null;
+ fallback_fact_id: string | null;
  workify_orders: string[] | null;
  workify: number | null;
  history: number | null;
@@ -34,11 +35,17 @@ export async function stenaWeeklyData(db: Awaited<ReturnType<typeof createClient
   rows.push(...batch.flatMap(result => result.data.rows as StenaRow[]));
  }
  const workifyRows = rows.filter(row => row.workify !== null);
- const {data: corrections, error} = await db.rpc('hub_workify_weekly_review_workspace', {
-  p_tenant: tenant, p_partner: 'stena', p_row_ids: workifyRows.map(row => row.id),
- });
- if (error) return null;
- const byId = new Map((corrections as Array<Correction & {row_id: string}>).map(row => [row.row_id, row]));
+ const [corrections, comments] = await Promise.all([
+  db.rpc('hub_workify_weekly_review_workspace', {
+   p_tenant: tenant, p_partner: 'stena', p_row_ids: workifyRows.map(row => row.id),
+  }),
+  db.rpc('hub_workify_weekly_article_comments', {
+   p_tenant: tenant, p_partner: 'stena', p_stena_rows: workifyRows.map(({id,fallback_fact_id}) => ({id,fallback_fact_id})),
+  }),
+ ]);
+ if (corrections.error || comments.error) return null;
+ const articleComments = comments.data as Record<string,string>;
+ const byId = new Map((corrections.data as Array<Correction & {row_id: string}>).map(row => [row.row_id, row]));
  return {
   ready: first.data.report_available,
   rows: workifyRows.map(row => {
@@ -51,7 +58,7 @@ export async function stenaWeeklyData(db: Awaited<ReturnType<typeof createClient
      : row.status === 'workify_only' || row.history === null ? 'missing' : 'waiting';
    return {
     id: row.id, fingerprint: row.fingerprint, day: row.date, registration: row.registration,
-    workify_order: row.workify_orders?.join(', ') || null, reference: row.booking,
+    workify_order: row.workify_orders?.join(', ') || null, reference: row.booking, article_comment: articleComments[row.id] ?? null,
     workify_amount: row.workify, settled_amount: row.settled, source_status: source,
     invoice: row.settled_file, coverage: null, revision: row.revision, review_state: row.review_state,
     changed_since_review: row.changed_since_review, note: row.note,

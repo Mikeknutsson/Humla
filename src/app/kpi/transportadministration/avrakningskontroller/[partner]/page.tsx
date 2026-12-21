@@ -23,16 +23,21 @@ export default async function PartnerSettlementPage({params}:{params:Promise<{pa
  const {data:{user}}=await db.auth.getUser();
  if(!user)redirect('/kpi/login');
  const {data:member}=await db.from('hub_tenant_members').select('tenant_id').eq('user_id',user.id).eq('status','active').maybeSingle();
- const [mail,workify,weekly]=member?await Promise.all([
+ const [mail,workify,weekly,comments]=member?await Promise.all([
   db.rpc('hub_partner_settlement_mail_v1',{p_tenant:member.tenant_id,p_partner:partner}),
   db.rpc('hub_partner_settlement_comparison_v1',{t:member.tenant_id,p_partner:partner}),
   db.rpc('hub_workify_weekly_review_workspace',{p_tenant:member.tenant_id,p_partner:partner}),
- ]):[null,null,null];
+  db.rpc('hub_workify_weekly_article_comments',{p_tenant:member.tenant_id,p_partner:partner}),
+ ]):[null,null,null,null];
+ const report = (weekly?.data??null) as WeeklyReport|null;
+ const articleComments = (comments?.data??{}) as Record<string,string>;
  return <KpiDetailShell query="" title={target.name} breadcrumb="Transportadministration / Avräkningskontroller">
   <div className={`content ${styles.workspace}`}><p><Link href={settlementsPath} prefetch={false}>Alla avräkningskontroller</Link></p>
-  <WeeklyWorkify key={partner} partner={partner} data={weekly?.error ? null : (weekly?.data??null) as WeeklyReport|null}/>
+  <WeeklyWorkify key={partner} partner={partner} data={weekly?.error || comments?.error || !report ? null : {...report,rows:report.rows.map(row=>({
+   ...row,article_comment:row.id.startsWith('w:') ? row.reference : articleComments[row.id]??null,
+  }))}}/>
   <MailSettlements files={(mail?.data??[]) as MailSettlement[]} error={Boolean(!mail||mail.error)}/>
-  <WorkifyComparison showCommission={partner==='bjorklunds-grus'} data={(workify?.data??[]) as WorkifySettlement[]} error={Boolean(!workify||workify.error)}/>
+  <WorkifyComparison partner={partner} data={(workify?.data??[]) as WorkifySettlement[]} error={Boolean(!workify||workify.error)}/>
   <FileComparison key={partner} partner={target.name}/></div>
  </KpiDetailShell>;
 }

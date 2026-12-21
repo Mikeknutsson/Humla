@@ -17,6 +17,7 @@ export type WeeklyRow = {
  registration: string | null;
  workify_order: string | null;
  reference: string | null;
+ article_comment?: string | null;
  workify_amount: number | null;
  settled_amount: number | null;
  source_status: keyof typeof sourceLabels;

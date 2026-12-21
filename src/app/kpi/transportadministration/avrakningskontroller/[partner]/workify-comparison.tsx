@@ -1,5 +1,6 @@
 'use client';
 import {useState} from 'react';
+import PdfRowButton from '../../_settlement/pdf-row-button';
 import styles from '../settlement-workspace.module.css';
 
 export type WorkifySettlement={invoice:string;order_number:string;transport_day:string;registration:string|null;net_ore:number;gross_ore:number;status:'matched'|'missing'|'ambiguous';workify_orders:string[]|null;published_amount:number|null};
@@ -7,7 +8,8 @@ const money=new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK'});
 const titles={matched:'Finns i Workify',missing:'Workify-koppling saknas',ambiguous:'Behöver granskas'};
 const size=50;
 
-export default function WorkifyComparison({data,error,showCommission}:{data:WorkifySettlement[];error:boolean;showCommission:boolean}){
+export default function WorkifyComparison({data,error,partner}:{data:WorkifySettlement[];error:boolean;partner:'bjorklunds-grus'|'flexilast'}){
+ const showCommission=partner==='bjorklunds-grus';
  const months=[...new Set(data.map(row=>row.transport_day.slice(0,7)))].sort().reverse();
  const [month,setMonth]=useState(months[0]??'');
  const [status,setStatus]=useState('');
@@ -37,7 +39,8 @@ export default function WorkifyComparison({data,error,showCommission}:{data:Work
     <thead><tr><th>Datum / fordon</th><th>Självfaktura</th><th>Partnerns order</th><th>Workify-order</th>{showCommission&&<><th className={styles.money}>Brutto</th><th className={styles.money}>Provision</th></>}
      <th className={styles.money}>{showCommission?'Netto efter provision':'Avräkning netto'}</th><th className={styles.money}>Publicerat i KPI</th><th>Kontroll</th></tr></thead>
     <tbody>{rows.slice(page*size,(page+1)*size).map(r=><tr key={[r.invoice,r.order_number,r.transport_day,r.registration].join(':')}>
-     <td>{r.transport_day} · {r.registration??'–'}</td><td>{r.invoice}</td><th scope="row">{r.order_number}</th>
+     <td>{r.transport_day} · {r.registration??'–'}</td><td>{r.invoice}</td><th scope="row"><PdfRowButton label={r.order_number} partner={partner} reference={r.order_number}
+      day={r.transport_day} registration={r.registration} invoice={r.invoice}/></th>
      <td>{r.workify_orders?.join(', ')||'–'}</td>
      {showCommission&&<>
       <td className={`${styles.money} ${styles.amountDetail}`}>{money.format(r.gross_ore/100)}</td>

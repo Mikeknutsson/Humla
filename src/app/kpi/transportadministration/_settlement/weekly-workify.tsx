@@ -3,6 +3,7 @@
 import {Fragment, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, Pencil} from 'lucide-react';
+import PdfRowButton from './pdf-row-button';
 import {saveWeeklyReview} from './weekly-actions';
 import {reviewStatus, sourceLabels, weekFor, type Partner, type ReviewState, type WeeklyReport, type WeeklyRow} from './weekly-types';
 import styles from './weekly-workify.module.css';
@@ -21,6 +22,7 @@ const columns = [
  ['registration', 'Regnummer'],
  ['workify_order', 'Workify-order'],
  ['reference', 'Referens'],
+ ['article_comment', 'Artikelkommentar'],
  ['workify_amount', 'Workify-belopp'],
  ['settled_amount', 'Avräknat netto'],
  ['source_status', 'Underlag'],
@@ -37,7 +39,7 @@ function columnValue(row: WeeklyRow, column: Column) {
  if (column === 'source_status') return sourceLabels[row.source_status];
  if (column === 'registration') return row.corrected_registration ?? row.registration;
  if (column === 'reference') return row.corrected_reference ?? row.reference;
- return row[column];
+ return row[column] ?? null;
 }
 
 function SourceValue({original, corrected}: {original: string | null; corrected: string | null}) {
@@ -106,7 +108,7 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
  const query = search.trim().toLocaleLowerCase('sv-SE');
  const filtered = data.rows.filter(row => (!source || row.source_status === source) &&
   (!query || [row.day, row.registration, row.corrected_registration, row.reference, row.corrected_reference,
-   row.workify_order, row.invoice].join(' ').toLocaleLowerCase('sv-SE').includes(query)));
+   row.workify_order, row.invoice, row.article_comment].join(' ').toLocaleLowerCase('sv-SE').includes(query)));
  const checked = filtered.filter(complete).length;
  const visible = (row: WeeklyRow) => view === 'all' || (view === 'done' ? complete(row) : !complete(row));
  const grouped = new Map<string, {week: ReturnType<typeof weekFor>; rows: WeeklyRow[]}>();
@@ -184,10 +186,15 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
          <td><SourceValue original={row.registration} corrected={row.corrected_registration}/></td>
          <th scope="row">{row.workify_order ?? '–'}</th>
          <td><SourceValue original={row.reference} corrected={row.corrected_reference}/></td>
+         <td className={styles.comment}>{row.article_comment || '–'}</td>
          <td className={styles.amount}>{row.workify_amount == null ? '–' : money.format(row.workify_amount)}</td>
          <td className={styles.amount}>{row.settled_amount == null ? '–' : money.format(row.settled_amount)}</td>
          <td><span className={styles.badge} data-tone={row.source_status}>{sourceLabels[row.source_status]}</span>
-          {(row.invoice || row.coverage) && <small className={styles.detail}>{row.invoice || row.coverage}</small>}</td>
+          {(row.invoice || row.coverage) && <small className={styles.detail}>{row.invoice || row.coverage}</small>}
+          {row.reference && (partner === 'stena' ? !!row.registration && /^\d{8}$/.test(row.reference) &&
+           (row.settled_amount !== null || row.source_status === 'waiting') : !!row.invoice) &&
+           <PdfRowButton partner={partner} reference={row.reference} day={row.day} registration={row.registration}
+            invoice={partner === 'stena' ? null : row.invoice}/>}</td>
          <td><span className={styles.badge} data-tone={status}>{reviewLabels[status]}</span>
           {row.note && <small className={styles.detail}>{row.note}</small>}</td>
          <td><button className={styles.edit} type="button" disabled={refreshing} aria-expanded={edit === row.id}
