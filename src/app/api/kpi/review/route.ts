@@ -21,19 +21,14 @@ export async function GET(request: Request) {
   if(!valid(from)||!valid(to)||to<from||Date.parse(to)-Date.parse(from)>366*86400000||!['period','undated','all'].includes(scope!))return Response.json({error:'Ogiltigt periodurval'},{status:400});
   const page=Math.max(0,Math.floor(Number(url.searchParams.get('page'))||0));
   if(page>10000)return Response.json({error:'Ogiltig sida'},{status:400});
-  let query=supabase.from('kpi_import_rows').select('*,kpi_import_batches(file_name)',{count:'exact'}).eq('tenant_id',member.tenant_id).eq('is_valid',false);
-  if(scope==='undated')query=query.is('occurred_on',null);
-  else if(scope==='period')query=query.or(`occurred_on.is.null,and(occurred_on.gte.${from},occurred_on.lte.${to})`);
-  const [rows,all,undated]=await Promise.all([
-   query.order('occurred_on',{nullsFirst:false}).order('id').range(page*50,page*50+49),
-   supabase.from('kpi_import_rows').select('id',{count:'exact',head:true}).eq('tenant_id',member.tenant_id).eq('is_valid',false),
-   supabase.from('kpi_import_rows').select('id',{count:'exact',head:true}).eq('tenant_id',member.tenant_id).eq('is_valid',false).is('occurred_on',null),
-  ]);
-  if(rows.error||all.error||undated.error){
-   console.error('[kpi review] lookup failed',{rows:rows.error?.code,all:all.error?.code,undated:undated.error?.code,scope});
-   return Response.json({error:'KPI-granskningen kunde inte hämtas'},{status:500});
+  const {data,error}=await supabase.rpc('hub_kpi_review_page_v1',{
+   p_tenant_id:member.tenant_id,p_from:from,p_to:to,p_scope:scope,p_page:page,
+  });
+  if(error||!data){
+   console.error('[kpi review] lookup failed',{code:error?.code,scope});
+   return Response.json({error:'KPI-granskningen kunde inte hämtas'},{status:error?.code==='42501'?403:503});
   }
-  return Response.json({rows:rows.data,total:rows.count,all:all.count,undated:undated.count},{headers:{'Cache-Control':'private, no-store'}});
+  return Response.json(data,{headers:{'Cache-Control':'private, no-store'}});
  }
  const batch = url.searchParams.get('batch');
  const page = Math.max(0, Math.floor(Number(url.searchParams.get('page')) || 0));
