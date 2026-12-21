@@ -230,7 +230,7 @@ export async function POST(request: Request) {
     if (kind === 'revenue' && isWorkify(table)) {
       // One atomic Hub transaction protects overlapping full-year imports,
       // legitimate repeated source lines and simultaneous uploads.
-      const {data:ingested,error:ingestError}=await supabase.rpc('hub_kpi_ingest_workify_file_v1', {
+      const {data:ingested,error:ingestError}=await supabase.rpc('hub_kpi_complete_workify_import_v1', {
         p_tenant_id:member.tenant_id,p_batch_id:batchId,p_rows:normalized,
       });
       if(ingestError){
@@ -241,16 +241,15 @@ export async function POST(request: Request) {
           return Response.json({error:'En annan Workify-import behandlas. Originalfilen är sparad. Försök igen när den har slutförts.'},{status:503,headers:{'Retry-After':'15'}});
         }
         console.error('[workify-import]',{batchId,code:ingestError.code});
+        if(ingestError.code==='57014'){
+          throw new Error('Workify-importen hann inte slutföras i Hubben. Originalfilen är sparad. Öppna Importhistorik för att återuppta importen.');
+        }
         throw new Error('Hubben kunde inte läsa in Workify-filen. Originalfilen är sparad.');
       }
       if(ingested.status==='blocked_changes')return Response.json({
         ...ingested,batchId,error:`Importen stoppades: ${ingested.changedRows} rader på befintliga ordrar har ändrats eller kan inte skiljas säkert från tidigare rader. Originalfilen är sparad. Inga nya ekonomirader har lagts till och inga tidigare belopp har skrivits över.`,
       },{status:409});
-      const resolved=ingested.insertedRows>0?await supabase.rpc('hub_kpi_resolve_workify_import_v1',{
-        p_tenant_id:member.tenant_id,p_batch_id:batchId,
-      }):{data:{},error:null};
-      if(resolved.error)throw resolved.error;
-      return completedImport({batchId,rows:ingested.insertedRows,...ingested,...resolved.data},
+      return completedImport({batchId,rows:ingested.insertedRows,...ingested},
         ingested.insertedRows+Number(ingested.retiredRows??0)+Number(ingested.verifiedOrders??0)+Number(ingested.statusObservations??0));
     }
 
@@ -318,6 +317,9 @@ export async function POST(request: Request) {
 
     return completedImport({ batchId, status, rows: normalized.length, validRows: validRows.length, invalidRows: normalized.length - validRows.length },validRows.length);
   } catch (error) {
+    if(batchId && error && typeof error==='object' && 'code' in error){
+      console.error('[kpi-import]',{batchId,code:error.code});
+    }
     if (batchId) await supabase.from("kpi_import_batches").update({ status: "failed", error_summary: [{ message: error instanceof Error ? error.message : "Importen misslyckades" }] }).eq("id", batchId).eq("status", "processing");
     return Response.json({ error: error instanceof Error ? error.message : "Importen misslyckades." }, { status: 500 });
   }

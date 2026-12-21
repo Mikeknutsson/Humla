@@ -29,7 +29,10 @@ export async function GET(request: Request) {
    supabase.from('kpi_import_rows').select('id',{count:'exact',head:true}).eq('tenant_id',member.tenant_id).eq('is_valid',false),
    supabase.from('kpi_import_rows').select('id',{count:'exact',head:true}).eq('tenant_id',member.tenant_id).eq('is_valid',false).is('occurred_on',null),
   ]);
-  if(rows.error||all.error||undated.error)return Response.json({error:'KPI-granskningen kunde inte hämtas'},{status:500});
+  if(rows.error||all.error||undated.error){
+   console.error('[kpi review] lookup failed',{rows:rows.error?.code,all:all.error?.code,undated:undated.error?.code,scope});
+   return Response.json({error:'KPI-granskningen kunde inte hämtas'},{status:500});
+  }
   return Response.json({rows:rows.data,total:rows.count,all:all.count,undated:undated.count},{headers:{'Cache-Control':'private, no-store'}});
  }
  const batch = url.searchParams.get('batch');

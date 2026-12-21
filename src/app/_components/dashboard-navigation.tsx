@@ -59,6 +59,7 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
       {label:'Verkstad',icon:Wrench,links:[
         link(report('/kpi/verkstad',{},true),'Verkstadsekonomi',BarChart3,access.read),
         link('/kpi/verkstad/arbetsorder','Arbetsorder',ClipboardCheck,access.read),
+        link('/kpi/verkstad/lager','Verkstadslager',Wrench,access.read),
       ]},
     ]},
     {label:'Styrning & Ekonomi',icon:Gauge,links:[

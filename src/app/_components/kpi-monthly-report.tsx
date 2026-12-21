@@ -89,7 +89,7 @@ export function KpiMonthlyReport({query}:{query:string}){
  }
  const year=period.fiscalYear,month=period.month;
  const [detailFilters,setDetailFilters]=useState<Record<string,string>>(()=>Object.fromEntries(['group','unit','vehicle','project'].filter(k=>initial.get(k)).map(k=>[k,initial.get(k)!])));
- const [loaded,setLoaded]=useState<{query:string;data:MonthlyTransportReport}|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
+ const [loaded,setLoaded]=useState<{query:string;data:MonthlyTransportReport;comparing?:boolean}|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
  const cache=useRef(new Map<string,MonthlyTransportReport>());
  const scope=new URLSearchParams({report_from:period.from,report_to:period.to,cost_center:center});
  for(const [key,value] of Object.entries(detailFilters))scope.set(key,value);
@@ -114,13 +114,47 @@ export function KpiMonthlyReport({query}:{query:string}){
  const accounting=report?monthlyAccountingStatus(report.month):null;
  const yearAccounting=report?monthlyAccountingStatus(report.ytd):null;
  useEffect(()=>{
-  const controller=new AbortController();let ignore=false;
-  async function load(){await Promise.resolve();if(ignore)return;setError('');
-  const cached=cache.current.get(reportQuery);if(cached){setLoaded({query:reportQuery,data:cached});setBusy(false);return;}
-  setLoaded(null);setBusy(true);
-  fetch('/api/kpi/monthly-report?'+reportQuery,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(55000)]),cache:'no-store'}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error);if(!ignore){if(cache.current.size>=24)cache.current.delete(cache.current.keys().next().value!);cache.current.set(reportQuery,data);setLoaded({query:reportQuery,data});}}).catch(e=>{if(!ignore)setError(e instanceof Error?e.message:'Rapporten kunde inte hämtas.');}).finally(()=>{if(!ignore)setBusy(false);});
+  const controller=new AbortController();
+  const fetchPart=async(part:'current'|'previous')=>{
+   const response=await fetch('/api/kpi/monthly-report?'+reportQuery+'&part='+part,{
+    signal:AbortSignal.any([controller.signal,AbortSignal.timeout(55000)]),cache:'no-store',
+   });
+   const data=await response.json();
+   if(!response.ok)throw Error(data.error);
+   return data;
+  };
+  async function load(){
+   await Promise.resolve();
+   if(controller.signal.aborted)return;
+   setError('');
+   const cached=cache.current.get(reportQuery);
+   if(cached){setLoaded({query:reportQuery,data:cached});setBusy(false);return;}
+   setLoaded(null);setBusy(true);
+   let current:MonthlyTransportReport;
+   try{
+    current=await fetchPart('current');
+   }catch(error){
+    if(!controller.signal.aborted){setError(error instanceof Error?error.message:'Rapporten kunde inte hämtas.');setBusy(false);}
+    return;
+   }
+   if(controller.signal.aborted)return;
+   setLoaded({query:reportQuery,data:current,comparing:true});
+   setBusy(false);
+   let data=current;
+   try{
+    const comparison=await fetchPart('previous');
+    if(controller.signal.aborted)return;
+    if(comparison.generation===current.generation&&comparison.correction_revision===current.correction_revision){
+     data={...current,previous:comparison.previous,previous_available:true};
+     if(cache.current.size>=24)cache.current.delete(cache.current.keys().next().value!);
+     cache.current.set(reportQuery,data);
+    }
+   }catch{
+    // Keep the verified current period visible when the previous period fails.
+   }
+   if(!controller.signal.aborted)setLoaded({query:reportQuery,data});
   }
-  void load();return()=>{ignore=true;controller.abort();};
+  void load();return()=>controller.abort();
  },[reportQuery,retry]);
  function selectPeriod(form:FormData){try{const next=preset==='custom'?managementRange(String(form.get('from')),String(form.get('to'))):managementPreset(preset,selectedYear,selectedMonth);const code=String(form.get('center'));setPeriod(next);setCenter(code);setError('');const p=new URLSearchParams(window.location.search);for(const key of ['report_month','period_mode','as_of'])p.delete(key);p.set('report_from',next.from);p.set('report_to',next.to);p.set('fiscal_year',String(next.fiscalYear));p.set('months',next.months.join(','));p.set('from',next.from);p.set('to',next.to);p.set('cost_center',code);window.history.replaceState(null,'','/kpi/manadsrapport?'+p);}catch(e){setError(e instanceof Error?e.message:'Ogiltig period.');}}
  async function download(format:'pdf'|'xlsx'){setExporting(true);try{const response=await fetch('/api/kpi/monthly-report?'+reportQuery+'&format='+format+'&variant=ledning');if(!response.ok)throw Error((await response.json()).error);const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=`humla-ledningsrapport-${period.from}-${period.to}.${format}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setError(e instanceof Error?e.message:'Exporten misslyckades.');}finally{setExporting(false);}}
@@ -137,7 +171,8 @@ export function KpiMonthlyReport({query}:{query:string}){
  const qualityLabels:Record<string,string>={revenue:'intäkter',result:'resultat',diesel_share:'bränsleandel'};
  const partialMetrics=report?.month.metrics.filter(metric=>metric.status==='partial'&&Object.hasOwn(qualityLabels,metric.key))??[];
  const utilization=activeOperating.includes('vehicle_utilization')?periodMetric(report?.month,'vehicle_utilization'):null;
- const comparisonMissing=report&&!report.previous_available;
+ const comparing=loaded?.query===reportQuery&&loaded.comparing;
+ const comparisonMissing=report&&!report.previous_available&&!comparing;
  const status=error?<p role="alert">{error} <button type="button" className="secondary" onClick={()=>{cache.current.delete(reportQuery);setRetry(v=>v+1);}}>Försök igen</button></p>
   :!report?<p role="status">Hämtar rapport från Hubben…</p>:null;
  const brief=report&&<section className={styles.brief} aria-label="Utfall för ledningsgruppen">
@@ -172,10 +207,11 @@ export function KpiMonthlyReport({query}:{query:string}){
     {accountingDeviations.length>0?<dl>{accountingDeviations.map(({label,value,base})=><div key={label}><dt>{label}</dt><dd>{base!=null?<Comparison current={base+value!} previous={base} unit="kr"/>:numberFormat.format(value!)+' kr'}</dd></div>)}</dl>:<p>{accounting?.label}</p>}
    </section>
   </div>
-  {(coverage||comparisonMissing||partialMetrics.length>0||(utilization!=null&&utilization>100)||report.reconciliation?.status==='needs_review'||Object.keys(detailFilters).length>0)&&<ul className={styles.briefNotes}>
+  {(coverage||comparing||comparisonMissing||partialMetrics.length>0||(utilization!=null&&utilization>100)||report.reconciliation?.status==='needs_review'||Object.keys(detailFilters).length>0)&&<ul className={styles.briefNotes}>
    {coverage&&<li>{coverage}</li>}
    {partialMetrics.length>0&&<li>Ofullständigt underlag för {partialMetrics.map(metric=>qualityLabels[metric.key]).join(', ')}.</li>}
    {utilization!=null&&utilization>100&&<li>Rapporterad fordonstid överstiger beräknad vardagskapacitet. Kontrollera kapacitetsunderlaget.</li>}
+   {comparing&&<li role="status">Hämtar jämförelse med föregående år…</li>}
    {comparisonMissing&&<li>Jämförelseunderlag för föregående år saknas.</li>}
    {report.reconciliation?.status==='needs_review'&&<li>Intäkter och resultat är preliminära medan Workify stäms av.</li>}
    {Object.keys(detailFilters).length>0&&<li>Visar ett filtrerat urval inom avdelningen.</li>}
@@ -216,7 +252,7 @@ export function KpiMonthlyReport({query}:{query:string}){
   {report.reconciliation?.status==='needs_review'&&<p><strong>Workify behöver granskas.</strong> Intäkt och resultat är preliminära. {center.split(',').map(code=>
    <Link key={code} prefetch={false} href={'/kpi/workify-avstamning?'+new URLSearchParams({from:report.period.from,to:report.period.to,cost_center:code})}>Visa KST {code} </Link>
   )}</p>}
-  {!report.previous_available&&<p>Underlag för föregående år kunde inte hämtas.</p>}
+  {comparing?<p role="status">Hämtar jämförelse med föregående år…</p>:comparisonMissing&&<p>Underlag för föregående år kunde inte hämtas.</p>}
  </section>
  <details className="panel"><summary>Detaljer och källunderlag</summary>
  <details className="panel"><summary>Källor bakom intäkter och kostnader – vald period</summary><div className={styles.table}><table><thead><tr><th>Källa</th><th>Typ</th><th>Rader</th><th>Belopp</th></tr></thead><tbody>{report.month.accounting_basis?.sources.map(s=><tr key={s.source+':'+s.kind}><td>{s.source}</td><td>{s.kind==='revenue'?'Intäkt':'Kostnad'}</td><td>{s.rows}</td><td>{monthlyValue(s.amount,'kr')}</td></tr>)}</tbody></table></div><p>Rapportjustering efter grundunderlaget: {monthlyValue(report.month.accounting_basis?.report_cost_adjustment,'kr')}. Den omfattar bland annat rapportens bränslemodell.</p></details>

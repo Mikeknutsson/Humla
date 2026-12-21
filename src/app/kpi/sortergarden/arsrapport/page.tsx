@@ -15,6 +15,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{year?:s
   const access=await yardAccess();
   const selected=/^[a-f0-9-]{36}$/i.test(params.version??'')?params.version:undefined;
   const [report,archive,maps,compliance]=access?await Promise.all([yardReport(access,year,selected?'version':'read',{id:selected}),yardReport(access,year,'archive'),selected?null:readGoogleMapsConfig(access.db,access.tenantId),access.db.rpc('hub_sortergard_compliance_v1',{p_tenant:access.tenantId,p_year:year,p_action:'read',p_args:selected?{version:selected}:{}})]):[null,null,null,null];
+  if(report?.error)console.error('[yard annual report] lookup failed',{code:report.error.code,year,archived:!!selected});
   const version=selected?report?.data as (ReportVersion&{rows:Weighing[]})|null:null;
   return <KpiDetailShell title="Årsrapport Miljöförbundet" breadcrumb="Humla Dashboard / Sortergården" query="">
     <div className="content">

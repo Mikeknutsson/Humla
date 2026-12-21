@@ -15,6 +15,7 @@ export default async function Page() {
     .eq('user_id', user.id).eq('status', 'active').maybeSingle();
   const result = member ? await db.rpc('hub_sortergard_delivery_check', {p_tenant: member.tenant_id}) : null;
   const denied = !member || result?.error?.code === '42501';
+  if(result?.error&&!denied)console.error('[yard delivery check] lookup failed',{code:result.error.code});
   const rows: Delivery[] = Array.isArray(result?.data) ? result.data : [];
   return <KpiDetailShell query="" title={title} breadcrumb="Humla / Rapporter">
     <div className="content">

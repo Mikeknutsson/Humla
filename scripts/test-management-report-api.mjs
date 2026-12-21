@@ -15,6 +15,13 @@ const {GET}=load('src/app/api/kpi/monthly-report/route.ts',n=>n==='@/lib/supabas
 const url='https://humla-humla.vercel.app/api/kpi/monthly-report?report_from=2024-02-10&report_to=2024-02-29&cost_center=20,40&group=group-id';
 const response=await GET(new Request(url));assert.equal(response.status,200);
 assert.equal(calls[0].p_from,'2024-02-10');assert.equal(calls[1].p_to,'2023-02-28');assert.equal(calls[0].p_filters.group,'group-id');
+calls.length=0;
+const current=await GET(new Request(url+'&part=current'));assert.equal(current.status,200);
+assert.equal(calls.length,1);assert.equal(calls[0].p_from,'2024-02-10');assert.equal((await current.json()).previous,null);
+calls.length=0;
+const previous=await GET(new Request(url+'&part=previous'));assert.equal(previous.status,200);
+assert.equal(calls.length,1);assert.equal(calls[0].p_to,'2023-02-28');
+assert.equal((await previous.json()).previous.period.from,'2023-02-10');
 calls.length=0;assert.equal((await GET(new Request(url+'&format=pdf'))).status,200);
 assert.deepEqual(exported.map(d=>d.code),['20,40','20','40']);assert.ok(calls.every(c=>c.p_filters.group==='group-id'));
 assert.equal((await GET(new Request(url.replace('2024-02-29','2024-02-30')))).status,400);

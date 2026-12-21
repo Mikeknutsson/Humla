@@ -67,7 +67,7 @@ export async function GET(request:Request){
  }
  const loadComparable=async(code:string,selectedFilters:Record<string,string>)=>{
   const [current,previous]=await Promise.all([load(period,code,selectedFilters),load(previousManagementPeriod(period),code,selectedFilters)]);
-  if(current.data&&previous.data&&current.data.generation!==previous.data.generation)return {data:null,error:{code:'GENERATION_CHANGED',message:'Underlaget uppdaterades under hämtningen. Hämta rapporten igen.'}};
+  if(current.data&&previous.data&&(current.data.generation!==previous.data.generation||current.data.correction_revision!==previous.data.correction_revision))return {data:null,error:{code:'GENERATION_CHANGED',message:'Underlaget uppdaterades under hämtningen. Hämta rapporten igen.'}};
   return current.data?{...current,data:{...current.data,previous:previous.data?{period:previous.data.period,month:previous.data.month,ytd:previous.data.ytd}:null,previous_available:!!previous.data}}:current;
  };
  const loadDepartment=(code:string)=>loadComparable(code,filters);
@@ -79,10 +79,16 @@ export async function GET(request:Request){
   if(new Set(departments.map(d=>d.result.data!.generation)).size!==1)return Response.json({error:'KPI-underlaget uppdaterades under exporten. Hämta PDF igen.'},{status:503});
   try{const bytes=await departmentMonthlyPdf(departments.map(d=>({code:d.code,name:d.name,report:d.result.data!})),variant);return new Response(new Uint8Array(bytes),{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="humla-manadsrapport-${variant}-${period.from}-${period.to}.pdf"`,'Cache-Control':'private, no-store'}});}catch{return Response.json({error:'PDF kunde inte skapas.'},{status:500});}
  }
- const result=await loadComparable(costCenter,filters);
- if(result.error||!result.data){console.error('[kpi monthly] report unavailable',{code:result.error?.code});return Response.json({error:'Månadsrapporten kunde inte hämtas från Hubben. Försök igen.'},{status:503});}
+ const part=format?null:params.get('part');
+ const result=part==='current'?await load(period,costCenter,filters)
+  :part==='previous'?await load(previousManagementPeriod(period),costCenter,filters)
+  :await loadComparable(costCenter,filters);
+ if(result.error||!result.data){console.error('[kpi monthly] report unavailable',{code:result.error?.code,part});return Response.json({error:'Månadsrapporten kunde inte hämtas från Hubben. Försök igen.'},{status:503});}
  const report=result.data;
- // The browser needs monthly evidence only; full YTD transactions remain server-side for export.
- if(!format)return Response.json({...report,ytd:{...report.ytd,fuel_sources:report.ytd.fuel_sources?{...report.ytd.fuel_sources,transactions:[]}:undefined},previous:report.previous?{...report.previous,month:{...report.previous.month,fuel_sources:report.previous.month.fuel_sources?{...report.previous.month.fuel_sources,transactions:[]}:undefined},ytd:{...report.previous.ytd,fuel_sources:report.previous.ytd.fuel_sources?{...report.previous.ytd.fuel_sources,transactions:[]}:undefined}}:null},{headers:{'Cache-Control':'private, no-store'}});
+ // Transaction details for full-year totals and comparisons belong in the export.
+ const withoutFuelTransactions=(section:MonthlyTransportReport['month'])=>({...section,fuel_sources:section.fuel_sources?{...section.fuel_sources,transactions:[]}:undefined});
+ const headers={'Cache-Control':'private, no-store'};
+ if(part==='previous')return Response.json({generation:report.generation,correction_revision:report.correction_revision,previous:{period:report.period,month:withoutFuelTransactions(report.month),ytd:withoutFuelTransactions(report.ytd)}},{headers});
+ if(!format)return Response.json({...report,ytd:withoutFuelTransactions(report.ytd),previous:report.previous?{...report.previous,month:withoutFuelTransactions(report.previous.month),ytd:withoutFuelTransactions(report.previous.ytd)}:null},{headers});
  try{const bytes=monthlyExcel(report);return new Response(new Uint8Array(bytes),{headers:{'Content-Type':format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/pdf','Content-Disposition':`attachment; filename="humla-ledningsrapport-${period.from}-${period.to}.${format}"`,'Cache-Control':'private, no-store'}});}catch{ return Response.json({error:'Rapportfilen kunde inte skapas. Försök igen.'},{status:500});}
 }
