@@ -18,14 +18,11 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  const number=typeof query.projekt==='string'?query.projekt.trim():'',from=typeof query.fran==='string'?query.fran:'',to=typeof query.till==='string'?query.till:'';
  let report:ActivityData|null=null,error='';
  const search=typeof query.sok==='string'?query.sok.trim().slice(0,100):'',listPage=Math.min(1000,Math.max(1,Math.floor(Number(query.sida)||1))),pageSize=40;
- type ProjectRow={project_number:string;project_name:string|null;project_status:string|null;cost_center:string|null};
+ type ProjectRow={project_number:string;project_name:string|null;project_status:string|null;cost_center:string|null;last_registered_on:string|null;article_count:number};
  let projects:ProjectRow[]=[],projectCount=0,listError=false;
  if(allowed&&member){
-  let list=db.from('kpi_next_project_register').select('project_number,project_name,project_status,cost_center',{count:'exact'}).eq('tenant_id',member.tenant_id).regexMatch('project_number','^1[0-9]{4}$');
-  const safe=search.replace(/[^\p{L}\p{N}\s._/-]/gu,' ').trim();
-  if(safe)list=list.or(`project_number.ilike.*${safe}*,project_name.ilike.*${safe}*`);
-  const result=await list.order('project_number',{ascending:false}).range((listPage-1)*pageSize,listPage*pageSize-1);
-  projects=(result.data||[]) as ProjectRow[];projectCount=result.count||0;listError=!!result.error;
+  const result=await db.rpc('hub_project_activity_list_v1',{p_tenant:member.tenant_id,p_search:search,p_page:listPage});
+  projects=(result.data?.rows??[]) as ProjectRow[];projectCount=result.data?.count??0;listError=!!result.error;
  }
  const listHref=(page:number)=>'?' + new URLSearchParams({sok:search,sida:String(page),fran:from,till:to}).toString();
  const projectHref=(project:string)=>'?' + new URLSearchParams({projekt:project,fran:from,till:to}).toString();
@@ -59,9 +56,10 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  <Link className="secondary" href="/kpi/transportadministration/avfallsrapport">Avfallsrapport och kvitton</Link>
  </div></section></>}
  <section className={`panel ${styles.noPrint} ${styles.projectList}`}><details open={!report||undefined}><summary>Projekt i NeXT med femsiffriga nummer som börjar på 1{!listError&&` · ${projectCount.toLocaleString('sv-SE')} ${search?'träffar':'poster'}`}</summary>
+ <p className={styles.note}>Senaste artikelregistrering först, sedan flest artikelrader. Datum och antal hämtas från senaste kompletta NeXT-uttaget per projekt.</p>
  <form className={styles.form}><label>Sök projektnummer eller projektnamn<input name="sok" defaultValue={search} placeholder="T.ex. Sturkö eller 12664"/></label><input type="hidden" name="fran" value={from}/><input type="hidden" name="till" value={to}/><button className="primary">Sök projekt</button>{search&&<Link className="secondary" href="?">Rensa sökning</Link>}</form>
- {listError?<p role="alert">Projektregistret kunde inte hämtas.</p>:<><div className={styles.scroll}><table className={styles.table}><thead><tr><th>Projekt</th><th>Namn</th><th>Status</th><th>KST</th><th></th></tr></thead><tbody>
- {projects.map(row=><tr key={row.project_number}><td>{row.project_number}</td><td>{row.project_name||'—'}</td><td>{row.project_status||'—'}</td><td>{row.cost_center||'—'}</td><td><Link prefetch={false} href={projectHref(row.project_number)}>Öppna rapport</Link></td></tr>)}
+ {listError?<p role="alert">Projektregistret kunde inte hämtas.</p>:<><div className={styles.scroll}><table className={styles.table}><thead><tr><th>Projekt</th><th>Namn</th><th>Status</th><th>KST</th><th>Senast registrerat</th><th>Artikelrader</th><th></th></tr></thead><tbody>
+ {projects.map(row=><tr key={row.project_number}><td>{row.project_number}</td><td>{row.project_name||'—'}</td><td>{row.project_status||'—'}</td><td>{row.cost_center||'—'}</td><td>{row.last_registered_on?<time dateTime={row.last_registered_on}>{row.last_registered_on}</time>:'—'}</td><td><strong>{row.article_count.toLocaleString('sv-SE')}</strong></td><td><Link prefetch={false} href={projectHref(row.project_number)}>Öppna rapport</Link></td></tr>)}
  </tbody></table></div>{!projects.length&&<p>Inga projekt matchar sökningen.</p>}
  <div className={styles.pagination}>{listPage>1?<Link className="secondary" href={listHref(listPage-1)}>Föregående</Link>:<span/>}<span>Sida {listPage} av {Math.max(1,Math.ceil(projectCount/pageSize))}</span>{listPage*pageSize<projectCount?<Link className="secondary" href={listHref(listPage+1)}>Nästa</Link>:<span/>}</div></>}
  </details></section>
