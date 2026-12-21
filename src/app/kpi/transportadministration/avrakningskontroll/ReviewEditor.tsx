@@ -1,6 +1,6 @@
 "use client";
 
-import {useActionState, useState} from "react";
+import {useActionState, useRef, useState} from "react";
 import {saveReview} from "./actions";
 import {reviewLabels, type RowReview} from "./review";
 import styles from "./review.module.css";
@@ -13,6 +13,7 @@ export default function ReviewEditor({row, month, page, review, embedded=false}:
  const [error, action, pending] = useActionState(saveReview,"");
  const [state, setState] = useState(row.review_state);
  const [note, setNote] = useState(row.note ?? "");
+ const noteInput=useRef<HTMLTextAreaElement>(null);
  const label = row.changed_since_review ? "Underlag ändrat" : row.revision === 0 ? "Följ upp" : reviewLabels[row.review_state];
 
  const form = <form action={action}>
@@ -28,12 +29,14 @@ export default function ReviewEditor({row, month, page, review, embedded=false}:
     </select>
    </label>
    <label>{row.changed_since_review ? "Tidigare anteckning" : "Anteckning"}
-    <textarea name="note" rows={3} maxLength={1000} required={state === "reviewed"}
+    <textarea ref={noteInput} name="note" rows={3} maxLength={1000} required={state === "reviewed"}
       value={note} onChange={event => setNote(event.target.value)}/>
    </label>
    {row.updated_at && <small>Senast sparad {date.format(new Date(row.updated_at))}</small>}
    {error && <p role="alert">{error}</p>}
-   <button className="secondary" disabled={pending}>{pending ? "Sparar…" : "Spara"}</button>
+   {state!=="reviewed"&&<button type="button" className="secondary" disabled={pending}
+     onClick={()=>{setState("reviewed");noteInput.current?.focus();}}>Godkänn bokningen</button>}
+   <button className="secondary" disabled={pending}>{pending?"Sparar…":state==="reviewed"?"Spara godkännande":"Spara arbetsstatus"}</button>
   </form>;
  return embedded ? <div className={styles.review}>{form}</div> : <details className={styles.review}><summary>{label}</summary>{form}</details>;
 }

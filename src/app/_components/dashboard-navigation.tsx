@@ -11,6 +11,7 @@ import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
 import {featureForRequest,featureVisible} from '@/lib/hub/dashboard-features';
 import {toolsPath, transportPaths as paths} from '@/lib/kpi/transport-paths';
 import styles from './dashboard-navigation.module.css';
+import {settlementLinks,settlementsPath} from '@/lib/kpi/settlement-partners';
 import {dashboardToolGroups} from './dashboard-tools';
 
 type Entry = { href:string; label:string; icon:LucideIcon; visible:boolean; overview?:boolean; match?:string };
@@ -40,7 +41,13 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
   };
   const kpi = (target:string) => withQuery('/kpi',new URLSearchParams({...Object.fromEntries(selection),view:target}));
 
-  const toolGroups = dashboardToolGroups(access);
+  const toolGroups:Group[] = dashboardToolGroups(access).map(g=>g.label==='Transportadministration'?{
+    ...g,links:g.links.filter(entry=>entry.href!==settlementsPath),
+    subgroups:[{label:'Avräkningskontroller',icon:ClipboardCheck,links:[
+      link(settlementsPath,'Alla avräkningskontroller',ClipboardCheck,access.transport),
+      ...settlementLinks.map(item=>link(item.href,item.name,ClipboardCheck,access.transport)),
+    ]}],
+  }:g);
   const shortcuts:Entry[] = [
     {...link(kpi('overview'),'Översikt',LayoutDashboard,access.read,'overview'),overview:true},
     link('/kpi/mina-enheter',access.owner?'Arbetsledarvyer':'Mitt område',Users,access.foreman),
@@ -101,11 +108,12 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
         onNavigate();
       }}><Icon size={16}/>{entry.label}</Link>;
   }
+  function includesActive(g:Group):boolean{return g.links.some(entry=>entry.visible&&active(entry))||(g.subgroups?.some(includesActive)??false);}
   function group({label,icon:Icon,links,subgroups=[]}:Group, expanded=false):React.ReactNode {
     const visible=links.filter(entry=>entry.visible);
     const nested=subgroups.map(subgroup=>group(subgroup)).filter(Boolean);
     if (!visible.length && !nested.length) return null;
-    const open=expanded||visible.some(active)||subgroups.some(subgroup=>subgroup.links.some(entry=>entry.visible&&active(entry)));
+    const open=expanded||visible.some(active)||subgroups.some(includesActive);
     return <details key={label} className={styles.followup} open={open}>
       <summary><Icon size={18}/>{label}<ChevronRight size={16} className={styles.chevron}/></summary>
       <div className={styles.links}>{visible.map(render)}{nested}</div>

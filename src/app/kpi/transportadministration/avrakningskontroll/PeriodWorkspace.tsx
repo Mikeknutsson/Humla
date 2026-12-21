@@ -5,6 +5,7 @@ import {settlementPath as base} from "@/lib/kpi/transport-paths";
 import {createClient} from "@/lib/supabase/client";
 import styles from "./workspace.module.css";
 import PeriodIssues from "./PeriodIssues";
+import StenaExport from "./StenaExport";
 
 type Booking={id:string|null;booking:string;date:string;registration:string|null;workify:number|null;workify_orders:string[]|null;settled:number|null;history:number|null;pdf_amount?:number|null;difference?:number|null;status:string;review_reason?:string|null;review_state?:string|null;changed_since_review?:boolean};
 type Group={rows:Booking[];row_count:number;workify:number|null;settled:number|null};
@@ -34,7 +35,7 @@ function OrderRows({rows,kind,month}:{rows:Booking[];kind:"invoice"|"portal"|"re
    return <details className={styles.orderRow} key={order}>
     <summary className={styles.orderHeader}><strong>{order}</strong><span>{group.length}</span><span>{money(sum(group.map(r=>r.workify)))}</span><span>{money(sum(group.map(evidence)))}</span><span data-issue={issues||unmatched}>{kind==="uncertain"?"Kontrollera":kind==="remaining"?(issues?"Kontrollera":"Inväntar"):unmatched?"Delvis matchat":money(sum(differences))}</span></summary>
     <div className="table-wrap"><table className="data-table"><thead><tr><th>Datum</th><th>Bokning</th><th>Fordon</th><th>Workify</th><th>{evidenceLabel}</th><th>Differens</th><th>Kontroll</th></tr></thead><tbody>
-     {group.map((r,i)=><tr key={(r.id??"pdf")+":"+i}><td>{r.date}</td><td>{r.booking?<Link href={base+"?"+new URLSearchParams({tab:"all",month,q:r.booking})}>{r.booking}</Link>:"–"}</td><td>{r.registration??"–"}</td><td>{money(r.workify)}</td><td>{money(evidence(r))}</td><td>{money(diff(r))}</td><td>{kind==="remaining"&&r.status==="matched"?"Inväntar":statusLabel[r.status]??r.status}</td></tr>)}
+     {group.map((r,i)=><tr key={(r.id??"pdf")+":"+i}><td>{r.date}</td><td>{r.id||r.booking?<Link href={base+"?"+new URLSearchParams(r.id?{tab:"all",month,focus:r.id}:{tab:"all",month,q:r.booking})}>{r.booking||"Öppna Workify-rad"}</Link>:"–"}</td><td>{r.registration??"–"}</td><td>{money(r.workify)}</td><td>{money(evidence(r))}</td><td>{money(diff(r))}</td><td>{kind==="remaining"&&r.status==="matched"?"Inväntar":statusLabel[r.status]??r.status}</td></tr>)}
     </tbody></table></div>
    </details>;
   })}
@@ -78,6 +79,7 @@ export default function PeriodWorkspace({data,month}:{data:PeriodBuckets;month:s
   {underpaid>0&&<div className={styles.shortfallBanner}><strong>{money(underpaid)}</strong> i verifierade beloppsavvikelser till vår nackdel på redan avräknade bokningar (från 200 kr per bokning).</div>}
   <div className={styles.bucketSearch}><input type="search" aria-label="Sök i periodens avräkningar och order" placeholder="Sök order, bokning, fordon eller faktura…" value={query} onChange={e=>setQuery(e.target.value)}/><Link className="secondary" href={base+"?"+new URLSearchParams({tab:"invoices",month})}>Alla inkomna PDF:er</Link></div>
   {message&&<p role="alert">{message}</p>}
+  <StenaExport data={data} month={month}/>
   <PeriodIssues data={data} month={month} query={query}/>
   <section className={styles.bucketSection}>
    <h2>Kvar att avräkna <small> · {remaining?.row_count??0} bokningsrader</small></h2>

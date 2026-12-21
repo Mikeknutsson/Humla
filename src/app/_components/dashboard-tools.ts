@@ -1,6 +1,7 @@
 import {Calculator, ClipboardCheck, Database, FileSpreadsheet, FileText, PackageCheck, Recycle, Route, Scale, Truck} from 'lucide-react';
 import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
 import {featureForRequest,featureVisible} from '@/lib/hub/dashboard-features';
+import {settlementsPath} from '@/lib/kpi/settlement-partners';
 import {transportPaths as paths} from '@/lib/kpi/transport-paths';
 
 export function dashboardToolGroups(access: DashboardAccess) {
@@ -13,8 +14,8 @@ export function dashboardToolGroups(access: DashboardAccess) {
       {href:paths.document,label:'Transportdokument',description:'Skapa och skriv ut transportdokument.',icon:FileText,visible:access.documents},
       {href:paths.priceBank,label:'Prisbank',description:'Hantera priser för material och mottagning.',icon:Database,visible:access.transport},
     ]},
-    {label:'Transportadmin',icon:ClipboardCheck,links:[
-      {href:paths.settlement,label:'Avräkningskontroll',description:'Stäm av körningar mot avräkningar.',icon:ClipboardCheck,visible:access.transport},
+    {label:'Transportadministration',icon:ClipboardCheck,links:[
+      {href:settlementsPath,label:'Avräkningskontroller',description:'Stena, Björklunds grus och Flexilast.',icon:ClipboardCheck,visible:access.transport},
       {href:paths.material,label:'Materialkontroll Johanssons',description:'Kontrollera materialleveranser och priser.',icon:PackageCheck,visible:access.transport},
       {href:paths.projectActivity,label:'Projektrapport',description:'Sammanställ utförda transporter, material och NeXT-resurser per projektnummer.',icon:FileSpreadsheet,visible:access.manage&&access.read},
     ]},

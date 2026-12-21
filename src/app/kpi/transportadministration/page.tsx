@@ -1,6 +1,6 @@
 import {redirect} from 'next/navigation';
-import {settlementPath} from '@/lib/kpi/transport-paths';
+import {settlementsPath} from '@/lib/kpi/settlement-partners';
 
 export default function TransportAdministration() {
-  redirect(settlementPath);
+  redirect(settlementsPath);
 }

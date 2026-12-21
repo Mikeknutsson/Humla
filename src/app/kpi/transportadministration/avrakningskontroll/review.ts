@@ -1,7 +1,7 @@
 export const reviewLabels = {
  todo: "Att göra",
  in_progress: "Pågår",
- reviewed: "Granskad",
+ reviewed: "Godkänd manuellt",
 };
 
 export type RowReview = {
