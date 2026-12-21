@@ -7,3 +7,4 @@
 .projectBlock[data-block="rental"]{border-top-color:#087b82}
 .projectBlock h2{margin:0 0 .45rem;font-size:1.2rem}
 .projectBlock h2 small{font-size:.77rem;opacity:.78;font-weight:600;margin-left:.45rem}
+.dateSort{display:inline-flex;align-items:center;gap:.3rem;white-space:nowrap;text-decoration:underline;text-underline-offset:.2em}

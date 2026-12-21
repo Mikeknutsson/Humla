@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import {redirect} from 'next/navigation';
+import {ArrowDown,ArrowUp} from 'lucide-react';
 import {createClient} from '@/lib/supabase/server';
 import {KpiDetailShell} from '@/app/_components/kpi-detail-shell';
 import {projectNumberPattern} from '@/lib/hub/waste-report/lookup';
@@ -16,7 +17,7 @@ type ProjectRow={project_number:string;project_name:string|null;project_status:s
 type ProjectBlock={count:number;rows:ProjectRow[]};
 const pageSize=20;
 const readPage=(value?:string)=>Math.min(1000,Math.max(1,Math.floor(Number(value)||1)));
-export default async function Page({searchParams}:{searchParams:Promise<{projekt?:string;fran?:string;till?:string;sok?:string;sida?:string;uthyrningssida?:string}>}){
+export default async function Page({searchParams}:{searchParams:Promise<{projekt?:string;fran?:string;till?:string;sok?:string;sida?:string;uthyrningssida?:string;datumordning?:string}>}){
  const db=await createClient(),{data:{user}}=await db.auth.getUser();
  if(!user)redirect('/kpi/login');
  const {data:member}=await db.from('hub_tenant_members').select('tenant_id').eq('user_id',user.id).eq('status','active').limit(1).maybeSingle();
@@ -25,17 +26,21 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  const number=typeof query.projekt==='string'?query.projekt.trim():'',from=typeof query.fran==='string'?query.fran:'',to=typeof query.till==='string'?query.till:'';
  let report:ActivityData|null=null,error='';
  const search=typeof query.sok==='string'?query.sok.trim().slice(0,100):'';
+ const oldestFirst=query.datumordning==='aldsta';
+ const SortArrow=oldestFirst?ArrowUp:ArrowDown;
+ const dateSortLabel=oldestFirst?'Äldsta först':'Nyaste först';
  const pages:Record<Block,number>={contract:readPage(query.sida),rental:readPage(query.uthyrningssida)};
  let projects:Record<Block,ProjectBlock>|null=null;
  if(allowed&&member){
   const result=await db.rpc('hub_project_activity_list_v2',{
-   p_tenant:member.tenant_id,p_search:search,p_contract_page:pages.contract,p_rental_page:pages.rental,
+   p_tenant:member.tenant_id,p_search:search,p_contract_page:pages.contract,p_rental_page:pages.rental,p_oldest_first:oldestFirst,
   });
   projects=result.error?null:result.data as Record<Block,ProjectBlock>|null;
  }
- const listHref=(block?:Block,page=1)=>{
+ const listHref=(block?:Block,page?:number,oldest=oldestFirst)=>{
   const params=new URLSearchParams({sok:search,fran:from,till:to});
-  if(block){
+  if(oldest)params.set('datumordning','aldsta');
+  if(block&&page!==undefined){
    params.set('sida',String(block==='contract'?page:pages.contract));
    params.set('uthyrningssida',String(block==='rental'?page:pages.rental));
   }
@@ -72,8 +77,8 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  <Link className="secondary" href="/kpi/transportadministration/avfallsrapport">Avfallsrapport och kvitton</Link>
  </div></section></>}
  <section className={`panel ${styles.noPrint} ${styles.projectList}`}><details open={!report||undefined}><summary>Projekt i NeXT med femsiffriga nummer som börjar på 1</summary>
- <p className={styles.note}>Senaste artikelregistrering först, sedan flest artikelrader inom varje block.</p>
- <form className={styles.form}><label>Sök projektnummer eller projektnamn<input name="sok" defaultValue={search} placeholder="T.ex. Sturkö eller 12664"/></label><input type="hidden" name="fran" value={from}/><input type="hidden" name="till" value={to}/><button className="primary">Sök projekt</button>{search&&<Link className="secondary" href="?">Rensa sökning</Link>}</form>
+ <p className={styles.note}>Klicka på datumrubriken för att byta sorteringsordning. Vid samma datum visas flest artikelrader först.</p>
+ <form className={styles.form}><label>Sök projektnummer eller projektnamn<input name="sok" defaultValue={search} placeholder="T.ex. Sturkö eller 12664"/></label><input type="hidden" name="fran" value={from}/><input type="hidden" name="till" value={to}/>{oldestFirst&&<input type="hidden" name="datumordning" value="aldsta"/>}<button className="primary">Sök projekt</button>{search&&<Link className="secondary" href={oldestFirst?'?datumordning=aldsta':'?'}>Rensa sökning</Link>}</form>
  {!projects?<p role="alert">Projektregistret kunde inte hämtas.</p>:<>
   <nav className={styles.projectBlockNav} aria-label="Projektblock">
    {blocks.map(({key,label})=><a key={key} href={'#projekt-'+key}>{label} <strong>{projects[key].count.toLocaleString('sv-SE')}</strong></a>)}
@@ -83,7 +88,10 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
    return <section key={key} id={'projekt-'+key} className={styles.projectBlock} data-block={key} aria-labelledby={'projekt-rubrik-'+key}>
     <h2 id={'projekt-rubrik-'+key}>{label} <small>{count.toLocaleString('sv-SE')} projekt</small></h2>
     {!rows.length?<p>Inga projekt på den här sidan.</p>:<div className={styles.scroll}>
-     <table className={styles.table}><thead><tr><th>Projekt</th><th>Namn</th><th>Status</th><th>KST</th><th>Senast registrerat</th><th>Artikelrader</th><th></th></tr></thead><tbody>
+     <table className={styles.table}><thead><tr><th>Projekt</th><th>Namn</th><th>Status</th><th>KST</th><th scope="col" aria-sort={oldestFirst?'ascending':'descending'}><Link className={styles.dateSort}
+       href={listHref(key,undefined,!oldestFirst)} aria-label={`Senast registrerat, ${dateSortLabel.toLowerCase()}. Visa ${oldestFirst?'nyaste':'äldsta'} först`}>
+       Senast registrerat <SortArrow size={14} aria-hidden="true"/>
+      </Link></th><th>Artikelrader</th><th></th></tr></thead><tbody>
       {rows.map(row=><tr key={row.project_number}><td>{row.project_number}</td><td>{row.project_name||'—'}</td><td>{row.project_status||'—'}</td><td>{row.cost_center||'—'}</td><td>{row.last_registered_on?<time dateTime={row.last_registered_on}>{row.last_registered_on}</time>:'—'}</td><td><strong>{row.article_count.toLocaleString('sv-SE')}</strong></td><td><Link prefetch={false} href={projectHref(row.project_number)}>Öppna rapport</Link></td></tr>)}
      </tbody></table>
     </div>}
