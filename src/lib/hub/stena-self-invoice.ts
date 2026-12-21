@@ -1,5 +1,5 @@
 import {stenaPdfPayoutDate} from './stena-payout-pdf';
-type Line={booking:string;date:string;registration:string;amount:number};
+type Line={booking:string;date:string;registration:string;transportId:string;amount:number};
 const amountPattern=String.raw`-?(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d+)[.,]\d{2}`;
 const money=(s:string)=>Math.round(Number(s.replace(/[ \u00a0]/g,'').replace(',','.'))*100);
 export function parseStenaSelfInvoice(text:string,invoice:string){
@@ -8,15 +8,20 @@ export function parseStenaSelfInvoice(text:string,invoice:string){
  const paymentDate=stenaPdfPayoutDate(normalized);
  if(!paymentDate)throw Error('Entydigt utbetalningsdatum saknas.');
  const lines:Line[]=[];
- let pending:{date:string;registration:string;amount:number}|undefined;
+ let pending:{date:string;registration:string;transportId:string;amount:number}|undefined;
+ let headerRegistration='';
  for(const raw of normalized.split('\n')){
   const row=raw.trim();
-  const head=row.match(/^(\d{2}-\d{2}-\d{2})\s+([A-Z]{3}\d{2}[A-Z0-9])\s+\d{4}\s+/i);
+  if(/^[A-Z]{3}\d{2}[A-Z0-9]$/i.test(row))headerRegistration=row.toUpperCase();
+  const head=row.match(/^(\d{2}-\d{2}-\d{2})\s+([A-ZÅÄÖ0-9_-]+)\s+\d{4}\s+/i);
   if(head){
    if(pending)throw Error('Transportrad utan beställningsnummer.');
    const end=row.match(new RegExp('('+amountPattern+')\\s*$'));
    if(!end)throw Error('Transportrad utan entydigt belopp.');
-   pending={date:'20'+head[1],registration:head[2].toUpperCase(),amount:money(end[1])};
+   const transportId=head[2].toUpperCase();
+   const registration=/^[A-Z]{3}\d{2}[A-Z0-9]$/.test(transportId)?transportId:headerRegistration;
+   if(!registration)throw Error('Verifierbart dragfordon saknas i faktura.');
+   pending={date:'20'+head[1],registration,transportId,amount:money(end[1])};
   }
   const ref=row.match(/Trpbestnr\s*:\s*(\d{8})(?!\d)/i);
   if(ref){
