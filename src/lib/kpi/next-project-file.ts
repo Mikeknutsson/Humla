@@ -1,6 +1,8 @@
 import * as XLSX from 'xlsx';
 import { isNextArticleResourceExport } from './next-article-file';
 
+import { resolveNextProjectCostCenter } from './next-project-mapping';
+
 const columns = {
   project_number:['Projektnr','Projektnummer'],
   project_name:['Projektnamn'],
@@ -36,11 +38,12 @@ export function readNextProjectFile(bytes:Uint8Array){
         return [];
       }
       if(seen.has(project.project_number))throw Error(`Rad ${excelRow} har ett projektnummer som redan finns i filen.`);
-      if(project.cost_center&&!/^\d{1,8}$/.test(project.cost_center)){
-        invalidCostCenterRows.push(excelRow);
-        project.cost_center='';
-        project.cost_center_name='';
-      }
+      const mapped=resolveNextProjectCostCenter(project.cost_center,project.cost_center_name);
+      if(mapped.status==='unmapped')invalidCostCenterRows.push(excelRow);
+      project.cost_center=mapped.code;
+      project.cost_center_name=mapped.name;
+      project.source_cost_center=mapped.source;
+      project.cost_center_status=mapped.status;
       seen.add(project.project_number);
       return [project];
     });
@@ -50,3 +53,17 @@ export function readNextProjectFile(bytes:Uint8Array){
   }
   throw Error('Inget blad med Projektnr och Projektnamn hittades.');
 }
+
+export function nextProjectImportPreview({projects,invalidCostCenterRows,incompleteProjectRows}:ReturnType<typeof readNextProjectFile>){
+  const summarize=(rows:number[])=>({count:rows.length,rows:rows.slice(0,10)});
+  const groups=new Map<string,{code:string;name:string;source:string;count:number}>();
+  for(const p of projects){
+    const key=p.cost_center||`unknown:${p.source_cost_center}`;
+    const group=groups.get(key);
+    if(group)group.count++;
+    else groups.set(key,{code:p.cost_center,name:p.cost_center_name,source:p.cost_center?'':p.source_cost_center,count:1});
+  }
+  return {rows:projects.length,preview:projects.slice(0,5),mapping:[...groups.values()].sort((a,b)=>(a.code||'zzz').localeCompare(b.code||'zzz')||b.count-a.count),
+    warnings:{costCenter:summarize(invalidCostCenterRows),incomplete:summarize(incompleteProjectRows)}};
+}
+export type NextProjectPreview=ReturnType<typeof nextProjectImportPreview>;
