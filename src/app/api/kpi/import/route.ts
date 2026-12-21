@@ -35,6 +35,33 @@ export async function POST(request: Request) {
   let batchId: string | null = null;
   try {
     const formData = await request.formData();
+    const retryBatch=formData.get('retryWorkifyBatch');
+    if(retryBatch!==null){
+      if(typeof retryBatch!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(retryBatch)){
+        return Response.json({error:'Ogiltig import att återuppta.'},{status:400});
+      }
+      const {data:previous,error:lookupError}=await supabase.from('kpi_import_batches')
+        .select('file_name,file_type,storage_path,column_mapping,provenance')
+        .eq('tenant_id',member.tenant_id).eq('id',retryBatch).eq('status','failed').eq('data_kind','revenue').maybeSingle();
+      if(lookupError||!previous?.storage_path||!previous.file_name.toLowerCase().startsWith('workify')){
+        return Response.json({error:'Hittade ingen sparad, avbruten Workify-import.'},{status:404});
+      }
+      const {count,error:rowsError}=await supabase.from('kpi_import_rows').select('id',{count:'exact',head:true})
+        .eq('tenant_id',member.tenant_id).eq('batch_id',retryBatch);
+      if(rowsError||count!==0)return Response.json({error:'Den tidigare importen behöver granskas innan den kan återupptas.'},{status:409});
+      const {data:original,error:downloadError}=await supabase.storage.from('kpi-imports').download(previous.storage_path);
+      if(downloadError||!original)return Response.json({error:'Den sparade Workify-filen kunde inte hämtas.'},{status:503});
+      formData.set('file',new File([original],previous.file_name,{type:previous.file_type??original.type}));
+      formData.set('dataKind','revenue');
+      formData.set('mapping',JSON.stringify(previous.column_mapping??{}));
+      formData.delete('workifySourceDate');
+      formData.delete('workifyComplete');
+      const originalSourceDate=previous.provenance?.verified_workify_source_date;
+      if(typeof originalSourceDate==='string'){
+        formData.set('workifySourceDate',originalSourceDate);
+        formData.set('workifyComplete','true');
+      }
+    }
     const file = formData.get("file");
     const kind = String(formData.get("dataKind") ?? "") as DataKind;
     if (!(file instanceof File)) return Response.json({ error: "Ingen fil valdes." }, { status: 400 });
@@ -51,6 +78,7 @@ export async function POST(request: Request) {
     if(isNextProjectOverview(table.headers))return Response.json({error:'Importera Projektöversikt under Projekt från NeXT.'},{status:422});
     if(isNextArticleResourceExport(table.headers))return Response.json({error:'Importera resursuppföljningen under Artiklar från NeXT.'},{status:422});
     const workifySnapshot = kind === "revenue" && isWorkify(table);
+    if(retryBatch!==null&&!workifySnapshot)return Response.json({error:'Den sparade filen kunde inte identifieras som en Workify-export.'},{status:422});
     const verifiedSourceDate = formData.get("workifySourceDate");
     const completeSnapshot = formData.get("workifyComplete") === "true";
     if (workifySnapshot && completeSnapshot && (typeof verifiedSourceDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(verifiedSourceDate))) {
