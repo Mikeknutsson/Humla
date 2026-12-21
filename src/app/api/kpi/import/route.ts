@@ -207,7 +207,9 @@ export async function POST(request: Request) {
     });
     if (batchError?.code === "23505") {
       if(nextRevenue || (kind==='revenue'&&isWorkify(table))){
-        const {data:previous}=await supabase.from('kpi_import_batches').select('id,status,provenance').eq('tenant_id',member.tenant_id).eq('data_kind',storedKind).eq('file_hash',fileHash).maybeSingle();
+        // Match the partial unique index: failed attempts keep their originals for audit but do not own the active file identity.
+        const {data:previous,error:previousError}=await supabase.from('kpi_import_batches').select('id,status,provenance').eq('tenant_id',member.tenant_id).eq('data_kind',storedKind).eq('file_hash',fileHash).neq('status','failed').maybeSingle();
+        if(previousError)throw previousError;
         if(previous&&workifySnapshot&&completeSnapshot&&['completed','needs_review'].includes(previous.status)){
           const {data:verified,error:verificationError}=await supabase.rpc('hub_kpi_verify_existing_workify_batch_v1',{p_tenant_id:member.tenant_id,p_batch_id:previous.id,p_rows:normalized,p_source_date:verifiedSourceDate});
           if(verificationError)return Response.json({error:verificationError.message},{status:422});
