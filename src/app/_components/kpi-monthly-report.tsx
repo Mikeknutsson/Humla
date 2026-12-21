@@ -117,7 +117,7 @@ export function KpiMonthlyReport({query}:{query:string}){
   const controller=new AbortController();
   const fetchPart=async(part:'current'|'previous')=>{
    const response=await fetch('/api/kpi/monthly-report?'+reportQuery+'&part='+part,{
-    signal:AbortSignal.any([controller.signal,AbortSignal.timeout(55000)]),cache:'no-store',
+    signal:AbortSignal.any([controller.signal,AbortSignal.timeout(75000)]),cache:'no-store',
    });
    const data=await response.json();
    if(!response.ok)throw Error(data.error);
