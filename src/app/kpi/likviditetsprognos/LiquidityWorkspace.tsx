@@ -3,8 +3,8 @@ import {useMemo,useState} from 'react';
 import {createClient} from '@/lib/supabase/client';
 import Link from 'next/link';
 const labels={
- customer_construction:'Kundinbetalningar – Entreprenad, Maskin, Skåne',customer_transport:'Kundinbetalningar – Transport, Sortergården',customer_other:'Kundinbetalningar – Övrigt',overdue:'Kundfordringar över en månad',other_in:'Övriga inbetalningar / bidrag',
- supplier_construction:'Leverantörer – Entreprenad, Maskin, Skåne',supplier_transport:'Leverantörer – Transport, Sortergården, Verkstad, Fastighet',supplier_other:'Leverantörer – Övrigt',wages:'Löner',payroll_tax:'Arbetsgivaravgifter och skatt',vat:'Moms',pending:'Under betalning',investment:'Kontantinsatser',loans:'Autogiro / lån',other_cost:'Övriga kostnader'
+ customer_construction:'Kundinbetalningar – Entreprenad, Maskin, Skåne',customer_transport:'Kundinbetalningar – Transport, Sortergården',customer_other:'Kundinbetalningar – Övrigt',overdue:'Kundfordringar över en månad',other_in:'Övriga inbetalningar / ej uppdelade',
+ supplier_construction:'Leverantörer – Entreprenad, Maskin, Skåne',supplier_transport:'Leverantörer – Transport, Sortergården, Verkstad, Fastighet',supplier_other:'Leverantörer – Övrigt / ej uppdelat',wages:'Löner',payroll_tax:'Arbetsgivaravgifter och skatt',vat:'Moms',pending:'Under betalning',investment:'Kontantinsatser',loans:'Autogiro / lån',other_cost:'Övriga kostnader'
 } as const;
 type Key=keyof typeof labels;
 type Version={id:string;week_start:string;kind:'forecast'|'confirmed'|'outcome';amounts:Partial<Record<Key,number>>;opening_balance:number|null;credit_limit:number|null;source:string;created_at:string};
@@ -21,6 +21,13 @@ export default function LiquidityWorkspace({tenant,today,initial}:{tenant:string
  const latest=(date:string,k:Version['kind'])=>versions.filter(v=>v.week_start===date&&v.kind===k).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0];
  const weeks=Array.from({length:13},(_,i)=>{const date=shift(start,i*7),forecast=latest(date,'forecast'),confirmed=latest(date,'confirmed'),outcome=latest(date,'outcome');return {date,i,forecast,confirmed,outcome,v:outcome??confirmed??forecast};});
  let running:number|null=null,activeCredit:number|null=null;
+ const priorDates=Array.from(new Set(versions.map(v=>v.week_start))).filter(d=>d<start).sort();
+ let lastDate:string|null=null;
+ for(const d of priorDates){const v=latest(d,'outcome')??latest(d,'confirmed')??latest(d,'forecast');if(!v)continue;
+  if(lastDate&&shift(lastDate,7)!==d)running=null;
+  const balance=v.opening_balance??running;running=balance===null?null:balance+sum(v.amounts,income)+sum(v.amounts,costs);activeCredit=v.credit_limit??activeCredit;lastDate=d;
+ }
+ if(lastDate&&shift(lastDate,7)!==start)running=null;
  const columns=weeks.map(w=>{const v=w.v;const openingBalance=v?.opening_balance??running;const a=v?.amounts;const totalIn=a?sum(a,income):null,totalOut=a?sum(a,costs):null;const closing=openingBalance!==null&&totalIn!==null&&totalOut!==null?openingBalance+totalIn+totalOut:null;running=closing;activeCredit=v?.credit_limit??activeCredit;return {...w,openingBalance,totalIn,totalOut,closing,limit:activeCredit,headroom:closing!==null&&activeCredit!==null?closing+activeCredit:null};});
  const ratings=useMemo(()=>Array.from(new Set(versions.filter(v=>v.kind==='outcome').map(v=>v.week_start))).sort().reverse().flatMap(date=>{
   const actual=latest(date,'outcome');const candidates=versions.filter(v=>v.week_start===date&&v.kind==='forecast'&&v.created_at.slice(0,10)<date).sort((a,b)=>a.created_at.localeCompare(b.created_at));const forecast=candidates.filter(v=>v.created_at.slice(0,10)<=shift(date,-28)).at(-1)??candidates[0];if(!actual||!forecast)return [];
@@ -29,17 +36,17 @@ export default function LiquidityWorkspace({tenant,today,initial}:{tenant:string
   return [{date,forecast,actual,score:gross?Math.max(0,100*(1-deviation/gross)):null,deviation,net:actualIn+actualOut-predIn-predOut}];
  }),[versions]);
  const mean=ratings.filter(r=>r.score!==null);const rating=mean.length?mean.reduce((n,r)=>n+(r.score??0),0)/mean.length:null;
- function edit(date:string,k:Version['kind']){const v=latest(date,k)??latest(date,'forecast');setSelected(date);setKind(k);setAmounts(v?.amounts??{});setOpening(v?.opening_balance==null?'':String(v.opening_balance));setCredit(v?.credit_limit==null?'':String(v.credit_limit));setSource(k==='confirmed'?'Fakturerat underlag – manuellt bekräftat':k==='outcome'?'Verifierat veckoutfall':'Manuell prognos');setError('');setNotice('');}
- async function save(){if(!selected)return;setBusy(true);setError('');try{
+ function edit(date:string,k:Version['kind']){const v=latest(date,k);setSelected(date);setKind(k);setAmounts(v?.amounts??{});setOpening(v?.opening_balance==null?'':String(v.opening_balance));setCredit(v?.credit_limit==null?'':String(v.credit_limit));setSource(k==='confirmed'?'Fakturerat underlag – manuellt bekräftat':k==='outcome'?'Verifierat veckoutfall':'Manuell prognos');setError('');setNotice('');}
+ async function save(){if(!selected)return;if(kind!=='forecast'&&keys.some(k=>amounts[k]===undefined)){setError('Ange varje kontrollerad post, även noll, innan underlaget markeras som fakturerat eller utfall.');return;}setBusy(true);setError('');try{
   const {error}=await createClient().rpc('hub_liquidity_save_week',{p_tenant:tenant,p_week:selected,p_kind:kind,p_amounts:amounts,p_opening:opening===''?null:Number(opening),p_credit:credit===''?null:Number(credit),p_source:source.trim()});if(error)throw Error(error.message);
   const result=await createClient().rpc('hub_liquidity_weeks',{p_tenant:tenant});if(result.error)throw Error('Sparat, men kunde inte uppdatera vyn.');setVersions(result.data??[]);setNotice('Veckan sparades. Tidigare prognoser finns kvar.');setSelected(null);
  }catch(e){setError(e instanceof Error?e.message:'Kunde inte spara');}finally{setBusy(false);}}
  return <div className="content" style={{maxWidth:1800,margin:'auto'}}>
  <section className="overview-hero"><div><h2>Rullande likviditet</h2><p>Vecka 1–4: fakturerat underlag. Vecka 5–13: prognos. Faktiskt utfall registreras separat för träffsäkerhet.</p></div><Link className="secondary" href="/kpi/betalningsprognos">Betalningsprognos</Link></section>
- <div className="metrics-grid"><article className="metric-card"><span>Veckor med bekräftat fakturaunderlag</span><strong>{columns.slice(0,4).filter(w=>w.confirmed||w.outcome).length} / 4</strong></article><article className="metric-card"><span>Lägsta kreditutrymme</span><strong>{format(columns.every(w=>w.headroom!==null)?Math.min(...columns.map(w=>w.headroom!)):null)} kr</strong></article><article className="metric-card"><span>Träffsäkerhet</span><strong>{rating===null?'Ej mätbar':Math.round(rating)+' %'}</strong><small>{mean.length} jämförda veckor</small></article></div>
+ <div className="metrics-grid"><article className="metric-card"><span>Veckor med bekräftat fakturaunderlag</span><strong>{columns.slice(0,4).filter(w=>w.confirmed||w.outcome).length} / 4</strong></article><article className="metric-card"><span>Lägsta beräknade kreditutrymme</span><strong>{format(columns.every(w=>w.headroom!==null)?Math.min(...columns.map(w=>w.headroom!)):null)} kr</strong></article><article className="metric-card"><span>Träffsäkerhet</span><strong>{rating===null?'Ej mätbar':Math.round(rating)+' %'}</strong><small>{mean.length} jämförda veckor</small></article></div>
  <p>Fortnox-reskontra är ännu inte verifierat synkad. Importerade prognosvärden är inte faktiska betalningar; bekräfta de första fyra veckornas fakturaunderlag när det finns.</p>
  <section className="panel"><div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}><button className="secondary" onClick={()=>setOffset(o=>o-1)}>← Föregående</button><button className="secondary" onClick={()=>setOffset(0)}>Aktuell period</button><button className="secondary" onClick={()=>setOffset(o=>o+1)}>Nästa →</button><strong>{start} – {shift(start,90)}</strong></div>
- <div style={{overflowX:'auto',marginTop:16}}><table className="data-table" style={{minWidth:1700}}><thead><tr><th>Rad / vecka</th>{columns.map(w=><th key={w.date} style={{background:w.i<4?'#dbeafe':'#fef3c7',color:'#172554'}}>V{weekNumber(w.date)}<br/><small>{w.date.slice(5)}</small><br/><small>{w.outcome?'Utfall':w.confirmed?'Fakturerat':w.i<4?'Obekräftat':'Prognos'}</small></th>)}</tr></thead><tbody>
+ <div style={{overflowX:'auto',marginTop:16}}><table className="data-table" style={{minWidth:1700}}><thead><tr><th>Rad / vecka</th>{columns.map(w=><th key={w.date} style={{background:w.i<4?'#dbeafe':'#fef3c7',color:'#172554'}}>V{weekNumber(w.date)}<br/><small>{w.date.slice(5)}</small><br/><small title={w.v?.source}>{w.outcome?'Utfall':w.confirmed?'Fakturerat':w.i<4?'Obekräftat':'Prognos'}</small></th>)}</tr></thead><tbody>
  <tr><th>Ingående saldo</th>{columns.map(w=><td key={w.date}>{format(w.openingBalance)}</td>)}</tr>
  {income.map(k=><tr key={k}><th>{labels[k]}</th>{columns.map(w=><td key={w.date}>{format(w.v?.amounts[k])}</td>)}</tr>)}
  <tr><th>Summa inbetalningar</th>{columns.map(w=><td key={w.date}><strong>{format(w.totalIn)}</strong></td>)}</tr>

@@ -65,7 +65,7 @@ export async function POST(req:Request){
    if(payouts.error)throw new ForecastSourceError('Stenas utbetalningsdatum kunde inte hämtas.');
    const data=snapshot.source;
    const dates=payouts.data as Record<string,string>;
-   const rows=data.rows.map(row=>row.source==='Stena portal'&&row.amountStatus==='settled'&&row.reference&&dates[row.reference]
+   const rows=data.rows.map(row=>row.source==='Stena portal'&&row.reference&&dates[row.reference]
     ? {...row,scheduledPayoutDate:dates[row.reference]} : row);
    const forecast=outcomeForecast({...data,rows,periodReviews:validatePeriodReviews(data.rows,reviews.data.reviews),reviewBasis:periodReviewBasis(data.rows,body.asOf)},body.asOf,body.supplierDays??30,body.periodOffset??0,snapshot.payroll);
    return Response.json({...forecast,automatic:{...forecast.automatic,sourceFetchedAt:snapshot.fetchedAt,sourceReused:snapshot.reused}},{headers:{'Cache-Control':'no-store'}});
