@@ -1,0 +1,58 @@
+.panel { color:#142942; }
+.header h2 { margin:0; font-size:clamp(1.35rem, 2.4vw, 1.8rem); font-weight:820; letter-spacing:-.025em; }
+.header p { margin:.35rem 0 1rem; color:#48627a; font-size:.9rem; }
+.totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.65rem; }
+.totals button { display:grid; text-align:left; color:#203b58; background:#f1f6fc; border:1px solid #ccdbea; border-left:4px solid #547da3; border-radius:.6rem; padding:.7rem .85rem; gap:.3rem; font-size:.85rem; font-weight:700; cursor:pointer; }
+.totals button strong { font-size:1.55rem; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; }
+.totals button[data-view="remaining"] { color:#854000; background:#fff6e6; border-left-color:#b36012; }
+.totals button[data-view="done"] { color:#14563a; background:#ecf8f0; border-left-color:#238756; }
+.totals button[aria-pressed="true"] { outline:2px solid currentColor; outline-offset:-2px; }
+.filters { display:flex; flex-wrap:wrap; gap:.8rem; margin:.9rem 0 .45rem; }
+.filters label,.editor label { display:grid; gap:.3rem; font-size:.82rem; font-weight:700; min-width:min(100%,14rem); }
+.feedback { color:#14563a; margin:.45rem 0; font-size:.85rem; font-weight:700; }
+.feedback:empty { display:none; }
+.week { border:1px solid #d8e3ee; border-left:4px solid #b87b2a; border-radius:.6rem; margin-top:.65rem; overflow:hidden; }
+.week[data-complete="true"] { border-left-color:#258354; }
+.weekHeading { display:flex; align-items:center; gap:.65rem; flex-wrap:wrap; padding:.75rem .85rem; cursor:pointer; list-style:none; background:#eff5fb; }
+.weekHeading::-webkit-details-marker { display:none; }
+.weekHeading > svg { transform:rotate(-90deg); }
+.week[open] .weekHeading > svg { transform:none; }
+.weekHeading strong { display:block; font-size:1.12rem; font-weight:820; }
+.weekHeading small,.detail { display:block; font-size:.75rem; color:#465f77; overflow-wrap:anywhere; }
+.weekCounts { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin-left:auto; }
+.weekCounts b,.badge { display:inline-block; padding:.22rem .48rem; border-radius:.4rem; font-size:.76rem; font-weight:750; line-height:1.25; }
+.weekHeading progress { width:5rem; height:.5rem; accent-color:#208351; }
+.panel [data-tone="approved"],.panel [data-tone="matched"] { color:#14563a; background:#dcf4e5; }
+.panel [data-tone="automatic"] { color:#165c5a; background:#dff5f1; }
+.panel [data-tone="remaining"],.panel [data-tone="review"],.panel [data-tone="changed"],.panel [data-tone="no_workify"] { color:#854000; background:#fff0d4; }
+.panel [data-tone="missing"] { color:#991b1b; background:#fee8e8; }
+.panel [data-tone="outside"],.panel [data-tone="waiting"],.panel [data-tone="progress"] { color:#1e5078; background:#e5f1fd; }
+.scroll { overflow-x:auto; }
+.table { width:100%; min-width:940px; border-collapse:collapse; font-size:.85rem; }
+.table thead { background:#e6eef7; color:#274560; }
+.table td,.table th { padding:.48rem .6rem; text-align:left; border-bottom:1px solid #e2ebf3; }
+.table thead th { white-space:nowrap; font-size:.78rem; font-weight:780; }
+.table thead th[data-number="true"],.table .amount { text-align:right; }
+.table thead button,.edit { display:inline-flex; align-items:center; gap:.3rem; padding:.2rem .15rem; background:none; border:0; border-radius:.2rem; font:inherit; color:inherit; cursor:pointer; }
+.table thead th[aria-sort] { background:#d3e4f4; color:#102d4b; }
+.table tbody tr:nth-child(even) { background:#f7fafc; }
+.table tbody tr:hover { background:#edf5fc; }
+.table .edit { color:#194c77; font-weight:750; white-space:nowrap; }
+.amount,.date { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.amount { font-weight:750; }
+.detail { margin-top:.22rem; max-width:22ch; }
+.editorCell { padding:.85rem!important; background:#eff6fc; }
+.editor { position:sticky; left:.85rem; width:min(100%, 55rem); }
+.editor p { margin:0 0 .6rem; font-size:.85rem; }
+.editorFields { display:flex; flex-wrap:wrap; gap:.6rem; }
+.editorFields label:last-child { flex:1; }
+.editorButtons,.pager { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem; margin-top:.65rem; }
+.approve { display:inline-flex; align-items:center; gap:.35rem; color:#fff; background:#166443; font-weight:750; }
+.error { color:#991b1b; }
+.empty { padding:.8rem; background:#f1f6fc; border-radius:.5rem; }
+@media (max-width:680px) {
+ .totals { gap:.4rem; }
+ .totals button { padding:.6rem .45rem; }
+ .totals button span { font-size:.75rem; }
+ .weekCounts { margin-left:0; }
+}
