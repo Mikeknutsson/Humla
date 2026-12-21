@@ -139,3 +139,9 @@
 .orderRow[open]>summary strong:before {content:"⌄ ";}
 .orderRow>summary [data-issue=true] {color:#b45309;font-weight:600;}
 @media(max-width:850px){.periodSummary{grid-template-columns:1fr;}.bucket>summary:has(.bucketDate){grid-template-columns:minmax(0,1fr) auto;}.bucketDate{grid-row:2;}.bucketAmount{text-align:left;}}
+
+.issuePanel { padding:1rem; border:1px solid var(--line); border-radius:12px; }
+.issuePanel h2 { margin-top:0; }
+.issueSource { display:block; margin-top:.2rem; color:var(--muted); }
+.copyOrder { appearance:none; padding:.15rem .3rem; border:0; background:transparent; color:inherit; font:inherit; font-weight:700; text-decoration:underline; text-underline-offset:.2em; cursor:pointer; }
+.copyOrder:focus-visible { outline:2px solid currentColor; outline-offset:2px; }

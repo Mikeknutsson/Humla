@@ -91,6 +91,8 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
  const isInvoice = tab === "invoices";
  const isPeriod = tab === "period";
  const initialInvoice=typeof params.invoice==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.invoice)?params.invoice:undefined;
+ const focus=tab==="all"&&typeof params.focus==="string"?params.focus.slice(0,200):undefined;
+ const initialBooking=typeof params.booking==="string"?params.booking.trim().slice(0,100):"";
  const review = tab === "queue";
  const isImport = tab === "imports";
 
@@ -110,7 +112,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
 
  const [summary, imports, mail, pdfInvoices, buckets] = await Promise.all([
   isImport || isInvoice || isPeriod ? null : db.rpc("hub_stena_settlement_workspace_search", {
-   p_tenant: member.tenant_id, p_month: month + "-01", p_page: page, p_only_review: review, p_search: search,
+   p_tenant: member.tenant_id, p_month: month + "-01", p_page: page, p_only_review: review, p_search: search, p_exact_id: focus,
   }),
   isImport ? db.rpc("hub_kpi_import_history",{t:member.tenant_id,p_kind:"stena",p_page:0}) : null,
   isImport && (member.role === "owner" || transportOnly) ? db.from("hub_gmail_attachments").select("id,filename,sender,subject,received_at,document_id")
@@ -146,7 +148,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
     {!transportOnly && <Link className="secondary" href="/kpi/betalningsprognos">Betalningsprognos</Link>}
    </section>}
    {isPeriod&&(buckets?.error||!buckets?.data?<p role="alert">Periodöversikten kunde inte hämtas. Ladda om sidan.</p>:<PeriodWorkspace key={month} data={buckets.data as PeriodBuckets} month={month}/>)}
-   {isInvoice && (pdfInvoices?.error ? <p role="alert">Självfakturorna kunde inte hämtas. Ladda om sidan.</p> : <InvoiceWorkspace initial={pdfInvoices?.data??[]} tenant={member.tenant_id} initialInvoice={initialInvoice}/>)}
+   {isInvoice && (pdfInvoices?.error ? <p role="alert">Självfakturorna kunde inte hämtas. Ladda om sidan.</p> : <InvoiceWorkspace initial={pdfInvoices?.data??[]} tenant={member.tenant_id} initialInvoice={initialInvoice} initialBooking={initialBooking}/>)}
    {summary?.error && <p role="alert">Underlaget kunde inte hämtas. Försök igen.</p>}
    {report && <>
     {report.report_available ? <p>Workify följer den senast publicerade KPI-beräkningen. Nya Excelunderlag visas så snart de har importerats.</p> :
@@ -171,8 +173,9 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
    </>}
   {report && <section className="panel weekly-panel">
    <h2>{review ? "Workify att följa upp" : "Alla bokningar"} {search && <small> · {report.filtered_count} träffar</small>}</h2>
+   {focus&&<p><Link className="secondary" prefetch={false} href={base+"?"+new URLSearchParams({month,tab:"all"})}>Visa alla bokningar i perioden</Link></p>}
    {review&&<p>Beloppsskillnader från 200 kr visas först. Därefter kommer Workify-rader som behöver matchas eller saknar belopp i Historik.</p>}
-   {report.rows.length ? <div className={styles.rows}>{report.rows.map(row => <details key={row.id} className={styles.row} data-status={row.awaiting_settlement ? "open" : row.review_reason??row.status}>
+   {report.rows.length ? <div className={styles.rows}>{report.rows.map(row => <details key={row.id} open={focus===row.id||Boolean(search&&report.rows.length===1)||undefined} className={styles.row} data-status={row.awaiting_settlement ? "open" : row.review_reason??row.status}>
     <summary>
      <strong>{row.registration || "Regnummer saknas"}</strong><time dateTime={row.date}>{row.date}</time>
      <span>{row.booking || "Bokningsnummer saknas"}</span>{!!row.workify_orders?.length&&<span>Workify {row.workify_orders.join(", ")}</span>}<span className={styles.status}>{row.awaiting_settlement ? "Finns i Historik · inväntar avräkningsunderlag" : row.review_reason ? queueLabels[row.review_reason] : statuses[row.status]}</span>

@@ -1,5 +1,5 @@
 "use client";
-import {useState,useMemo,useEffect,useRef} from "react";
+import {useState,useMemo,useEffect,useRef,useCallback} from "react";
 import Link from "next/link";
 import {settlementPath} from "@/lib/kpi/transport-paths";
 import {createClient} from "@/lib/supabase/client";
@@ -27,7 +27,7 @@ function belongs(r:Invoice,f:string){
   default:return true;
  }
 }
-export default function InvoiceWorkspace({initial,tenant,initialInvoice}:{initial:Invoice[];tenant:string;initialInvoice?:string}){
+export default function InvoiceWorkspace({initial,tenant,initialInvoice,initialBooking}:{initial:Invoice[];tenant:string;initialInvoice?:string;initialBooking?:string}){
  const [rows,setRows]=useState(initial);
  const [filter,setFilter]=useState(initialInvoice?"all":"review");
  const [query,setQuery]=useState("");
@@ -40,6 +40,7 @@ export default function InvoiceWorkspace({initial,tenant,initialInvoice}:{initia
  const [state,setState]=useState("todo");
  const [note,setNote]=useState("");
  const [onlyIssues,setOnlyIssues]=useState(true);
+ const [lineQuery,setLineQuery]=useState(initialBooking??"");
  const [refreshing,setRefreshing]=useState(false);
  const detailRef=useRef<HTMLElement>(null);
  const listRef=useRef<HTMLElement>(null);
@@ -47,24 +48,30 @@ export default function InvoiceWorkspace({initial,tenant,initialInvoice}:{initia
  const counts=useMemo(()=>Object.fromEntries(filters.map(([f])=>[f,rows.filter(r=>belongs(r,f)).length])),[rows]);
  const found=useMemo(()=>rows.filter(r=>belongs(r,filter)&&[r.filename,r.payment_date,r.received_at,...(r.registrations??[]),...(r.booking_numbers??[])].join(" ").toLowerCase().includes(query.trim().toLowerCase())),[rows,filter,query]);
  const pageSize=25;
- useEffect(()=>{if(initialInvoice&&initial.some(i=>i.id===initialInvoice)){setFilter("all");void open(initialInvoice);}},[initialInvoice]);
- async function open(id:string){
+ const open=useCallback(async (id:string,booking="")=>{
   setLoading(id);setMessage("");setSelected(null);
   try{
    const {data,error}=await createClient().rpc("hub_stena_invoice_workspace",{p_tenant:tenant,p_invoice:id});
    if(error||!data?.[0])throw Error("Fakturan kunde inte hämtas.");
    const r=data[0] as Invoice;
-   setSelected(r);setState(r.review_state);setNote(r.note??"");setOnlyIssues(r.cleared!==r.bookings);
+   setSelected(r);setState(r.review_state);setNote(r.note??"");setOnlyIssues(!booking&&r.cleared!==r.bookings);setLineQuery(booking);
    setRows(prev=>prev.map(x=>x.id===r.id?{...r,lines:null}:x));
   }catch(e){setMessage(e instanceof Error?e.message:"Fakturan kunde inte hämtas.");}finally{setLoading("");}
- }
+ },[tenant]);
+ const canOpenInitial=Boolean(initialInvoice&&initial.some(i=>i.id===initialInvoice));
+ useEffect(()=>{
+  if(!initialInvoice||!canOpenInitial)return;
+  let cancelled=false;
+  void Promise.resolve().then(()=>{if(!cancelled)void open(initialInvoice,initialBooking);});
+  return()=>{cancelled=true;};
+ },[initialInvoice,initialBooking,canOpenInitial,open]);
  async function refresh(){
   setRefreshing(true);setMessage("");
   try{
    const {data,error}=await createClient().rpc("hub_stena_invoice_workspace",{p_tenant:tenant});
    if(error||!Array.isArray(data))throw Error("Kunde inte uppdatera fakturorna.");
    setRows(data);setPage(0);
-   if(selected)await open(selected.id);
+   if(selected)await open(selected.id,lineQuery);
   }catch(e){setMessage(e instanceof Error?e.message:"Kunde inte uppdatera fakturorna.");}finally{setRefreshing(false);}
  }
  async function download(r:Invoice){
@@ -84,12 +91,14 @@ export default function InvoiceWorkspace({initial,tenant,initialInvoice}:{initia
   try{
    const {error}=await createClient().rpc("hub_save_stena_invoice_review",{p_tenant:tenant,p_invoice:selected.id,p_fingerprint:selected.fingerprint,p_revision:selected.revision,p_state:state,p_note:note.trim()});
    if(error)throw Error(error.code==="40001"?"Underlaget har ändrats. Öppna fakturan igen innan du sparar.":"Anteckningen kunde inte sparas.");
-   await open(selected.id);
+   await open(selected.id,lineQuery);
    setMessage("Uppföljningen är sparad.");
    setPage(0);
   }catch(e){setMessage(e instanceof Error?e.message:"Anteckningen kunde inte sparas.");}finally{setSaving(false);}
  }
- const shown=selected?.lines?.filter(l=>!onlyIssues||l.status!=="complete")??[];
+ const searchLine=lineQuery.trim().toLowerCase();
+ const shown=selected?.lines?.filter(l=>(!onlyIssues||l.status!=="complete")&&
+  [l.booking,l.registration,l.date,...(l.workify_orders??[])].join(" ").toLowerCase().includes(searchLine))??[];
  return <>
   <section className={styles.invoiceStats} aria-label="Fakturastatus">
    {[["review","Att granska"],["waiting","Inväntar underlag"],["complete","Klara"],["pending","Bearbetas"]].map(([f,label])=><button type="button" className={styles.stat} data-tone={f} key={f} onClick={()=>{setFilter(f);setPage(0);setSelected(null);}}><span>{label}</span><strong>{counts[f]}</strong></button>)}
@@ -109,8 +118,9 @@ export default function InvoiceWorkspace({initial,tenant,initialInvoice}:{initia
    <div className={styles.invoiceInfo}><span className={styles.invoiceBadge} data-tone={selected.status}>{statusLabel[selected.status]}</span><strong>{money(selected.net_amount)}</strong><span>Betaldatum: {date(selected.payment_date)}</span><span>{selected.cleared} av {selected.bookings} avstämda</span></div>
    {selected.error&&<p role="alert">{selected.error}</p>}
    {selected.changed_since_review&&<p role="alert">Underlaget har ändrats sedan senaste uppföljningen. Kontrollera på nytt.</p>}
+   <div className={styles.invoiceToolbar}><label>Sök i fakturan<input type="search" value={lineQuery} onChange={e=>setLineQuery(e.target.value)} placeholder="Bokning, Workify-order eller regnummer"/></label>{lineQuery&&<button className="secondary" type="button" onClick={()=>setLineQuery("")}>Rensa sökning</button>}</div>
    <label className={styles.check}><input type="checkbox" checked={onlyIssues} onChange={e=>setOnlyIssues(e.target.checked)}/> Visa bara bokningar som inte är klara</label>
-   {shown.length?<div className="table-wrap"><table className={"data-table "+styles.invoiceTable}><thead><tr><th>Datum</th><th>Bokning</th><th>Workify-order</th><th>Fordon</th><th>PDF</th><th>Stena portal</th><th>Workify</th><th>Workify − PDF</th><th>Kontroll</th></tr></thead><tbody>{shown.map((l,i)=><tr key={i}><td>{l.date}</td><td><Link href={settlementPath+"?"+new URLSearchParams({tab:"all",month:l.date.slice(0,7),q:l.booking})}>{l.booking}</Link></td><td>{l.workify_orders?.join(", ")||"–"}</td><td>{l.registration}</td><td>{money(l.amount)}</td><td>{money(l.portal_amount)}</td><td>{money(l.workify_amount)}</td><td className={styles.numeric} data-difference={l.difference!=null&&Math.abs(l.difference)>=200}>{money(l.difference)}</td><td><span className={styles.invoiceBadge} data-tone={l.status}>{lineLabel[l.status]}</span></td></tr>)}</tbody></table></div>:<p>{selected.bookings?"Inga bokningar med avvikelse eller saknad matchning i urvalet.":"Inga bokningar har kunnat läsas från PDF-filen ännu."}</p>}
+   {shown.length?<div className="table-wrap"><table className={"data-table "+styles.invoiceTable}><thead><tr><th>Datum</th><th>Bokning</th><th>Workify-order</th><th>Fordon</th><th>PDF</th><th>Stena portal</th><th>Workify</th><th>Workify − PDF</th><th>Kontroll</th></tr></thead><tbody>{shown.map((l,i)=><tr key={i}><td>{l.date}</td><td><Link href={settlementPath+"?"+new URLSearchParams({tab:"all",month:l.date.slice(0,7),q:l.booking})}>{l.booking}</Link></td><td>{l.workify_orders?.join(", ")||"–"}</td><td>{l.registration}</td><td>{money(l.amount)}</td><td>{money(l.portal_amount)}</td><td>{money(l.workify_amount)}</td><td className={styles.numeric} data-difference={l.difference!=null&&Math.abs(l.difference)>=200}>{money(l.difference)}</td><td><span className={styles.invoiceBadge} data-tone={l.status}>{lineLabel[l.status]}</span></td></tr>)}</tbody></table></div>:<p>{selected.bookings?"Inga bokningar i urvalet.":"Inga bokningar har kunnat läsas från PDF-filen ännu."}</p>}
    <form className={styles.invoiceReview} onSubmit={e=>{e.preventDefault();void save();}}>
     <h3>Uppföljning</h3><div className={styles.invoiceInfo}><label>Status<select value={state} onChange={e=>setState(e.target.value)}>{Object.entries(states).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label><span>Kontrollstatusen ändras inte manuellt.</span></div>
     <label>Anteckning<textarea value={note} onChange={e=>setNote(e.target.value)} maxLength={1000} required={state==="reviewed"} rows={3} placeholder="Vad behöver följas upp eller vad är åtgärdat?"/></label>

@@ -4,8 +4,9 @@ import Link from "next/link";
 import {settlementPath as base} from "@/lib/kpi/transport-paths";
 import {createClient} from "@/lib/supabase/client";
 import styles from "./workspace.module.css";
+import PeriodIssues from "./PeriodIssues";
 
-type Booking={id:string|null;booking:string;date:string;registration:string|null;workify:number|null;workify_orders:string[]|null;settled:number|null;history:number|null;pdf_amount?:number|null;difference?:number|null;status:string;review_reason?:string|null};
+type Booking={id:string|null;booking:string;date:string;registration:string|null;workify:number|null;workify_orders:string[]|null;settled:number|null;history:number|null;pdf_amount?:number|null;difference?:number|null;status:string;review_reason?:string|null;review_state?:string|null;changed_since_review?:boolean};
 type Group={rows:Booking[];row_count:number;workify:number|null;settled:number|null};
 type Invoice={id:string;filename:string;received_at:string;payment_date:string|null;net_amount:number|null;line_count:number;issue_count:number;pdf_amount:number|null;workify:number|null;shortfall:number|null;lines:Booking[]};
 export type PeriodBuckets={report_available:boolean;period:string;workify_total:number|null;linked_workify:number|null;unallocated_workify:number|null;invoices:Invoice[];groups:Partial<Record<"remaining"|"portal"|"uncertain",Group>>;conflict_lines:number};
@@ -54,7 +55,7 @@ export default function PeriodWorkspace({data,month}:{data:PeriodBuckets;month:s
  const settledWorkify=periodInvoiceWorkify+(portal?.workify??0);
  const left=(remaining?.workify??0)+(uncertain?.workify??0);
  const underpaid=(data.invoices.reduce((s,i)=>s+(i.shortfall??0),0))+(portal?.rows.reduce((s,r)=>s+(r.workify!=null&&r.settled!=null&&r.workify-r.settled>=200?r.workify-r.settled:0),0)??0);
- const invoiceList=useMemo(()=>data.invoices.filter(i=>(!onlyIssues||i.issue_count>0)&&(!q||i.filename.includes(q)||i.lines.some(r=>rowMatch(r,q)))),[data.invoices,q,onlyIssues]);
+ const invoiceList=useMemo(()=>data.invoices.filter(i=>(!onlyIssues||i.issue_count>0)&&(!q||i.filename.toLowerCase().includes(q)||i.lines.some(r=>rowMatch(r,q)))),[data.invoices,q,onlyIssues]);
  const monthTitle=new Intl.DateTimeFormat("sv-SE",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(month+"-01"));
  async function download(id:string){
   setBusy(id);setMessage("");
@@ -77,6 +78,7 @@ export default function PeriodWorkspace({data,month}:{data:PeriodBuckets;month:s
   {underpaid>0&&<div className={styles.shortfallBanner}><strong>{money(underpaid)}</strong> i verifierade beloppsavvikelser till vår nackdel på redan avräknade bokningar (från 200 kr per bokning).</div>}
   <div className={styles.bucketSearch}><input type="search" aria-label="Sök i periodens avräkningar och order" placeholder="Sök order, bokning, fordon eller faktura…" value={query} onChange={e=>setQuery(e.target.value)}/><Link className="secondary" href={base+"?"+new URLSearchParams({tab:"invoices",month})}>Alla inkomna PDF:er</Link></div>
   {message&&<p role="alert">{message}</p>}
+  <PeriodIssues data={data} month={month} query={query}/>
   <section className={styles.bucketSection}>
    <h2>Kvar att avräkna <small> · {remaining?.row_count??0} bokningsrader</small></h2>
    <details className={styles.bucket} data-tone="waiting" open={q?true:undefined}>
@@ -88,7 +90,7 @@ export default function PeriodWorkspace({data,month}:{data:PeriodBuckets;month:s
   <section className={styles.bucketSection}>
    <div className={styles.invoiceToolbar}><h2>Inkomna avräkningsfakturor <small> · {data.invoices.length}</small></h2><label className={styles.check}><input type="checkbox" checked={onlyIssues} onChange={e=>setOnlyIssues(e.target.checked)}/> Bara med avvikelser</label></div>
    {invoiceList.map(i=>{
-    const lines=q&&!i.filename.includes(q)?i.lines.filter(r=>rowMatch(r,q)):i.lines;
+    const lines=q&&!i.filename.toLowerCase().includes(q)?i.lines.filter(r=>rowMatch(r,q)):i.lines;
     const orderCount=orderGroups(i.lines).length;
     return <details className={styles.bucket} key={i.id} data-tone={i.issue_count?"review":"complete"} open={q?true:undefined}>
      <summary><div><strong>Avräkning {i.filename.replace(/\.pdf$/i,"")}</strong><small>{orderCount} ordergrupper · {i.line_count} bokningar · mottagen {i.received_at.slice(0,10)}</small></div><span className={styles.bucketDate}>{i.payment_date?"Betaldatum "+i.payment_date:"Betaldatum saknas"}</span><span className={styles.invoiceBadge} data-tone={i.issue_count?"review":"complete"}>{i.issue_count?i.issue_count+" att kontrollera":"Periodrader stämmer"}</span><div className={styles.bucketAmount}><strong>{money(i.pdf_amount)}</strong><small>Periodens PDF-belopp</small></div></summary>
