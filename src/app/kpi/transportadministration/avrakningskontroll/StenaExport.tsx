@@ -12,14 +12,14 @@ function csvCell(value:string){
 }
 
 export default function StenaExport({data,month}:{data:PeriodBuckets;month:string}){
- const rows=(data.groups?.remaining?.rows??[]).filter(row=>row.booking&&row.workify!==null&&row.workify>0&&
+ const rows=[...(data.groups?.remaining?.rows??[]),...(data.groups?.portal?.rows??[])].filter(row=>row.booking&&row.workify!==null&&row.workify>0&&
   row.status!=="workify_only"&&row.status!=="multiple_bookings"&&row.review_state!=="reviewed");
  const total=rows.reduce((sum,row)=>sum+(row.workify??0),0);
  function download(){
   const header=["Transportdatum","Bokningsnummer","Regnummer","Workify-order","Belopp exkl. moms (SEK)","Fråga"];
   const lines=rows.map(row=>[
    row.date,row.booking,row.registration??"",row.workify_orders?.join(", ")??"",
-   decimal.format(row.workify??0),"Avräkningsunderlag saknas hos oss. Kan ni bekräfta status?",
+   decimal.format(row.workify??0),"Vi saknar verifierad avräknings-PDF för körningen. Kan ni skicka avräkningen eller bekräfta status?",
   ]);
   const csv=[header,...lines].map(row=>row.map(csvCell).join(";")).join("\r\n");
   const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
@@ -35,7 +35,7 @@ export default function StenaExport({data,month}:{data:PeriodBuckets;month:strin
   <h2 id="stena-export">Underlag till Stena</h2>
   {!data.report_available?<p>Publicerat Workify-underlag krävs för export.</p>:<>
    <p><strong>{rows.length} bokningsrader · {currency.format(total)}</strong> enligt Workify för {month}.</p>
-   <p>Listan tar med körningar som har bokningsnummer och saknar avräkningsunderlag. Godkända och osäkert matchade rader ligger utanför listan. Bankinbetalningar verifieras separat.</p>
+   <p>Listan tar med körningar som har bokningsnummer och saknar verifierad avräknings-PDF. Godkända och osäkert matchade rader ligger utanför listan. Bankinbetalningar verifieras separat.</p>
    <button type="button" className="secondary" disabled={!rows.length} onClick={download}>Ladda ner CSV till Stena</button>
    {!!rows.length&&<details>
     <summary>Förhandsvisa körningarna</summary>

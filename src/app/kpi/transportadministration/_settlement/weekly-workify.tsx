@@ -24,7 +24,7 @@ const columns = [
  ['reference', 'Referens'],
  ['article_comment', 'Artikelkommentar'],
  ['workify_amount', 'Workify-belopp'],
- ['settled_amount', 'Avräknat netto'],
+ ['settled_amount', 'Avräknat enligt PDF'],
  ['source_status', 'Underlag'],
  ['review', 'Avcheckning'],
 ] as const;
@@ -136,7 +136,7 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
  return <section className={`panel ${styles.panel}`} aria-labelledby="weekly-workify-title">
   <header className={styles.header}>
    <h2 id="weekly-workify-title">Workify vecka för vecka</h2>
-   <p>Välj en kolumnrubrik för att sortera körningarna inom varje vecka.</p>
+   <p>En körning visas som avräknad först när den har verifierats mot en avräknings-PDF från Gmail.</p>
   </header>
   <div className={styles.totals} role="group" aria-label="Avcheckning">
    {([['all', 'Alla körningar', filtered.length], ['remaining', 'Kvar att granska', filtered.length - checked],
@@ -156,6 +156,7 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
   {!weekGroups.length && <p className={styles.empty}>Inga körningar i urvalet.</p>}
   {weekGroups.slice(currentPage * weeksPerPage, (currentPage + 1) * weeksPerPage).map(({week, rows}, index) => {
    const done = rows.filter(complete).length;
+   const verified = rows.filter(row => row.pdf_verified).length;
    const manual = rows.filter(row => reviewStatus(row) === 'approved').length;
    const pending = rows.length - done;
    return <details className={styles.week} key={week.monday} open={index === 0 || undefined} data-complete={!pending}>
@@ -163,7 +164,7 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
      <ChevronDown size={20} aria-hidden="true"/>
      <span><strong>{week.label}</strong><small>{week.monday} – {week.sunday}</small></span>
      <span className={styles.weekCounts}><b data-tone="approved">{done} avcheckade</b><b data-tone={pending ? 'remaining' : 'approved'}>{pending} kvar</b>
-      {!!manual && <small>{manual} manuellt godkända</small>}</span>
+      <small>{verified} PDF-verifierade</small>{!!manual && <small>{manual} manuellt godkända</small>}</span>
      <progress max={rows.length} value={done} aria-label={`${week.label}: ${done} av ${rows.length} avcheckade`}/>
     </summary>
     <div className={styles.scroll}>
@@ -191,10 +192,9 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
          <td className={styles.amount}>{row.settled_amount == null ? '–' : money.format(row.settled_amount)}</td>
          <td><span className={styles.badge} data-tone={row.source_status}>{sourceLabels[row.source_status]}</span>
           {(row.invoice || row.coverage) && <small className={styles.detail}>{row.invoice || row.coverage}</small>}
-          {row.reference && (partner === 'stena' ? !!row.registration && /^\d{8}$/.test(row.reference) &&
-           (row.settled_amount !== null || row.source_status === 'waiting') : !!row.invoice) &&
+          {row.pdf_verified && row.reference &&
            <PdfRowButton partner={partner} reference={row.reference} day={row.day} registration={row.registration}
-            invoice={partner === 'stena' ? null : row.invoice}/>}</td>
+            invoice={partner === 'stena' ? row.invoice?.match(/^(\d{5,16})\.pdf$/i)?.[1] : row.invoice}/>}</td>
          <td><span className={styles.badge} data-tone={status}>{reviewLabels[status]}</span>
           {row.note && <small className={styles.detail}>{row.note}</small>}</td>
          <td><button className={styles.edit} type="button" disabled={refreshing} aria-expanded={edit === row.id}

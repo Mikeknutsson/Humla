@@ -2,12 +2,12 @@ export type Partner = 'stena' | 'bjorklunds-grus' | 'flexilast';
 export type ReviewState = 'todo' | 'in_progress' | 'reviewed';
 
 export const sourceLabels = {
- matched: 'Matchad mot avräkning',
- missing: 'Saknas i avräkning',
+ matched: 'Verifierad mot PDF',
+ missing: 'Saknas i PDF-avräkning',
  review: 'Avvikelse eller osäker koppling',
  outside: 'Utanför avräkningarnas datum',
  no_workify: 'Workify-koppling saknas',
- waiting: 'Inväntar avräkning',
+ waiting: 'Inväntar verifierad PDF',
 };
 
 export type WeeklyRow = {
@@ -20,6 +20,7 @@ export type WeeklyRow = {
  article_comment?: string | null;
  workify_amount: number | null;
  settled_amount: number | null;
+ pdf_verified: boolean;
  source_status: keyof typeof sourceLabels;
  invoice: string | null;
  coverage: string | null;
@@ -37,7 +38,7 @@ export function reviewStatus(row: WeeklyRow) {
  if (row.changed_since_review) return 'changed';
  if (row.review_state === 'reviewed') return 'approved';
  if (row.review_state === 'in_progress') return 'progress';
- if (row.revision === 0 && row.source_status === 'matched') return 'automatic';
+ if (row.revision === 0 && row.pdf_verified && row.source_status === 'matched') return 'automatic';
  return 'remaining';
 }
 

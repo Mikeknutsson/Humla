@@ -25,7 +25,7 @@ function orderGroups(rows:Booking[]){
 function OrderRows({rows,kind,month}:{rows:Booking[];kind:"invoice"|"portal"|"remaining"|"uncertain";month:string}){
  const groups=orderGroups(rows);
  const evidence=(r:Booking)=>kind==="invoice"?r.pdf_amount:kind==="portal"?r.settled:r.history;
- const evidenceLabel=kind==="invoice"?"Avräkningsfaktura":kind==="portal"?"Avräknat portal":"Stena Historik";
+ const evidenceLabel=kind==="invoice"?"Avräkningsfaktura":kind==="portal"?"Stena portal":"Stena Historik";
  const diff=(r:Booking)=>r.workify!=null&&evidence(r)!=null?r.workify-evidence(r)!:null;
  return <div className={styles.orderList}>
   <div className={styles.orderHeader}><span>Workify-order</span><span>Bokningar</span><span>Workify</span><span>{evidenceLabel}</span><span>{kind==="remaining"||kind==="uncertain"?"Kontroll":"Differens"}</span></div>
@@ -53,9 +53,8 @@ export default function PeriodWorkspace({data,month}:{data:PeriodBuckets;month:s
  const portal=groups.portal;
  const uncertain=groups.uncertain;
  const periodInvoiceWorkify=data.linked_workify??0;
- const settledWorkify=periodInvoiceWorkify+(portal?.workify??0);
- const left=(remaining?.workify??0)+(uncertain?.workify??0);
- const underpaid=(data.invoices.reduce((s,i)=>s+(i.shortfall??0),0))+(portal?.rows.reduce((s,r)=>s+(r.workify!=null&&r.settled!=null&&r.workify-r.settled>=200?r.workify-r.settled:0),0)??0);
+ const left=data.unallocated_workify??((remaining?.workify??0)+(uncertain?.workify??0)+(portal?.workify??0));
+ const underpaid=data.invoices.reduce((s,i)=>s+(i.shortfall??0),0);
  const invoiceList=useMemo(()=>data.invoices.filter(i=>(!onlyIssues||i.issue_count>0)&&(!q||i.filename.toLowerCase().includes(q)||i.lines.some(r=>rowMatch(r,q)))),[data.invoices,q,onlyIssues]);
  const monthTitle=new Intl.DateTimeFormat("sv-SE",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(month+"-01"));
  async function download(id:string){
@@ -73,8 +72,8 @@ export default function PeriodWorkspace({data,month}:{data:PeriodBuckets;month:s
   {!data.report_available&&<p role="alert">Workify-underlaget är inte publicerat. Perioden kan inte avstämmas.</p>}
   <section className={styles.periodSummary} aria-label="Periodens Workify-belopp">
    <div><span>Utfört enligt Workify</span><strong>{money(data.workify_total)}</strong><small>{monthTitle}</small></div>
-   <div data-tone="complete"><span>Kopplat till avräkning</span><strong>{money(settledWorkify)}</strong><small>PDF {money(periodInvoiceWorkify)} · portal {money(portal?.workify??0)}</small></div>
-   <div data-tone="waiting"><span>Kvar utan verifierad avräkning</span><strong>{money(left)}</strong><small>Enligt Workify · inklusive osäkra kopplingar</small></div>
+   <div data-tone="complete"><span>Verifierat mot Gmail-PDF</span><strong>{money(periodInvoiceWorkify)}</strong><small>Enligt Workify</small></div>
+   <div data-tone="waiting"><span>Kvar utan verifierad avräkning</span><strong>{money(left)}</strong><small>Enligt Workify · inklusive portalrader utan PDF</small></div>
   </section>
   {underpaid>0&&<div className={styles.shortfallBanner}><strong>{money(underpaid)}</strong> i verifierade beloppsavvikelser till vår nackdel på redan avräknade bokningar (från 200 kr per bokning).</div>}
   <div className={styles.bucketSearch}><input type="search" aria-label="Sök i periodens avräkningar och order" placeholder="Sök order, bokning, fordon eller faktura…" value={query} onChange={e=>setQuery(e.target.value)}/><Link className="secondary" href={base+"?"+new URLSearchParams({tab:"invoices",month})}>Alla inkomna PDF:er</Link></div>
@@ -103,9 +102,9 @@ export default function PeriodWorkspace({data,month}:{data:PeriodBuckets;month:s
    {!invoiceList.length&&<p>Inga avräkningsfakturor i urvalet.</p>}
   </section>
   {!!portal?.row_count&&<section className={styles.bucketSection}>
-   <h2>Avräknat via Stena – PDF saknas</h2>
-   <details className={styles.bucket} data-tone="neutral" open={q?true:undefined}><summary><div><strong>Avräknat i portalen, inväntar fakturakoppling</strong><small>{count(portal)} ordergrupper · {portal.row_count} bokningsrader</small></div><div className={styles.bucketAmount}><strong>{money(portal.settled)}</strong><small>Stenas avräkningsbelopp</small></div></summary><OrderRows rows={filtered(portal)} kind="portal" month={month}/></details>
+   <h2>Stena portal · PDF-verifiering saknas</h2>
+   <details className={styles.bucket} data-tone="neutral" open={q?true:undefined}><summary><div><strong>Inläst från portalen · inväntar Gmail-PDF</strong><small>{count(portal)} ordergrupper · {portal.row_count} bokningsrader</small></div><div className={styles.bucketAmount}><strong>{money(portal.settled)}</strong><small>Belopp i portalen</small></div></summary><OrderRows rows={filtered(portal)} kind="portal" month={month}/></details>
   </section>}
-  <p className={styles.invoiceHint}>Perioden avser transportdatum. Varje verifierad bokningsrad tillhör högst ett fakturablock. En Workify-order kan delas mellan olika avräkningar. Avräknat betyder inte bankverifierad betalning; endast tillhörighet till avräkningsunderlag visas.</p>
+  <p className={styles.invoiceHint}>Perioden avser transportdatum. Varje verifierad bokningsrad tillhör högst ett fakturablock. En Workify-order kan delas mellan olika avräkningar.</p>
  </div>;
 }

@@ -28,12 +28,12 @@ const queueLabels = {
  history_difference: "Belopp lägre i Stena Historik",
  missing_history_amount: "Belopp saknas i Stena Historik",
  needs_match: "Behöver matchas mot avräkning",
- underpaid: "Avräknat lägre än Workify",
+ underpaid: "Portalbelopp lägre än Workify",
 };
 
 const statuses = {
  difference: "Beloppsavvikelse",
- matched: "Avräknat",
+ matched: "Matchad i Stena portal",
  missing_amount: "Ofullständigt belopp",
  multiple_bookings: "Workify-rad gäller flera bokningar",
  open: "Inväntar avräkning",
@@ -63,10 +63,10 @@ type Comparison = RowReview & {
 };
 
 const coverageLabels = {
- matched_settled: "Workify matchat mot avräkning",
+ matched_settled: "Workify matchat mot Stena portal",
  matched_history: "Workify matchat mot Historik, inväntar avräkning",
  workify_only: "Workify utan belopp i Stenas underlag",
- settled_only: "Avräknat utan Workify-match",
+ settled_only: "Portalrader utan Workify-match",
  history_other: "Övriga rader i Stena Historik",
 };
 
@@ -161,14 +161,14 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
     <section className="metrics-grid" aria-label="Belopp och kontrollrader">
      <article className="metric-card"><span>Workify</span><strong>{money(report.totals.workify)}</strong></article>
      <article className="metric-card"><span>Stena Historik</span><strong>{money(report.totals.history)}</strong></article>
-     <article className="metric-card"><span>Avräknat enligt Stena</span><strong>{money(report.totals.settled)}</strong></article>
+     <article className="metric-card"><span>Stena portal</span><strong>{money(report.totals.settled)}</strong></article>
      <article className="metric-card"><span>Att följa upp</span><strong>{report.totals.review_rows}</strong>{report.totals.review_amount!=null&&<small>{money(report.totals.review_amount)} avräknad beloppsskillnad</small>}</article>
     </section>
     {report.coverage&&<details className="panel weekly-panel">
      <summary><strong>Så hänger beloppen ihop</strong></summary>
      <p>Kolumnerna har olika täckning. Första raden jämför bara transporter med belopp i både Workify och avräkningen.</p>
      <div className="table-wrap"><table className="data-table">
-      <thead><tr><th>Underlag</th><th>Rader</th><th>Workify</th><th>Historik</th><th>Avräknat</th></tr></thead>
+      <thead><tr><th>Underlag</th><th>Rader</th><th>Workify</th><th>Historik</th><th>Stena portal</th></tr></thead>
       <tbody>{(Object.keys(coverageLabels) as (keyof typeof coverageLabels)[]).map(key=>{
        const group=report.coverage?.[key];
        return group&&<tr key={key}><td>{coverageLabels[key]}</td><td>{group.rows}</td><td>{money(group.workify)}</td><td>{money(group.history)}</td><td>{money(group.settled)}</td></tr>;
@@ -196,8 +196,8 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
       <div><dt>Workify</dt><dd>{money(row.workify)}</dd></div>
       {row.workify!==null&&<div><dt>Ordernummer i Workify</dt><dd>{row.workify_orders?.join(", ")||"Saknas i underlaget"}</dd></div>}
       <div><dt>Stena Historik</dt><dd>{money(row.history)}{row.history_file&&<small>{row.history_file}</small>}</dd></div>
-      <div><dt>Avräknat</dt><dd>{money(row.settled)}{row.settled_file&&<small>{row.settled_file}</small>}</dd></div>
-      <div><dt>Avräknat minus Historik</dt><dd>{money(row.settlement_difference)}</dd></div>
+      <div><dt>Stena portal</dt><dd>{money(row.settled)}{row.settled_file&&<small>{row.settled_file}</small>}</dd></div>
+      <div><dt>Portalbelopp minus Historik</dt><dd>{money(row.settlement_difference)}</dd></div>
       <div><dt>Workify minus valt Stenabelopp</dt><dd>{money(row.workify_difference)}</dd></div>
       {row.match_method&&<div><dt>Matchning</dt><dd>{row.match_method==="booking"?"Bokningsnummer":"Regnummer, dag och belopp"}</dd></div>}
      </dl>
@@ -215,9 +215,9 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
    <p>Transporterna finns i Stena Historik och skillnaden understiger 200 kr eller är till vår fördel. När avräkningen kommer kontrolleras beloppet. Raderna går att öppna under <Link href={base+"?"+new URLSearchParams({month,tab:"all"})}>Alla bokningar</Link>.</p>
   </details>}
   {report?.report_available && !!report.totals.settled_only_rows && <details className="panel weekly-panel">
-   <summary><strong>Avräknat utan Workify-match</strong> · {report.totals.settled_only_rows} bokningar · {money(report.totals.settled_only_amount??null)}</summary>
+   <summary><strong>Portalrader utan Workify-match</strong> · {report.totals.settled_only_rows} bokningar · {money(report.totals.settled_only_amount??null)}</summary>
    <div className="table-wrap"><table className="data-table">
-    <thead><tr><th>Regnummer</th><th>Bokningar</th><th>Avräknat</th></tr></thead>
+    <thead><tr><th>Regnummer</th><th>Bokningar</th><th>Stena portal</th></tr></thead>
     <tbody>{report.settled_only_vehicles?.map(vehicle=><tr key={vehicle.registration??"missing"}>
      <td>{vehicle.registration||"Regnummer saknas"}</td><td>{vehicle.bookings}</td><td>{money(vehicle.amount)}</td>
     </tr>)}</tbody>
