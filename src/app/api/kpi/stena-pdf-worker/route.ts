@@ -1,7 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {parseStenaSelfInvoice} from '@/lib/hub/stena-self-invoice';
 import {createHash} from 'node:crypto';
-import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 export const runtime='nodejs';
 export const maxDuration=30;
 export async function POST(req:Request){
@@ -15,6 +14,9 @@ export async function POST(req:Request){
  try{
   const bytes=new Uint8Array(await req.arrayBuffer());
   if(bytes.length>4*1024*1024||createHash('sha256').update(bytes).digest('hex')!==hash)return Response.json({error:'Invalid document hash or size'},{status:400});
+  await import('pdf-parse/worker');
+  await import('pdf-parse');
+  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task=getDocument({data:bytes,isEvalSupported:false,useSystemFonts:true});
   try {
    const doc=await task.promise;
