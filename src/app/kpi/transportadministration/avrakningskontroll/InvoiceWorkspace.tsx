@@ -27,9 +27,9 @@ function belongs(r:Invoice,f:string){
   default:return true;
  }
 }
-export default function InvoiceWorkspace({initial,tenant}:{initial:Invoice[];tenant:string}){
+export default function InvoiceWorkspace({initial,tenant,initialInvoice}:{initial:Invoice[];tenant:string;initialInvoice?:string}){
  const [rows,setRows]=useState(initial);
- const [filter,setFilter]=useState("review");
+ const [filter,setFilter]=useState(initialInvoice?"all":"review");
  const [query,setQuery]=useState("");
  const [page,setPage]=useState(0);
  const [selected,setSelected]=useState<Invoice|null>(null);
@@ -47,6 +47,7 @@ export default function InvoiceWorkspace({initial,tenant}:{initial:Invoice[];ten
  const counts=useMemo(()=>Object.fromEntries(filters.map(([f])=>[f,rows.filter(r=>belongs(r,f)).length])),[rows]);
  const found=useMemo(()=>rows.filter(r=>belongs(r,filter)&&[r.filename,r.payment_date,r.received_at,...(r.registrations??[]),...(r.booking_numbers??[])].join(" ").toLowerCase().includes(query.trim().toLowerCase())),[rows,filter,query]);
  const pageSize=25;
+ useEffect(()=>{if(initialInvoice&&initial.some(i=>i.id===initialInvoice)){setFilter("all");void open(initialInvoice);}},[initialInvoice]);
  async function open(id:string){
   setLoading(id);setMessage("");setSelected(null);
   try{

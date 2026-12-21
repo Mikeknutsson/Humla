@@ -7,6 +7,7 @@ import {createClient} from "@/lib/supabase/server";
 import {stenaPaymentDate} from "@/lib/hub/payment-evidence-model";
 import MailAttachments from "./MailAttachments";
 import InvoiceWorkspace from "./InvoiceWorkspace";
+import PeriodWorkspace, {type PeriodBuckets} from "./PeriodWorkspace";
 import ReviewEditor from "./ReviewEditor";
 import {StenaImport} from "@/app/_components/stena-import";
 import {reviewLabels} from "./review";
@@ -15,7 +16,7 @@ import type {RowReview} from "./review";
 
 export const dynamic = "force-dynamic";
 
-const tabs = {invoices:"Självfakturor",queue:"Workify-avvikelser", all:"Alla bokningar", imports:"Underlag & import"} as const;
+const tabs = {period:"Periodöversikt",invoices:"Självfakturor",queue:"Workify-avvikelser", all:"Alla bokningar", imports:"Underlag & import"} as const;
 type ImportFile = {entry_id:string;file_name:string;kind:string;status:string;imported_at:string;period_start:string|null;period_end:string|null;row_count:number;review_rows:number};
 const dateTime = new Intl.DateTimeFormat("sv-SE",{dateStyle:"short",timeZone:"Europe/Stockholm"});
 const amounts = new Intl.NumberFormat("sv-SE", {style: "currency", currency: "SEK"});
@@ -86,8 +87,10 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
  const search = typeof params.q === "string" ? params.q.trim().slice(0,100) : "";
  const requestedPage = Number(typeof params.page === "string" ? params.page : "0");
  const page = Number.isInteger(requestedPage) && requestedPage >= 0 && requestedPage <= 1000 ? requestedPage : 0;
- const tab = params.tab === "all" || params.tab === "imports" || params.tab === "queue" ? params.tab : params.review === "0" ? "all" : params.review === "1" ? "queue" : "invoices";
+ const tab = params.tab === "all" || params.tab === "imports" || params.tab === "queue" || params.tab === "invoices" ? params.tab : params.review === "0" ? "all" : params.review === "1" ? "queue" : "period";
  const isInvoice = tab === "invoices";
+ const isPeriod = tab === "period";
+ const initialInvoice=typeof params.invoice==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.invoice)?params.invoice:undefined;
  const review = tab === "queue";
  const isImport = tab === "imports";
 
@@ -105,8 +108,8 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
  if (!allowed) return <section className="section"><h1>Avräkningskontroll</h1>
   <p>{permissionError ? "Behörigheten kunde inte kontrolleras." : "Behörighet saknas för avräkningskontrollen."}</p></section>;
 
- const [summary, imports, mail, pdfInvoices] = await Promise.all([
-  isImport || isInvoice ? null : db.rpc("hub_stena_settlement_workspace_search", {
+ const [summary, imports, mail, pdfInvoices, buckets] = await Promise.all([
+  isImport || isInvoice || isPeriod ? null : db.rpc("hub_stena_settlement_workspace_search", {
    p_tenant: member.tenant_id, p_month: month + "-01", p_page: page, p_only_review: review, p_search: search,
   }),
   isImport ? db.rpc("hub_kpi_import_history",{t:member.tenant_id,p_kind:"stena",p_page:0}) : null,
@@ -115,6 +118,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
    .or("filename.ilike.%.pdf,filename.ilike.%.xlsx,filename.ilike.%.xls")
    .order("received_at", {ascending: false}).order("id").limit(500) : null,
   isInvoice ? db.rpc('hub_stena_invoice_workspace',{p_tenant:member.tenant_id}) : null,
+  isPeriod ? db.rpc('hub_stena_period_buckets',{p_tenant:member.tenant_id,p_month:month+'-01'}) : null,
  ]);
  const report = summary?.data as Report | null;
  const importFiles = (imports?.data?.imports ?? []) as ImportFile[];
@@ -126,7 +130,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
   breadcrumb="Humla Dashboard / Transportadministration">
   <div className="content">
    <section className="overview-hero">
-    <div><h2>Stena Recycling AB</h2><p>{isInvoice ? "Självfakturor från mejlen · Belopp exklusive moms" : <>Beräknat betalningsdatum <strong>{stenaPaymentDate(month + "-01")}</strong> · Belopp exklusive moms</>}</p></div>
+    <div><h2>Stena Recycling AB</h2><p>{isPeriod ? "Avräkningsfakturor och kvarvarande order per leveransmånad" : isInvoice ? "Självfakturor från mejlen · Belopp exklusive moms" : <>Beräknat betalningsdatum <strong>{stenaPaymentDate(month + "-01")}</strong> · Belopp exklusive moms</>}</p></div>
    </section>
    <nav className={styles.tabs} aria-label="Avräkningskontroll">
     {Object.entries(tabs).map(([key,label]) => <Link key={key} aria-current={tab===key?"page":undefined}
@@ -136,12 +140,13 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
     <form method="get" action={base} className="period-form">
      <input type="hidden" name="tab" value={tab}/>
      <label>Leveransmånad<input type="month" name="month" min="2000-01" max="2099-12" defaultValue={month} required/></label>
-     <label>Sök bokning, fordon eller Workify-order<input type="search" name="q" defaultValue={search} maxLength={100} placeholder="Sök hela månaden"/></label>
+     {!isPeriod&&<label>Sök bokning, fordon eller Workify-order<input type="search" name="q" defaultValue={search} maxLength={100} placeholder="Sök hela månaden"/></label>}
      <button type="submit">Visa</button>
     </form>
     {!transportOnly && <Link className="secondary" href="/kpi/betalningsprognos">Betalningsprognos</Link>}
    </section>}
-   {isInvoice && (pdfInvoices?.error ? <p role="alert">Självfakturorna kunde inte hämtas. Ladda om sidan.</p> : <InvoiceWorkspace initial={pdfInvoices?.data??[]} tenant={member.tenant_id}/>)}
+   {isPeriod&&(buckets?.error||!buckets?.data?<p role="alert">Periodöversikten kunde inte hämtas. Ladda om sidan.</p>:<PeriodWorkspace key={month} data={buckets.data as PeriodBuckets} month={month}/>)}
+   {isInvoice && (pdfInvoices?.error ? <p role="alert">Självfakturorna kunde inte hämtas. Ladda om sidan.</p> : <InvoiceWorkspace initial={pdfInvoices?.data??[]} tenant={member.tenant_id} initialInvoice={initialInvoice}/>)}
    {summary?.error && <p role="alert">Underlaget kunde inte hämtas. Försök igen.</p>}
    {report && <>
     {report.report_available ? <p>Workify följer den senast publicerade KPI-beräkningen. Nya Excelunderlag visas så snart de har importerats.</p> :
