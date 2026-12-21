@@ -1,6 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import {parseStenaSelfInvoice} from '@/lib/hub/stena-self-invoice';
 import {createHash} from 'node:crypto';
+import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 export const runtime='nodejs';
 export const maxDuration=30;
 export async function POST(req:Request){
@@ -14,11 +15,25 @@ export async function POST(req:Request){
  try{
   const bytes=new Uint8Array(await req.arrayBuffer());
   if(bytes.length>4*1024*1024||createHash('sha256').update(bytes).digest('hex')!==hash)return Response.json({error:'Invalid document hash or size'},{status:400});
-  await import('pdf-parse/worker');
-  const {PDFParse}=await import('pdf-parse');
-  const pdf=new PDFParse({data:bytes});
-  try {const result=await pdf.getText();return Response.json(parseStenaSelfInvoice(result.text,invoice));}
-  catch(e){return Response.json({parseError:e instanceof Error?e.message:'PDF kunde inte tolkas'});}
-  finally{await pdf.destroy();}
+  const task=getDocument({data:bytes,isEvalSupported:false,useSystemFonts:true});
+  try {
+   const doc=await task.promise;
+   if(doc.numPages>100)throw Error('Självfakturan har för många sidor.');
+   const rows:string[]=[];
+   for(let p=1;p<=doc.numPages;p++){
+    const page=await doc.getPage(p),text=await page.getTextContent();
+    const items=text.items.flatMap(i=>'str' in i&&i.str.trim()?[{s:i.str.trim(),x:i.transform[4],y:i.transform[5],width:i.width}]:[]).sort((a,b)=>b.y-a.y||a.x-b.x);
+    const lines:typeof items[]=[];
+    for(const item of items){const last=lines.at(-1);if(last&&Math.abs(last[0].y-item.y)<=2)last.push(item);else lines.push([item]);}
+    for(const line of lines){
+     const cells:typeof items=[];
+     for(const i of line.sort((a,b)=>a.x-b.x)){const last=cells.at(-1);if(last&&i.x-last.x-last.width<=3){last.s+=' '+i.s;last.width=Math.max(last.width,i.x+i.width-last.x);}else cells.push({...i});}
+     rows.push(cells.map(i=>i.s).join('  '));
+    }
+    page.cleanup();
+   }
+   return Response.json(parseStenaSelfInvoice(rows.join('\n'),invoice));
+  }catch(e){return Response.json({parseError:e instanceof Error?e.message:'PDF kunde inte tolkas'});}
+  finally{await task.destroy();}
  }catch{return Response.json({error:'PDF extraction temporary error'},{status:503});}
 }
