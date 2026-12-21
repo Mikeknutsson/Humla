@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { KpiDetailShell } from '@/app/_components/kpi-detail-shell';
 import { reviewAccess } from '@/lib/hub/review-access';
 import { loadCostRules } from '@/lib/hub/cost-rule-review';
@@ -30,17 +31,30 @@ export default async function Reconciliation({ searchParams }: { searchParams: P
   for (const key of ['fiscal_year', 'months', 'from', 'to', 'cost_center', 'group', 'unit', 'vehicle', 'project']) {
     if (typeof params[key] === 'string') query.set(key, params[key]);
   }
-  const [status, revenue, rules, next] = await Promise.all([
-    getKpiReportStatus(access.tenantId),
-    access.db.rpc('hub_workify_review_v1', { p_tenant_id: access.tenantId, p_page: 0, p_state: 'all' }),
-    loadCostRules(access.db, access.tenantId).then(data => ({ data, error: false })).catch(() => ({ data: [], error: true })),
-    access.db.rpc('hub_next_reexport_status_v1', { p_tenant_id: access.tenantId }),
-  ]);
-  const report = revenue.error ? null : revenue.data as Review | null;
-  const nextStatus = next.error ? null : next.data as NextStatus | null;
+  const accessProps={db:access.db,tenantId:access.tenantId};
   return <KpiDetailShell query={query.toString()} title="Avstämning & regler" breadcrumb="Humla Dashboard / Avstämning">
     <div className="content">
-      <section className="panel"><h2>KPI-underlag</h2>
+      <Suspense fallback={<section className="panel"><h2>KPI-underlag</h2><p role="status">Hämtar underlag…</p></section>}>
+        <ReportStatus tenantId={access.tenantId} query={query}/>
+      </Suspense>
+      <Suspense fallback={<section className="panel"><h2>Workify-intäkter</h2><p role="status">Hämtar underlag…</p></section>}>
+        <WorkifyRevenue {...accessProps}/>
+      </Suspense>
+      <Suspense fallback={<section className="panel"><h2>NEXT – återimporterade kostnader</h2><p role="status">Hämtar underlag…</p></section>}>
+        <NextCosts {...accessProps}/>
+      </Suspense>
+      <Suspense fallback={<section className="panel"><h2>Kostnadsfördelningsregler</h2><p role="status">Hämtar underlag…</p></section>}>
+        <CostRules {...accessProps} query={query}/>
+      </Suspense>
+    </div>
+  </KpiDetailShell>;
+}
+
+type Access = NonNullable<Awaited<ReturnType<typeof reviewAccess>>>;
+
+async function ReportStatus({tenantId,query}:Pick<Access,'tenantId'>&{query:URLSearchParams}) {
+  const status=await getKpiReportStatus(tenantId);
+  return <section className="panel"><h2>KPI-underlag</h2>
         <p><Link href="/kpi/verksamhetsavstamning" prefetch={false}>Avstämning för Transport, Sortergården och Verkstad →</Link></p>
         {status.error || !status.data ? <p>Rapportstatus kunde inte hämtas.</p> : <>
           <p>{status.data.status === 'ready' ? 'Dashboardens aktuella underlag är uppdaterat.' : status.data.generation ? 'Dashboarden visar senast publicerade underlag. En ny uppdatering är ännu inte klar.' : 'Inget publicerat KPI-underlag finns.'}</p>
@@ -48,8 +62,14 @@ export default async function Reconciliation({ searchParams }: { searchParams: P
         </>}
         <p>Översikten följer valt verksamhetsår och period. Avstämningen nedan omfattar hela importhistoriken.</p>
         <Link href={`/kpi?${query}`} prefetch={false}>Visa översikten med samma urval →</Link>
-      </section>
-      <section className="panel"><h2>Workify-intäkter</h2>
+      </section>;
+}
+
+async function WorkifyRevenue({db,tenantId}:Access) {
+  const {data,error}=await db.rpc('hub_workify_review_v1',{p_tenant_id:tenantId,p_page:0,p_state:'all'});
+  if(error)console.error('[reconciliation] Workify unavailable',{code:error.code});
+  const report=error?null:data as Review|null;
+  return <section className="panel"><h2>Workify-intäkter</h2>
         <p><Link href="/kpi/workify-avstamning" prefetch={false}>Jämför perioden och orderbeloppen med senaste Workify-export →</Link></p>
         {!report ? <p>Avstämningen kunde inte hämtas.</p> : <>
           <p>{report.mode === 'active' ? 'Den godkända avstämningen är aktiv i KPI.' : report.approved ? 'Avstämningen är godkänd och väntar på verifierad publicering.' : 'Avstämningen är ett förslag och är ännu inte aktiv i KPI.'}</p>
@@ -60,8 +80,13 @@ export default async function Reconciliation({ searchParams }: { searchParams: P
           {report.controls.map(c => <p key={c.currency}>Kontrolldifferens vid uppdelning av KPI-beloppen: <strong>{money(c.partition_difference, c.currency)}</strong>.</p>)}
         </>}
         <Link href="/intaktskontroll" prefetch={false}>Visa orderrader och originalunderlag →</Link>
-      </section>
-      <section className="panel"><h2>NEXT – återimporterade kostnader</h2>
+      </section>;
+}
+
+async function NextCosts({db,tenantId}:Access) {
+  const {data,error}=await db.rpc('hub_next_reexport_status_v1',{p_tenant_id:tenantId});
+  const nextStatus=error?null:data as NextStatus|null;
+  return <section className="panel"><h2>NEXT – återimporterade kostnader</h2>
         <p><Link href="/kpi/next-avstamning" prefetch={false}>Kontrollera saknade kostnader, konton och rapportpolicy →</Link></p>
         {!nextStatus ? <p>Kontrollstatus kunde inte hämtas.</p> : <>
           <p>{nextStatus.active ? 'Korrigeringen är verifierad och aktiv i dashboarden.' : nextStatus.status === 'pending' ? 'Korrigeringen väntar på verifierad publicering.' : 'Ingen korrigering är publicerad.'}</p>
@@ -70,8 +95,12 @@ export default async function Reconciliation({ searchParams }: { searchParams: P
           <p>Originalraderna är kvar. Kontrollen gäller återimporter, inte en färdig avstämning av alla NEXT-kostnader.</p>
         </>}
         <Link href="/kostnadskontroll" prefetch={false}>Visa kostnadsrader och spårbarhet →</Link>
-      </section>
-      <section className="panel"><h2>Kostnadsfördelningsregler</h2>
+      </section>;
+}
+
+async function CostRules({db,tenantId,query}:Access&{query:URLSearchParams}) {
+  const rules=await loadCostRules(db,tenantId).then(data=>({data,error:false})).catch(()=>({data:[],error:true}));
+  return <section className="panel"><h2>Kostnadsfördelningsregler</h2>
         {rules.error ? <p>Reglerna kunde inte hämtas.</p> : <>
           <p>{rules.data.filter(r => r.enabled).length} aktiva och {rules.data.filter(r => !r.enabled).length} inaktiva regler. Tidigare projekt- och kontomappningar finns kvar i Kontrollpanelen.</p>
           <table><thead><tr><th>Regel / källa</th><th>Mottagare</th><th>Giltighet</th><th>Status</th></tr></thead><tbody>{rules.data.map(r => <tr key={r.id}>
@@ -83,7 +112,5 @@ export default async function Reconciliation({ searchParams }: { searchParams: P
         </>}
         <p><Link href="/kostnadskontroll" prefetch={false}>Visa kostnadsrader och regelunderlag →</Link></p>
         <p><Link href={`/kpi/kontrollpanel?${query}&section=allocation`} prefetch={false}>Öppna fördelning i Kontrollpanelen →</Link> · <Link href="/fordonshistorik" prefetch={false}>Historiskt fordonsunderlag</Link></p>
-      </section>
-    </div>
-  </KpiDetailShell>;
+      </section>;
 }
