@@ -9,7 +9,7 @@ import styles from './report.module.css';
 
 export const dynamic='force-dynamic';
 export const maxDuration=60;
-export default async function Page({searchParams}:{searchParams:Promise<{projekt?:string;fran?:string;till?:string}>}){
+export default async function Page({searchParams}:{searchParams:Promise<{projekt?:string;fran?:string;till?:string;sok?:string;sida?:string}>}){
  const db=await createClient(),{data:{user}}=await db.auth.getUser();
  if(!user)redirect('/kpi/login');
  const {data:member}=await db.from('hub_tenant_members').select('tenant_id').eq('user_id',user.id).eq('status','active').limit(1).maybeSingle();
@@ -17,12 +17,29 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  const query=await searchParams;
  const number=typeof query.projekt==='string'?query.projekt.trim():'',from=typeof query.fran==='string'?query.fran:'',to=typeof query.till==='string'?query.till:'';
  let report:ActivityData|null=null,error='';
+ const search=typeof query.sok==='string'?query.sok.trim().slice(0,100):'',listPage=Math.min(1000,Math.max(1,Math.floor(Number(query.sida)||1))),pageSize=40;
+ type ProjectRow={project_number:string;project_name:string|null;project_status:string|null;cost_center:string|null};
+ let projects:ProjectRow[]=[],projectCount=0,listError=false;
+ if(allowed&&member){
+  let list=db.from('kpi_next_project_register').select('project_number,project_name,project_status,cost_center',{count:'exact'}).eq('tenant_id',member.tenant_id);
+  const safe=search.replace(/[^\p{L}\p{N}\s._/-]/gu,' ').trim();
+  if(safe)list=list.or(`project_number.ilike.*${safe}*,project_name.ilike.*${safe}*`);
+  const result=await list.order('project_number',{ascending:false}).range((listPage-1)*pageSize,listPage*pageSize-1);
+  projects=(result.data||[]) as ProjectRow[];projectCount=result.count||0;listError=!!result.error;
+ }
+ const listHref=(page:number)=>'?' + new URLSearchParams({sok:search,sida:String(page),fran:from,till:to}).toString();
+ const projectHref=(project:string)=>'?' + new URLSearchParams({projekt:project,fran:from,till:to}).toString();
  if(allowed&&member&&number){
   if(!projectNumberPattern.test(number)||(from&&!validGravelDate(from))||(to&&!validGravelDate(to))||(from&&to&&from>to))error='Ange ett giltigt projektnummer och datumintervall.';
   else{
-   const result=await db.rpc('hub_project_activity_report_v1',{p_tenant:member.tenant_id,p_number:number,p_from:from||null,p_to:to||null}).abortSignal(AbortSignal.timeout(25000));
+   let result=await db.rpc('hub_project_activity_report_v1',{p_tenant:member.tenant_id,p_number:number,p_from:from||null,p_to:to||null}).abortSignal(AbortSignal.timeout(25000));
+   if(!result.error&&!result.data){
+    const identity=await db.rpc('hub_project_report_register_identity_v1',{p_tenant:member.tenant_id,p_number:number});
+    if(identity.data==='created'||identity.data==='matched')result=await db.rpc('hub_project_activity_report_v1',{p_tenant:member.tenant_id,p_number:number,p_from:from||null,p_to:to||null}).abortSignal(AbortSignal.timeout(25000));
+    else if(identity.error||identity.data==='review')error='Projektidentiteten behöver granskas. Välj ett annat projekt eller kontakta administratören.';
+   }
    if(result.error)error='Projektunderlaget kunde inte hämtas. Försök igen.';
-   else if(!result.data)error='Projektnumret saknar verifierad projektidentitet i Humla.';
+   else if(!result.data&&!error)error='Projektnumret hittades inte i NeXT-registret eller har inget verifierat underlag. Sök i projektlistan nedan.';
    else report=result.data as ActivityData;
   }
  }
@@ -33,14 +50,21 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  <form className={styles.form}><label>Projektnummer<input name="projekt" required maxLength={35} defaultValue={number} placeholder="T.ex. 12664"/></label>
  <label>Från (valfritt)<input type="date" name="fran" defaultValue={from}/></label>
  <label>Till (valfritt)<input type="date" name="till" defaultValue={to}/></label>
- <button className="primary">Hämta projektrapport</button></form>
+ <button className="primary">Hämta projektrapport</button><Link className="secondary" href={listHref(1)}>Visa alla projekt</Link></form>
  {error&&<p role="alert">{error}</p>}
  {!number&&<p>Utan datumbegränsning visas allt tillgängligt underlag för projektet.</p>}</section>
  {report&&<><ActivityReport report={report} from={from} to={to}/>
  <section className={`panel ${styles.noPrint}`}><h2>Fördjupning</h2><div className={styles.links}>
  <Link className="secondary" href={`/kpi/projekt?project=${encodeURIComponent(report.id)}${from&&to?'&from='+from+'&to='+to:''}`}>Projektets ekonomi</Link>
  <Link className="secondary" href="/kpi/transportadministration/avfallsrapport">Avfallsrapport och kvitton</Link>
- <Link className="secondary" href="/kpi/transportadministration/grusrapport">Grusleveranser och vågkvitton</Link></div></section></>}
+ </div></section></>}
+ <section className={`panel ${styles.noPrint} ${styles.projectList}`}><details open={!report||undefined}><summary>Alla projekt i NeXT-registret{!listError&&` · ${projectCount.toLocaleString('sv-SE')} ${search?'träffar':'poster'}`}</summary>
+ <form className={styles.form}><label>Sök projektnummer eller projektnamn<input name="sok" defaultValue={search} placeholder="T.ex. Sturkö eller 12664"/></label><input type="hidden" name="fran" value={from}/><input type="hidden" name="till" value={to}/><button className="primary">Sök projekt</button>{search&&<Link className="secondary" href="?">Rensa sökning</Link>}</form>
+ {listError?<p role="alert">Projektregistret kunde inte hämtas.</p>:<><div className={styles.scroll}><table className={styles.table}><thead><tr><th>Projekt</th><th>Namn</th><th>Status</th><th>KST</th><th></th></tr></thead><tbody>
+ {projects.map(row=><tr key={row.project_number}><td>{row.project_number}</td><td>{row.project_name||'—'}</td><td>{row.project_status||'—'}</td><td>{row.cost_center||'—'}</td><td>{projectNumberPattern.test(row.project_number)?<Link prefetch={false} href={projectHref(row.project_number)}>Öppna rapport</Link>:<small>Ej rapportnummer</small>}</td></tr>)}
+ </tbody></table></div>{!projects.length&&<p>Inga projekt matchar sökningen.</p>}
+ <div className={styles.pagination}>{listPage>1?<Link className="secondary" href={listHref(listPage-1)}>Föregående</Link>:<span/>}<span>Sida {listPage} av {Math.max(1,Math.ceil(projectCount/pageSize))}</span>{listPage*pageSize<projectCount?<Link className="secondary" href={listHref(listPage+1)}>Nästa</Link>:<span/>}</div></>}
+ </details></section>
  </>}
  </div></KpiDetailShell>;
 }

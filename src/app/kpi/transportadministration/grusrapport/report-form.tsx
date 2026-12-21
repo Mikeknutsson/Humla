@@ -50,10 +50,10 @@ async function loadAttachments({project,params}: Lookup) {
   return attachments;
 }
 
-export function GravelReportForm({today,profileName}: {today:string;profileName:string}) {
-  const [number,setNumber] = useState('');
-  const [from,setFrom] = useState('');
-  const [to,setTo] = useState('');
+export function GravelReportForm({today,profileName,initialNumber='',initialFrom='',initialTo=''}: {today:string;profileName:string;initialNumber?:string;initialFrom?:string;initialTo?:string}) {
+  const [number,setNumber] = useState(initialNumber);
+  const [from,setFrom] = useState(initialFrom);
+  const [to,setTo] = useState(initialTo);
   const [lookup,setLookup] = useState<Lookup>();
   const [busy,setBusy] = useState<'lookup'|'pdf'>();
   const [error,setError] = useState('');
