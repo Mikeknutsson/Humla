@@ -6,6 +6,7 @@ import {featureVisible} from '@/lib/hub/dashboard-features';
 import {settlementLinks,settlementsPath} from '@/lib/kpi/settlement-partners';
 import FileComparison from './file-comparison';
 import MailSettlements,{type MailSettlement} from './mail-settlements';
+import WorkifyComparison,{type WorkifySettlement} from './workify-comparison';
 import {createClient} from '@/lib/supabase/server';
 
 export default async function PartnerSettlementPage({params}:{params:Promise<{partner:string}>}){
@@ -19,10 +20,14 @@ export default async function PartnerSettlementPage({params}:{params:Promise<{pa
  const {data:{user}}=await db.auth.getUser();
  if(!user)redirect('/kpi/login');
  const {data:member}=await db.from('hub_tenant_members').select('tenant_id').eq('user_id',user.id).eq('status','active').maybeSingle();
- const mail=member?await db.rpc('hub_partner_settlement_mail_v1',{p_tenant:member.tenant_id,p_partner:partner}):null;
+ const [mail,workify]=member?await Promise.all([
+  db.rpc('hub_partner_settlement_mail_v1',{p_tenant:member.tenant_id,p_partner:partner}),
+  db.rpc('hub_partner_settlement_comparison_v1',{t:member.tenant_id,p_partner:partner}),
+ ]):[null,null];
  return <KpiDetailShell query="" title={target.name} breadcrumb="Transportadministration / Avräkningskontroller">
   <div className="content"><p><Link href={settlementsPath} prefetch={false}>Alla avräkningskontroller</Link></p>
   <MailSettlements files={(mail?.data??[]) as MailSettlement[]} error={Boolean(!mail||mail.error)}/>
+  <WorkifyComparison data={(workify?.data??[]) as WorkifySettlement[]} error={Boolean(!workify||workify.error)}/>
   <FileComparison key={partner} partner={target.name}/></div>
  </KpiDetailShell>;
 }
