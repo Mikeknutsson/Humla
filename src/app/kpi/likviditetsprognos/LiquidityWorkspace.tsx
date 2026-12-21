@@ -25,10 +25,10 @@ export default function LiquidityWorkspace({tenant,today,initial}:{tenant:string
  let lastDate:string|null=null;
  for(const d of priorDates){const v=latest(d,'outcome')??latest(d,'confirmed')??latest(d,'forecast');if(!v)continue;
   if(lastDate&&shift(lastDate,7)!==d)running=null;
-  const balance=v.opening_balance??running;running=balance===null?null:balance+sum(v.amounts,income)+sum(v.amounts,costs);activeCredit=v.credit_limit??activeCredit;lastDate=d;
+  const balance:number|null=v.opening_balance??running;running=balance===null?null:balance+sum(v.amounts,income)+sum(v.amounts,costs);activeCredit=v.credit_limit??activeCredit;lastDate=d;
  }
  if(lastDate&&shift(lastDate,7)!==start)running=null;
- const columns=weeks.map(w=>{const v=w.v;const openingBalance=v?.opening_balance??running;const a=v?.amounts;const totalIn=a?sum(a,income):null,totalOut=a?sum(a,costs):null;const closing=openingBalance!==null&&totalIn!==null&&totalOut!==null?openingBalance+totalIn+totalOut:null;running=closing;activeCredit=v?.credit_limit??activeCredit;return {...w,openingBalance,totalIn,totalOut,closing,limit:activeCredit,headroom:closing!==null&&activeCredit!==null?closing+activeCredit:null};});
+ const columns=weeks.map(w=>{const v=w.v;const openingBalance:number|null=v?.opening_balance??running;const a=v?.amounts;const totalIn=a?sum(a,income):null,totalOut=a?sum(a,costs):null;const closing:number|null=openingBalance!==null&&totalIn!==null&&totalOut!==null?openingBalance+totalIn+totalOut:null;running=closing;activeCredit=v?.credit_limit??activeCredit;return {...w,openingBalance,totalIn,totalOut,closing,limit:activeCredit,headroom:closing!==null&&activeCredit!==null?closing+activeCredit:null};});
  const ratings=useMemo(()=>Array.from(new Set(versions.filter(v=>v.kind==='outcome').map(v=>v.week_start))).sort().reverse().flatMap(date=>{
   const actual=latest(date,'outcome');const candidates=versions.filter(v=>v.week_start===date&&v.kind==='forecast'&&v.created_at.slice(0,10)<date).sort((a,b)=>a.created_at.localeCompare(b.created_at));const forecast=candidates.filter(v=>v.created_at.slice(0,10)<=shift(date,-28)).at(-1)??candidates[0];if(!actual||!forecast)return [];
   const actualIn=sum(actual.amounts,income),actualOut=sum(actual.amounts,costs),predIn=sum(forecast.amounts,income),predOut=sum(forecast.amounts,costs);
