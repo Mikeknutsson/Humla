@@ -1,6 +1,6 @@
 /** Require a single date explicitly marked as the payout date. */
 export function stenaPdfPayoutDate(text: string) {
- const matches = text.matchAll(/\butbetalnings[ \t]*datum[\s:]*((?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2})|(?:\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}))(?!\d)/giu);
+ const matches = text.matchAll(/\b(?:utbetalnings[ \t]*datum[\s:]*|utbetala\s+till\s+Er\s+)((?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2})|(?:\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}))(?!\d)/giu);
  const dates = new Set<string>();
  for (const [,value] of matches) {
   const parts = value.split(/[-/.]/);

@@ -102,7 +102,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
  if (!allowed) return <section className="section"><h1>Avräkningskontroll</h1>
   <p>{permissionError ? "Behörigheten kunde inte kontrolleras." : "Behörighet saknas för avräkningskontrollen."}</p></section>;
 
- const [summary, imports, mail] = await Promise.all([
+ const [summary, imports, mail, pdfInvoices] = await Promise.all([
   isImport ? null : db.rpc("hub_stena_settlement_workspace", {
    p_tenant: member.tenant_id, p_month: month + "-01", p_page: page, p_only_review: review,
   }),
@@ -111,6 +111,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
    .eq("tenant_id", member.tenant_id).eq("status", "stored")
    .or("filename.ilike.%.pdf,filename.ilike.%.xlsx,filename.ilike.%.xls")
    .order("received_at", {ascending: false}).order("id").limit(500) : null,
+  isImport ? db.rpc('hub_stena_pdf_overview',{p_tenant:member.tenant_id}) : null,
  ]);
  const report = summary?.data as Report | null;
  const importFiles = (imports?.data?.imports ?? []) as ImportFile[];
@@ -205,6 +206,12 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
    </table></div>
   </details>}
   {isImport && <>
+   <section className="panel weekly-panel"><h2>Stena – självfakturor</h2>
+    <p>Grönt = alla bokningar stämmer mot portalen och Workify (differens under 200 kr). Avräknat är inte samma sak som utbetalt.</p>
+    {pdfInvoices?.error ? <p role="alert">Självfakturornas status kunde inte hämtas.</p> : <div className="table-wrap"><table className="data-table"><thead><tr><th>Faktura</th><th>Nettobelopp</th><th>Utbetalningsdatum</th><th>Avstämda bokningar</th><th>Status</th></tr></thead><tbody>
+    {((pdfInvoices?.data??[]) as {id:string;filename:string;net_amount:number|null;payment_date:string|null;bookings:number;cleared:number;deviations:number;status:string;error:string|null}[]).map(f=><tr key={f.id}><td>{f.filename}</td><td>{money(f.net_amount)}</td><td>{f.payment_date??"–"}</td><td>{f.cleared}/{f.bookings}</td><td><strong style={{color:f.status==='complete'?'#15803d':f.status==='review'?'#b45309':undefined}}>{f.status==='complete'?'✓ Klar':f.status==='review'?'Att granska':f.status==='waiting'?'Inväntar matchning':'Bearbetas'}</strong>{f.error&&<small> · {f.error}</small>}{f.deviations>0&&<small> · {f.deviations} differenser</small>}</td></tr>)}
+    </tbody></table></div>}
+   </section>
    <StenaImport refreshOnImport/>
    <section className="panel weekly-panel">
     <h2>Importerade Stena-filer</h2>
