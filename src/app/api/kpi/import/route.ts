@@ -203,7 +203,16 @@ export async function POST(request: Request) {
       const {data:ingested,error:ingestError}=await supabase.rpc('hub_kpi_ingest_workify_file_v1', {
         p_tenant_id:member.tenant_id,p_batch_id:batchId,p_rows:normalized,
       });
-      if(ingestError)throw ingestError;
+      if(ingestError){
+        if(ingestError.code==='55P03'){
+          await supabase.from('kpi_import_batches').update({
+            status:'failed',error_summary:[{message:'Workify-importen avbröts i väntan på en annan import.'}],
+          }).eq('id',batchId).eq('status','processing');
+          return Response.json({error:'En annan Workify-import behandlas. Originalfilen är sparad. Försök igen när den har slutförts.'},{status:503,headers:{'Retry-After':'15'}});
+        }
+        console.error('[workify-import]',{batchId,code:ingestError.code});
+        throw new Error('Hubben kunde inte läsa in Workify-filen. Originalfilen är sparad.');
+      }
       if(ingested.status==='blocked_changes')return Response.json({
         ...ingested,batchId,error:`Importen stoppades: ${ingested.changedRows} rader på befintliga ordrar har ändrats eller kan inte skiljas säkert från tidigare rader. Originalfilen är sparad. Inga nya ekonomirader har lagts till och inga tidigare belopp har skrivits över.`,
       },{status:409});
