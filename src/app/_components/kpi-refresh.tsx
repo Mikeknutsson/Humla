@@ -29,9 +29,12 @@ function KpiRefreshBar() {
   const generation=useRef<string|null>(null);
   const [updatePending,setUpdatePending]=useState(false);
   const query=search.toString();
+  const isLogin=pathname==='/kpi/login';
+  const selection=useRef({pathname,query});
+  useEffect(()=>{selection.current={pathname,query};},[pathname,query]);
   const queued=sync?.status==='queued';
   useEffect(()=>{
-    if(pathname==='/kpi/login')return;
+    if(isLogin)return;
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>|undefined,checking=false,failures=0;
     async function check(){
@@ -50,7 +53,7 @@ function KpiRefreshBar() {
         if(generation.current&&version&&generation.current!==version){
           setUpdatePending(true);
           const editing=document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');
-          if(canAutoRefreshKpi(pathname,query)&&!editing){
+          if(canAutoRefreshKpi(selection.current.pathname,selection.current.query)&&!editing){
             // A document refresh clears client report snapshots too, including
             // monthly reports and forecast period caches. URL filters survive.
             window.location.reload();
@@ -70,12 +73,12 @@ function KpiRefreshBar() {
       }
     }
     const recheck=()=>void check();
-    void check();
+    timer=setTimeout(check,1200);
     window.addEventListener('focus',recheck);
     window.addEventListener('humla:kpi-imported',recheck);
     document.addEventListener('visibilitychange',recheck);
     return ()=>{controller.abort();if(timer)clearTimeout(timer);window.removeEventListener('focus',recheck);window.removeEventListener('humla:kpi-imported',recheck);document.removeEventListener('visibilitychange',recheck);};
-  },[pathname,query]);
+  },[isLogin]);
   const lastSync=sync?.synced_at?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',dateStyle:'short',timeStyle:'short'}).format(new Date(sync.synced_at)):null;
   if (pathname === "/kpi/login" || pathname === "/kpi/fordon") return null;
 

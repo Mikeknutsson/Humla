@@ -200,6 +200,7 @@ type ForemanDetailsProps = {
 };
 
 async function ForemanDetails({db,args,overview,base,continuous,historyTo,areaYear,groupUnits,hideSoldVehicle,showCards=true}:ForemanDetailsProps) {
+ const comparisons=showCards?loadUnitComparisons({db,args,continuous,historyTo,areaYear,groupUnits}):undefined;
  const {data,error}=await db.rpc('hub_transport_leader_scorecard_v4',args);
  const details=data as (TransportScorecard & {area_kpis?:AreaKpis;driver_count?:DriverCount})|null;
  const current=details?.generation===overview.generation?details:null;
@@ -216,15 +217,15 @@ async function ForemanDetails({db,args,overview,base,continuous,historyTo,areaYe
      </Suspense>
    : <section className="panel"><h2>Resultatets utveckling</h2><p>Trenddiagrammet visas inte för ett urval av separata månader.</p></section>}
   {showCards&&<Suspense fallback={<section className="panel" role="status"><h2>Enheternas balans</h2><p>Hämtar jämförelse …</p></section>}>
-   <UnitCards db={db} args={args} report={report} base={base} continuous={continuous} historyTo={historyTo} areaYear={areaYear} groupUnits={groupUnits} hideSoldVehicle={hideSoldVehicle}/>
+   <UnitCards db={db} args={args} report={report} base={base} continuous={continuous} historyTo={historyTo} areaYear={areaYear} groupUnits={groupUnits} hideSoldVehicle={hideSoldVehicle} comparisons={comparisons}/>
   </Suspense>}
  </>;
 }
 
-async function UnitCards({db,args,report,base,continuous,historyTo,areaYear,groupUnits,hideSoldVehicle}:{db:ForemanClient;args:ForemanArgs;report:TransportScorecard;base:string;continuous:boolean;historyTo:string;areaYear:ForemanDetailsProps['areaYear'];groupUnits:boolean;hideSoldVehicle:boolean}) {
+function loadUnitComparisons({db,args,continuous,historyTo,areaYear,groupUnits}:Pick<ForemanDetailsProps,'db'|'args'|'continuous'|'historyTo'|'areaYear'|'groupUnits'>) {
  const sameYearPeriod=areaYear&&continuous&&args.p_from===areaYear.from&&args.p_to===areaYear.to;
  const reuseHistory=areaYear&&continuous&&args.p_from===areaYear.from&&args.p_to>historyTo&&areaYear.to===historyTo;
- const [old,history,year]=await Promise.all([
+ const results=Promise.all([
   db.rpc('hub_foreman_comparison_v1',{...args,p_from:previousYearDate(args.p_from),p_to:previousYearDate(args.p_to)}),
   continuous&&args.p_to>historyTo&&args.p_from<=historyTo
    ?db.rpc('hub_foreman_comparison_v1',{...args,p_to:historyTo})
@@ -233,6 +234,12 @@ async function UnitCards({db,args,report,base,continuous,historyTo,areaYear,grou
    ?db.rpc('hub_foreman_comparison_v1',{p_tenant:args.p_tenant,p_user:args.p_user,p_from:areaYear.from,p_to:areaYear.to})
    :Promise.resolve(null),
  ]);
+ return {sameYearPeriod,reuseHistory,results};
+}
+
+async function UnitCards({db,args,report,base,continuous,historyTo,areaYear,groupUnits,hideSoldVehicle,comparisons}:{db:ForemanClient;args:ForemanArgs;report:TransportScorecard;base:string;continuous:boolean;historyTo:string;areaYear:ForemanDetailsProps['areaYear'];groupUnits:boolean;hideSoldVehicle:boolean;comparisons?:ReturnType<typeof loadUnitComparisons>}) {
+ const {sameYearPeriod,reuseHistory,results}=comparisons??loadUnitComparisons({db,args,continuous,historyTo,areaYear,groupUnits});
+ const [old,history,year]=await results;
  const yearReport=sameYearPeriod?report:((reuseHistory?history:year)?.data as TransportScorecard|null);
  const areaYearReport=yearReport?.generation===report.generation?yearReport:null;
  const previous=old.data as TransportScorecard|null;
