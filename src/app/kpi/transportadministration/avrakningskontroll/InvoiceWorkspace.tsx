@@ -55,7 +55,7 @@ export default function InvoiceWorkspace({initial,tenant,initialInvoice,initialB
    const {data,error}=await createClient().rpc("hub_stena_invoice_workspace",{p_tenant:tenant,p_invoice:id});
    if(error||!data?.[0])throw Error("Fakturan kunde inte hämtas.");
    const r=data[0] as Invoice;
-   setSelected(r);setState(r.review_state);setNote(r.note??"");setOnlyIssues(!booking&&r.cleared!==r.bookings);setLineQuery(booking);
+   setSelected(r);setState(r.changed_since_review?"in_progress":r.review_state);setNote(r.changed_since_review?"":r.note??"");setOnlyIssues(!booking&&r.cleared!==r.bookings);setLineQuery(booking);
    setRows(prev=>prev.map(x=>x.id===r.id?{...r,lines:null}:x));
   }catch(e){setMessage(e instanceof Error?e.message:"Fakturan kunde inte hämtas.");}finally{setLoading("");}
  },[tenant]);
@@ -119,6 +119,7 @@ export default function InvoiceWorkspace({initial,tenant,initialInvoice,initialB
    <div className={styles.invoiceInfo}><span className={styles.invoiceBadge} data-tone={selected.status}>{statusLabel[selected.status]}</span><strong>{money(selected.net_amount)}</strong><span>Betaldatum: {date(selected.payment_date)}</span><span>{selected.cleared} av {selected.bookings} avstämda</span></div>
    {selected.error&&<p role="alert">{selected.error}</p>}
    {selected.changed_since_review&&<p role="alert">Underlaget har ändrats sedan senaste uppföljningen. Kontrollera på nytt.</p>}
+   {selected.changed_since_review&&selected.note&&<p>Tidigare anteckning {selected.note}</p>}
    <div className={styles.invoiceToolbar}><label>Sök i fakturan<input type="search" value={lineQuery} onChange={e=>setLineQuery(e.target.value)} placeholder="Bokning, Workify-order eller regnummer"/></label>{lineQuery&&<button className="secondary" type="button" onClick={()=>setLineQuery("")}>Rensa sökning</button>}</div>
    <label className={styles.check}><input type="checkbox" checked={onlyIssues} onChange={e=>setOnlyIssues(e.target.checked)}/> Visa bara bokningar som inte är klara</label>
    {shown.length?<div className="table-wrap"><table className={"data-table "+styles.invoiceTable}><thead><tr><th>Datum</th><th>Bokning</th><th>Workify-order</th><th>Fordon</th><th>PDF</th><th>Stena portal</th><th>Workify</th><th>Workify − PDF</th><th>Kontroll</th></tr></thead><tbody>{shown.map((l,i)=><tr key={i}><td>{l.date}</td><td><Link href={settlementPath+"?"+new URLSearchParams({tab:"all",month:l.date.slice(0,7),q:l.booking})}>{l.booking}</Link></td><td>{l.workify_orders?.join(", ")||"–"}</td><td>{l.registration}</td><td>{money(l.amount)} <PdfRowButton partner="stena" reference={l.booking} day={l.date} registration={l.registration}
