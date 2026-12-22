@@ -18,7 +18,7 @@ const status=(r:Entry)=>r.status?(labels[r.status.toLowerCase()]??r.status):r.in
 type SourceName='Workify'|'NeXT'|'NeXT tid';
 type BlockKey='time'|'machines'|'transport'|'material'|'waste'|'other';
 const blocks:{key:BlockKey;title:string;description:string}[]=[
- {key:'time',title:'Arbetstid',description:'Rapporterade personaltimmar per roll och maskin. Maskinkopplingar på samma arbetsdag utan samma AO är möjliga, inte verifierade.'},
+ {key:'time',title:'Arbetstid',description:'Personaltimmar per roll och tidtyp.'},
  {key:'machines',title:'Maskiner och utrustning',description:'Maskintid, hyror och redskap.'},
  {key:'transport',title:'Transporter och fordon',description:'Lastbilar, ekipage, maskinflyttar och övriga fordonsresurser.'},
  {key:'material',title:'Material och grusleveranser',description:'Levererat material och förbrukningsmaterial.'},
@@ -43,10 +43,7 @@ function blockSource(source:Source,name:SourceName,key:BlockKey):Source {
  const summary=source.summary.filter(r=>blockFor(name,r)===key),rows=source.rows.filter(r=>blockFor(name,r)===key);
  const mapped=name==='Workify'&&key==='transport'
   ? groupedArticles(summary,row=>{const label=transportGroup(name,row);return label==='Övrig transport'?null:label;})
-  : key==='time'&&name!=='Workify'?groupedArticles(summary,row=>{
-   if(isOvertimeAndFlex(row))return 'ÖT och flex';
-   return name==='NeXT'&&siteLaborCode(row)?'Anläggare':null;
-  }):summary;
+  : key==='time'?groupedArticles(summary,row=>laborGroup(name,row)):summary;
  return {summary:mapped,rows,count:rows.length};
 }
 const unitLabels:Record<string,string>={tim:'Timmar',ton:'Ton',st:'Styck',lass:'Lass',dag:'Dagar',dygn:'Dygn'};
@@ -101,6 +98,40 @@ const regularSiteLabor=(row:Summary)=>/^(AN1|UEA)$/i.test(row.code??'')&&!/ · t
 const siteLaborCode=(row:Pick<Summary,'code'>)=>/^(PE1003|UEA1003)$/i.test((row.code??'').trim());
 const resourceSiteLabor=(row:Summary)=>siteLaborCode(row)||/^anläggare\b/i.test(row.article??'');
 const hours=(rows:Summary[])=>quantityTotals(rows).get('tim');
+
+const laborGroups=['Maskinförare','Anläggare','ÖT och flex','Övrig tid'] as const;
+function laborGroup(source:SourceName,row:Summary):typeof laborGroups[number] {
+ if(isOvertimeAndFlex(row))return 'ÖT och flex';
+ const code=(row.code??'').trim();
+ if(source==='NeXT tid'){
+  if(regularSiteLabor(row))return 'Anläggare';
+  if(/^(MA|UEM)$/i.test(code)&&!/ · tidkod /i.test(row.article??''))return 'Maskinförare';
+ }else{
+  if(resourceSiteLabor(row))return 'Anläggare';
+  if(/^PE1002$/i.test(code)||/^maskinförare\b/i.test(row.article??''))return 'Maskinförare';
+ }
+ return 'Övrig tid';
+}
+
+function LaborSummary({groups}:{groups:ReturnType<typeof sourcesOf>}){
+ const columns=groups.filter(({source})=>source.summary.some(row=>normalizedUnit(row.unit)==='tim'&&row.quantity!==null));
+ if(!columns.length)return null;
+ return <>
+  <div className={styles.scroll}>
+   <table className={`${styles.table} ${styles.overviewTable}`}>
+    <thead><tr><th scope="col">Personaltid</th>{columns.map(({name})=><th scope="col" key={name}>{name==='NeXT'?'NeXT resurser':name}</th>)}</tr></thead>
+    <tbody>{laborGroups.map(label=>{
+     const values=columns.map(({source})=>hours(source.summary.filter(row=>row.article===label)));
+     return values.some(value=>value!==undefined)?<tr key={label}>
+      <th scope="row">{label}</th>
+      {values.map((value,index)=><td key={columns[index].name}>{value===undefined?'—':fmt(value)+' tim'}</td>)}
+     </tr>:null;
+    })}</tbody>
+   </table>
+  </div>
+  {columns.length>1&&<p className={styles.note}>Källorna visas var för sig eftersom samma arbete kan förekomma i flera underlag.</p>}
+ </>;
+}
 
 function ActivityOverview({report}:{report:ActivityData}) {
  const workify=report.workify.summary;
@@ -179,11 +210,11 @@ function SummaryTable({source,showAmount=true,time=false}:{source:Source;showAmo
  return <div className={styles.scroll}><table className={styles.table}><thead><tr><th>{time?'Roll / maskin':'Artikel'}</th><th>Mängd</th><th>Enhet</th><th>Rader</th>{showAmount&&<th>Källbelopp (kr)</th>}</tr></thead><tbody>
  {source.summary.map((r,i)=><tr key={i}><td><strong>{r.article||'Artikel saknas'}</strong><small>{r.code}</small></td><td>{fmt(r.quantity)}</td><td>{r.unit||'—'}</td><td>{r.rows}</td>{showAmount&&<td>{fmt(r.amount)}</td>}</tr>)}</tbody></table></div>;
 }
-function Details({source,workify,showAmount=true}:{source:Source;workify:boolean;showAmount?:boolean}){
+function Details({source,workify,showAmount=true,label='Visa detaljerade rader'}:{source:Source;workify:boolean;showAmount?:boolean;label?:string}){
  const [search,setSearch]=useState(''),[page,setPage]=useState(0),[onlyPerformed,setOnlyPerformed]=useState(false);
  const rows=source.rows.filter(r=>(!onlyPerformed||r.performed)&&[r.date,r.reference,r.title,r.article,r.code,r.comment,r.resource,r.time_code,r.machine_match?matchLabels[r.machine_match]:'',status(r)].join(' ').toLowerCase().includes(search.toLowerCase()));
  const size=50,max=Math.max(0,Math.ceil(rows.length/size)-1),index=Math.min(page,max);
- return <details className={styles.noPrint}><summary>Visa detaljerade rader ({source.count})</summary>
+ return <details className={styles.noPrint}><summary>{label} ({source.count})</summary>
  <div className={styles.filter}><label>Sök i underlag<input value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}} placeholder="Order, artikel, datum, fordon"/></label>
  {workify&&<label className={styles.check}><input type="checkbox" checked={onlyPerformed} onChange={e=>{setOnlyPerformed(e.target.checked);setPage(0)}}/>Enbart utfört/rapporterat</label>}</div>
  <div className={styles.scroll}><table className={styles.table}><thead><tr><th>Datum</th><th>Order / AO</th><th>Artikel</th><th>Mängd</th><th>Resurs</th><th>Status</th>{showAmount&&<th>Källbelopp (kr)</th>}</tr></thead><tbody>
@@ -234,9 +265,13 @@ export function ActivityReport({report:fullReport,from,to}:{report:ActivityData;
     {block.key==='time'&&t&&<strong className={styles.blockMetric}>{fmt(t.hours)} tim <small>rapporterad personaltid</small></strong>}
     {block.key==='material'&&<Link className="secondary" prefetch={false} href={`/kpi/transportadministration/grusrapport?projekt=${encodeURIComponent(report.number)}&fran=${encodeURIComponent(from)}&till=${encodeURIComponent(to)}`}>Grusleveranser / vågkvitton</Link>}
    </div>
-   {groups.map(({name,source})=><div className={styles.sourceGroup} key={name}>
+   {block.key==='time'?<>
+    <LaborSummary groups={groups}/>
+    {groups.filter(({source})=>source.rows.length).map(({name,source})=>
+     <Details key={name} source={source} workify={name==='Workify'} showAmount={name!=='NeXT tid'}
+      label={name==='NeXT'?'Detaljer från NeXT resurser':`Detaljer från ${name}`}/>)}
+   </>:groups.map(({name,source})=><div className={styles.sourceGroup} key={name}>
     <div className={styles.header}><h3>{name==='NeXT tid'?'NeXT · tidrapporter':name==='NeXT'?'NeXT · resursuppföljning':'Workify'}</h3><span className={styles.groupQuantity}>{quantityText(source.summary)}</span></div>
-    {name==='NeXT tid'&&<p className={styles.note}>ÖT1–ÖT5 summeras som ÖT och flex. Tidkoden visas på varje detaljrad.</p>}
     {name==='Workify'&&source.summary.length===0?<p>Inga utförda eller rapporterade rader i detta block.</p>:source.summary.length>0&&<SummaryTable source={source} showAmount={name!=='NeXT tid'} time={name==='NeXT tid'}/>}
     {!!source.rows.length&&<Details source={source} workify={name==='Workify'} showAmount={name!=='NeXT tid'}/>}
    </div>)}
