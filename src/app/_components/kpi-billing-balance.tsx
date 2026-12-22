@@ -26,7 +26,8 @@ export function KpiBillingBalance({query,costCenters}:{query:string;costCenters:
  const current=loaded?.query===query?loaded:null,data=current?.data;
  useEffect(()=>{if(!nearViewport)return;
   const controller=new AbortController();let active=true;
-  fetch('/api/kpi/billing-balance?'+query,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(35000)])})
+  const timer=window.setTimeout(()=>{
+  void fetch('/api/kpi/billing-balance?'+query,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(35000)])})
    .then(async r=>{if(r.status===504){
      if(active)setLoaded({query,error:'Faktureringsbalansen tog för lång tid att hämta.'});
      return;
@@ -39,7 +40,8 @@ export function KpiBillingBalance({query,costCenters}:{query:string;costCenters:
       :'Faktureringsbalansen kunde inte hämtas.';
     setLoaded({query,error:message});
    });
-  return()=>{active=false;controller.abort();};
+  },250);
+  return()=>{active=false;window.clearTimeout(timer);controller.abort();};
  },[query,attempt,nearViewport]);
  const tone=data?.balance==null||data.balance===0?'neutral':data.balance>0?'positive':'negative';
  const scale=Math.max(1,...(data?.weeks??[]).map(w=>Math.abs(w.balance)));
