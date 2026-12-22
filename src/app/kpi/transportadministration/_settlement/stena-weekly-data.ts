@@ -16,14 +16,12 @@ type StenaRow = RowReview & {
  status: string;
 };
 type Correction = Pick<WeeklyRow, 'fingerprint' | 'corrected_registration' | 'corrected_reference'>;
-const existingPageSize = 80;
 
 export async function stenaWeeklyData(db: Awaited<ReturnType<typeof createClient>>, tenant: string, month: string): Promise<WeeklyReport | null> {
- const fetchPage = (page: number) => db.rpc('hub_stena_settlement_workspace_search', {
-  p_tenant: tenant, p_month: month + '-01', p_page: page, p_only_review: false, p_search: '',
- });
  const [first, evidence] = await Promise.all([
-  fetchPage(0),
+  db.rpc('hub_stena_settlement_workspace_search', {
+   p_tenant: tenant, p_month: month + '-01', p_page: -1, p_only_review: false, p_search: '',
+  }),
   db.rpc('hub_stena_period_buckets',{p_tenant:tenant,p_month:month+'-01'}),
  ]);
  if (first.error || !first.data || evidence.error || !evidence.data) return null;
@@ -38,14 +36,8 @@ export async function stenaWeeklyData(db: Awaited<ReturnType<typeof createClient
    });
   }
  }
- const rows = first.data.rows as StenaRow[];
- const pageCount = Math.ceil(first.data.filtered_count / existingPageSize);
- for (let page = 1; page < pageCount; page += 4) {
-  const batch = await Promise.all(Array.from({length: Math.min(4, pageCount - page)}, (_, index) => fetchPage(page + index)));
-  if (batch.some(result => result.error || !result.data)) return null;
-  rows.push(...batch.flatMap(result => result.data.rows as StenaRow[]));
- }
- const workifyRows = rows.filter(row => row.workify !== null);
+ const workifyRows = first.data.rows as StenaRow[];
+ if (!workifyRows.length) return {ready:first.data.report_available,rows:[]};
  const [corrections, comments] = await Promise.all([
   db.rpc('hub_workify_weekly_review_workspace', {
    p_tenant: tenant, p_partner: 'stena', p_row_ids: workifyRows.map(row => row.id),
