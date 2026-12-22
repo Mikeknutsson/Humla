@@ -50,7 +50,6 @@ function SourceValue({original, corrected}: {original: string | null; corrected:
 
 function Editor({row, partner, close, saved}: {row: WeeklyRow; partner: Partner; close: () => void; saved: () => void}) {
  const [error, setError] = useState('');
- const [confirmed, setConfirmed] = useState(false);
  const difference=row.settled_amount==null||row.workify_amount==null?null:row.settled_amount-row.workify_amount;
  const [saving, start] = useTransition();
  return <form className={styles.editor} onSubmit={event => {
@@ -60,10 +59,6 @@ function Editor({row, partner, close, saved}: {row: WeeklyRow; partner: Partner;
   const state = form.get('state') as ReviewState | null;
   if (!state || saving) return;
   const note = String(form.get('note') ?? '').trim();
-  if (state === 'reviewed' && (!confirmed || !note)) {
-   setError('Skriv vad du har kontrollerat och bekräfta granskningen.');
-   return;
-  }
   setError('');
   start(async () => {
    const issue = await saveWeeklyReview({
@@ -85,12 +80,11 @@ function Editor({row, partner, close, saved}: {row: WeeklyRow; partner: Partner;
     defaultValue={row.corrected_reference ?? ''}/></label>
    <label>Anteckning<textarea name="note" rows={2} maxLength={1000} defaultValue={row.changed_since_review ? '' : row.note ?? ''}/></label>
   </div>
-   <label><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> Jag har kontrollerat den här raden och dess underlag</label>
   </fieldset>
   {error && <p className={styles.error} role="alert">{error}</p>}
   <div className={styles.editorButtons}>
    <button type="submit" className="secondary" name="state" value="in_progress" disabled={saving}>Spara som pågår</button>
-   <button type="submit" className={styles.approve} name="state" value="reviewed" disabled={saving||!confirmed}><Check size={16}/> Godkänn granskningen</button>
+   <button type="submit" className={styles.approve} name="state" value="reviewed" disabled={saving}><Check size={16}/> Godkänn</button>
    {complete(row) && <button type="submit" className="secondary" name="state" value="todo" disabled={saving}>Öppna igen</button>}
    <button type="button" className="secondary" onClick={close} disabled={saving}>Stäng</button>
    {saving && <span role="status">Sparar…</span>}

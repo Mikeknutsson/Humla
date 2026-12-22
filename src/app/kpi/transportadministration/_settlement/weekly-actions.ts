@@ -8,7 +8,6 @@ export async function saveWeeklyReview(input: {
  state: ReviewState; note: string; registration: string; reference: string;
 }) {
  const note=input.note.trim();
- if (input.state==='reviewed'&&!note) return 'Skriv en kort anteckning om vad du har kontrollerat.';
  const db = await createClient();
  const {data: {user}} = await db.auth.getUser();
  if (!user) return 'Din session har gått ut. Logga in igen.';
