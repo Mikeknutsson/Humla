@@ -72,11 +72,17 @@ export async function GET(request:Request){
  };
  const loadDepartment=(code:string)=>loadComparable(code,filters);
  if(format==='pdf'){
+  const codes=[...new Set(costCenter.split(','))];
+  if(codes.length>1)codes.unshift(costCenter);
+  const names:Record<string,string>={'10':'Entreprenad','20':'Sortergården','30':'Transport','40':'Verkstad','50':'Fastigheter','60':'Skåne','90':'Övrigt'};
   const departments=[];
-  if(costCenter.includes(','))departments.push({code:costCenter,name:'Sammanlagt',result:await loadDepartment(costCenter)});
-  for(const code of [...new Set(costCenter.split(','))])departments.push({code,name:({'10':'Entreprenad','20':'Sortergården','30':'Transport','40':'Verkstad','50':'Fastigheter','60':'Skåne','90':'Övrigt'} as Record<string,string>)[code],result:await loadDepartment(code)});
+  for(let offset=0;offset<codes.length;offset+=2){
+   departments.push(...await Promise.all(codes.slice(offset,offset+2).map(async code=>({
+    code,name:code.includes(',')?'Sammanlagt':names[code],result:await loadDepartment(code),
+   }))));
+  }
   if(departments.some(d=>d.result.error||!d.result.data))return Response.json({error:'Underlag för samtliga valda avdelningar krävs för PDF-rapporten.'},{status:503});
-  if(new Set(departments.map(d=>d.result.data!.generation)).size!==1)return Response.json({error:'KPI-underlaget uppdaterades under exporten. Hämta PDF igen.'},{status:503});
+  if(new Set(departments.map(d=>JSON.stringify([d.result.data!.generation,d.result.data!.correction_revision]))).size!==1)return Response.json({error:'KPI-underlaget uppdaterades under exporten. Hämta PDF igen.'},{status:503});
   try{const bytes=await departmentMonthlyPdf(departments.map(d=>({code:d.code,name:d.name,report:d.result.data!})),variant);return new Response(new Uint8Array(bytes),{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="humla-manadsrapport-${variant}-${period.from}-${period.to}.pdf"`,'Cache-Control':'private, no-store'}});}catch{return Response.json({error:'PDF kunde inte skapas.'},{status:500});}
  }
  const part=format?null:params.get('part');
