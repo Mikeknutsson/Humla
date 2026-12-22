@@ -50,15 +50,18 @@ function SourceValue({original, corrected}: {original: string | null; corrected:
 
 function Editor({row, partner, close, saved}: {row: WeeklyRow; partner: Partner; close: () => void; saved: () => void}) {
  const [error, setError] = useState('');
+ const [confirmed, setConfirmed] = useState(false);
+ const difference=row.settled_amount==null||row.workify_amount==null?null:row.settled_amount-row.workify_amount;
  const [saving, start] = useTransition();
  return <form className={styles.editor} onSubmit={event => {
   event.preventDefault();
   const submitter = (event.nativeEvent as SubmitEvent).submitter;
   const form = new FormData(event.currentTarget, submitter);
-  const state = (form.get('state') ?? 'reviewed') as ReviewState;
+  const state = form.get('state') as ReviewState | null;
+  if (!state || saving) return;
   const note = String(form.get('note') ?? '').trim();
-  if (state === 'reviewed' && partner === 'stena' && !note) {
-   setError('Skriv en kort anteckning om vad du har kontrollerat.');
+  if (state === 'reviewed' && (!confirmed || !note)) {
+   setError('Skriv vad du har kontrollerat och bekräfta granskningen.');
    return;
   }
   setError('');
@@ -71,18 +74,23 @@ function Editor({row, partner, close, saved}: {row: WeeklyRow; partner: Partner;
    else saved();
   });
  }}>
-  <p>Rättelserna visas i veckokontrollen. Avräkningsbelopp och källunderlag hämtas från originalen.</p>
+  <p><strong>{row.workify_order ? `Workify ${row.workify_order}` : row.reference ?? 'Avräkningsrad'}</strong> · {row.day} · {sourceLabels[row.source_status]}{difference!==null&&<> · Avräknat minus Workify {money.format(difference)}</>}</p>
+  {row.changed_since_review&&<p role="status">Underlaget har ändrats. Granska den aktuella raden innan du godkänner igen.</p>}
+  {row.changed_since_review&&row.note&&<p>Tidigare anteckning {row.note}</p>}
+  <fieldset disabled={saving}>
   <div className={styles.editorFields}>
    <label>Korrigerat regnummer<input name="registration" placeholder={row.registration ?? 'ABC12D'} maxLength={12}
     defaultValue={row.corrected_registration ?? ''}/></label>
    <label>Korrigerad referens<input name="reference" placeholder={row.reference ?? 'Ange referens'} maxLength={100}
     defaultValue={row.corrected_reference ?? ''}/></label>
-   <label>Anteckning<textarea name="note" rows={2} maxLength={1000} defaultValue={row.note ?? ''}/></label>
+   <label>Anteckning<textarea name="note" rows={2} maxLength={1000} defaultValue={row.changed_since_review ? '' : row.note ?? ''}/></label>
   </div>
+   <label><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> Jag har kontrollerat den här raden och dess underlag</label>
+  </fieldset>
   {error && <p className={styles.error} role="alert">{error}</p>}
   <div className={styles.editorButtons}>
-   <button type="submit" className={styles.approve} name="state" value="reviewed" disabled={saving}><Check size={16}/> Godkänn</button>
    <button type="submit" className="secondary" name="state" value="in_progress" disabled={saving}>Spara som pågår</button>
+   <button type="submit" className={styles.approve} name="state" value="reviewed" disabled={saving||!confirmed}><Check size={16}/> Godkänn granskningen</button>
    {complete(row) && <button type="submit" className="secondary" name="state" value="todo" disabled={saving}>Öppna igen</button>}
    <button type="button" className="secondary" onClick={close} disabled={saving}>Stäng</button>
    {saving && <span role="status">Sparar…</span>}
@@ -94,6 +102,7 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
  const router = useRouter();
  const [view, setView] = useState<View>('all');
  const [search, setSearch] = useState('');
+ const [onlyChanged, setOnlyChanged] = useState(false);
  const [source, setSource] = useState<WeeklyRow['source_status'] | ''>('');
  const [column, setColumn] = useState<Column>('day');
  const [direction, setDirection] = useState<'ascending' | 'descending'>('descending');
@@ -106,7 +115,7 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
  if (!data.ready) return <p>Publicerat Workify-underlag krävs för att visa veckokontrollen.</p>;
 
  const query = search.trim().toLocaleLowerCase('sv-SE');
- const filtered = data.rows.filter(row => (!source || row.source_status === source) &&
+ const filtered = data.rows.filter(row => (!onlyChanged || row.changed_since_review) && (!source || row.source_status === source) &&
   (!query || [row.day, row.registration, row.corrected_registration, row.reference, row.corrected_reference,
    row.workify_order, row.invoice, row.article_comment].join(' ').toLocaleLowerCase('sv-SE').includes(query)));
  const checked = filtered.filter(complete).length;
@@ -153,6 +162,7 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
    <label>Underlag<select value={source} onChange={event => {setSource(event.target.value as typeof source); setPage(0);}}>
     <option value="">Alla underlag</option>{Object.entries(sourceLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
    </select></label>
+   <label><input type="checkbox" checked={onlyChanged} onChange={event=>{setOnlyChanged(event.target.checked);setView('all');setPage(0);}}/> Ändrat sedan granskning</label>
   </div>
   <p role="status" className={styles.feedback}>{refreshing ? 'Uppdaterar veckokontrollen…' : feedback}</p>
   {!weekGroups.length && <p className={styles.empty}>Inga körningar i urvalet.</p>}
@@ -204,7 +214,7 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
         </tr>
         {edit === row.id && <tr><td className={styles.editorCell} colSpan={columns.length + 1}>
          <Editor key={row.revision + row.fingerprint} row={row} partner={partner} close={() => setEdit('')} saved={() => {
-          setEdit(''); setFeedback('Granskningen sparades.'); refresh(() => router.refresh());
+          setEdit(''); setFeedback('Granskningen sparades. PDF-statusen följer källunderlaget.'); refresh(() => router.refresh());
          }}/>
         </td></tr>}
        </Fragment>;
