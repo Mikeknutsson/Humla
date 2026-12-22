@@ -1,3 +1,4 @@
+import {Suspense} from "react";
 import Link from "next/link";
 import {isStenaAttachment, transportWorkspaceAccess} from '@/lib/hub/transport-workspace-access';
 import {redirect} from "next/navigation";
@@ -113,7 +114,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
  if (!allowed) return <section className="section"><h1>Avräkningskontroll</h1>
   <p>{permissionError ? "Behörigheten kunde inte kontrolleras." : "Behörighet saknas för avräkningskontrollen."}</p></section>;
 
- const [summary, imports, mail, pdfInvoices, buckets, weekly] = await Promise.all([
+ const [summary, imports, mail] = await Promise.all([
   isImport || isInvoice || isPeriod || isWeekly ? null : db.rpc("hub_stena_settlement_workspace_search", {
    p_tenant: member.tenant_id, p_month: month + "-01", p_page: page, p_only_review: review, p_search: search, p_exact_id: focus,
   }),
@@ -122,9 +123,6 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
    .eq("tenant_id", member.tenant_id).eq("status", "stored")
    .or("filename.ilike.%.pdf,filename.ilike.%.xlsx,filename.ilike.%.xls")
    .order("received_at", {ascending: false}).order("id").limit(500) : null,
-  isInvoice ? db.rpc('hub_stena_invoice_workspace',{p_tenant:member.tenant_id}) : null,
-  isPeriod ? db.rpc('hub_stena_period_buckets',{p_tenant:member.tenant_id,p_month:month+'-01'}) : null,
-  isWeekly ? stenaWeeklyData(db, member.tenant_id, month) : null,
  ]);
  const report = summary?.data as Report | null;
  const importFiles = (imports?.data?.imports ?? []) as ImportFile[];
@@ -139,7 +137,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
     <div><h2>Stena Recycling AB</h2><p>{isWeekly ? "Avcheckning per leveransvecka" : isPeriod ? "Avräkningsfakturor och kvarvarande order per leveransmånad" : isInvoice ? "Självfakturor från mejlen · Belopp exklusive moms" : <>Beräknat betalningsdatum <strong>{stenaPaymentDate(month + "-01")}</strong> · Belopp exklusive moms</>}</p></div>
    </section>
    <nav className={styles.tabs} aria-label="Avräkningskontroll">
-    {Object.entries(tabs).map(([key,label]) => <Link key={key} aria-current={tab===key?"page":undefined}
+    {Object.entries(tabs).map(([key,label]) => <Link key={key} prefetch={false} aria-current={tab===key?"page":undefined}
      className="secondary" href={base+"?"+new URLSearchParams({month,tab:key})}>{label}{key==="queue"&&report ? ` (${report.totals.review_rows})` : ""}</Link>)}
    </nav>
    {!isImport && !isInvoice && <section className={`period-bar ${styles.filters}`} aria-label="Leveransperiod">
@@ -151,9 +149,15 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
     </form>
     {!transportOnly && <Link className="secondary" href="/kpi/betalningsprognos">Betalningsprognos</Link>}
    </section>}
-   {isWeekly && <WeeklyWorkify key={month} partner="stena" data={weekly}/>}
-   {isPeriod&&(buckets?.error||!buckets?.data?<p role="alert">Periodöversikten kunde inte hämtas. Ladda om sidan.</p>:<PeriodWorkspace key={month} data={buckets.data as PeriodBuckets} month={month}/>)}
-   {isInvoice && (pdfInvoices?.error ? <p role="alert">Självfakturorna kunde inte hämtas. Ladda om sidan.</p> : <InvoiceWorkspace initial={pdfInvoices?.data??[]} tenant={member.tenant_id} initialInvoice={initialInvoice} initialBooking={initialBooking}/>)}
+   {isWeekly && <Suspense key={'weekly-'+month} fallback={<p role="status">Hämtar veckokontrollen…</p>}>
+    <StenaWeeklyPanel db={db} tenant={member.tenant_id} month={month}/>
+   </Suspense>}
+   {isPeriod && <Suspense key={'period-'+month} fallback={<p role="status">Hämtar periodöversikten…</p>}>
+    <StenaPeriodPanel db={db} tenant={member.tenant_id} month={month}/>
+   </Suspense>}
+   {isInvoice && <Suspense fallback={<p role="status">Hämtar självfakturorna…</p>}>
+    <StenaInvoicePanel db={db} tenant={member.tenant_id} initialInvoice={initialInvoice} initialBooking={initialBooking}/>
+   </Suspense>}
    {summary?.error && <p role="alert">Underlaget kunde inte hämtas. Försök igen.</p>}
    {report && <>
     {report.report_available ? <p>Workify följer den senast publicerade KPI-beräkningen. Nya Excelunderlag visas så snart de har importerats.</p> :
@@ -243,4 +247,23 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
   </>}
   </div>
  </KpiDetailShell>;
+}
+
+type SettlementPageClient = Awaited<ReturnType<typeof createClient>>;
+
+async function StenaWeeklyPanel({db,tenant,month}:{db:SettlementPageClient;tenant:string;month:string}) {
+ const data=await stenaWeeklyData(db,tenant,month);
+ return <WeeklyWorkify partner="stena" data={data}/>;
+}
+
+async function StenaPeriodPanel({db,tenant,month}:{db:SettlementPageClient;tenant:string;month:string}) {
+ const result=await db.rpc('hub_stena_period_buckets',{p_tenant:tenant,p_month:month+'-01'});
+ if(result.error||!result.data)return <p role="alert">Periodöversikten kunde inte hämtas. Ladda om sidan.</p>;
+ return <PeriodWorkspace data={result.data as PeriodBuckets} month={month}/>;
+}
+
+async function StenaInvoicePanel({db,tenant,initialInvoice,initialBooking}:{db:SettlementPageClient;tenant:string;initialInvoice?:string;initialBooking:string}) {
+ const result=await db.rpc('hub_stena_invoice_workspace',{p_tenant:tenant});
+ if(result.error)return <p role="alert">Självfakturorna kunde inte hämtas. Ladda om sidan.</p>;
+ return <InvoiceWorkspace initial={result.data??[]} tenant={tenant} initialInvoice={initialInvoice} initialBooking={initialBooking}/>;
 }
