@@ -11,8 +11,8 @@ export default function ReviewEditor({row, month, page, review, embedded=false}:
  row: RowReview & {id:string}; month:string; page:number; review:boolean; embedded?:boolean;
 }) {
  const [error, action, pending] = useActionState(saveReview,"");
- const [state, setState] = useState(row.review_state);
- const [note, setNote] = useState(row.note ?? "");
+ const [state, setState] = useState<RowReview['review_state']>(row.changed_since_review ? 'in_progress' : row.review_state);
+ const [note, setNote] = useState(row.changed_since_review ? '' : row.note ?? '');
  const noteInput=useRef<HTMLTextAreaElement>(null);
  const label = row.changed_since_review ? "Underlag ändrat" : row.revision === 0 ? "Följ upp" : reviewLabels[row.review_state];
 
@@ -28,7 +28,8 @@ export default function ReviewEditor({row, month, page, review, embedded=false}:
      {Object.entries(reviewLabels).map(([value, name]) => <option value={value} key={value}>{name}</option>)}
     </select>
    </label>
-   <label>{row.changed_since_review ? "Tidigare anteckning" : "Anteckning"}
+   {row.changed_since_review && row.note && <small>Tidigare anteckning {row.note}</small>}
+   <label>Anteckning
     <textarea ref={noteInput} name="note" rows={3} maxLength={1000} required={state === "reviewed"}
       value={note} onChange={event => setNote(event.target.value)}/>
    </label>
