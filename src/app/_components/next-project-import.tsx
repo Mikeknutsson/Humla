@@ -12,30 +12,25 @@ function rowNumbers(warning:RowWarnings){
   return `Excelrad${warning.rows.length===1?'':'er'} ${warning.rows.join(', ')}${warning.count>warning.rows.length?', …':'.'}`;
 }
 
-export function NextProjectImport({initial,onBusyChange}:{initial?:{file:File;preview:NextProjectPreview};onBusyChange?:(busy:boolean)=>void}={}){
-  const [file,setFile]=useState<File|null>(initial?.file??null);
-  const [preview,setPreview]=useState<NextProjectPreview|null>(initial?.preview??null);
+export function NextProjectImport({initial,onBusyChange}:{initial:{file:File;preview:NextProjectPreview};onBusyChange?:(busy:boolean)=>void}){
+  const [preview,setPreview]=useState<NextProjectPreview|null>(initial.preview);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [error,setError]=useState('');
 
-  async function run(mode:'preview'|'import',selected=file){
-    if(!selected||busy)return;
+  async function save(){
+    if(!preview||busy)return;
     setBusy(true);onBusyChange?.(true);setError('');setMessage('');
-    if(mode==='preview')setPreview(null);
     const form=new FormData();
-    form.set('file',selected);form.set('mode',mode);
+    form.set('file',initial.file);form.set('mode','import');
     try {
-      const result=await requestImport('/api/kpi/next-projects',form,{readOnly:mode==='preview'});
-      if(mode==='preview')setPreview(result);
-      else {
-        setPreview(null);
-        const costCenter=result.warnings?.costCenter?.count;
-        const incomplete=result.warnings?.incomplete?.count;
-        const warning=costCenter?` Kostnadsställe behöver granskas på ${costCenter} rader.`:'';
-        const skipped=incomplete?` ${incomplete} ${incomplete===1?'ofullständig rad':'ofullständiga rader'} hoppades över.`:'';
-        setMessage(result.duplicate?`Filen finns redan i importhistoriken.${result.repairedCenters? ` ${result.repairedCenters} tidigare saknade kostnadsställen kompletterades.`:''}${warning}`:`${result.rows} projekt har lästs in i projektregistret.${warning}${skipped}`);
-      }
+      const result=await requestImport('/api/kpi/next-projects',form);
+      setPreview(null);
+      const costCenter=result.warnings?.costCenter?.count;
+      const incomplete=result.warnings?.incomplete?.count;
+      const warning=costCenter?` Kostnadsställe behöver granskas på ${costCenter} rader.`:'';
+      const skipped=incomplete?` ${incomplete} ${incomplete===1?'ofullständig rad':'ofullständiga rader'} hoppades över.`:'';
+      setMessage(result.duplicate?`Filen finns redan i importhistoriken.${result.repairedCenters? ` ${result.repairedCenters} tidigare saknade kostnadsställen kompletterades.`:''}${warning}`:`${result.rows} projekt har lästs in i projektregistret.${warning}${skipped}`);
     } catch (failure) {
       setError(failure instanceof Error?failure.message:'Projektfilen kunde inte läsas.');
     } finally {
@@ -44,15 +39,8 @@ export function NextProjectImport({initial,onBusyChange}:{initial?:{file:File;pr
   }
   return <section className="panel">
     <h2>Importera projekt från NeXT</h2>
-    <p>Släpp Excel-exporten Projektöversikt från NeXT. Befintliga projekt uppdateras efter projektnummer. Projekt som saknas i filen behålls.</p>
+    <p>{initial.file.name} · Projektregistret uppdateras efter projektnummer.</p>
     <fieldset disabled={busy} style={{border:0,padding:0,minWidth:0}}>
-      {!initial&&<label className={`dropzone ${file?'has-file':''}`} onDragOver={event=>event.preventDefault()} onDrop={event=>{
-        event.preventDefault();const selected=event.dataTransfer.files[0];if(selected&&!busy){setFile(selected);void run('preview',selected);}
-      }}><input type="file" accept=".xlsx,.xls" onChange={event=>{
-        const selected=event.target.files?.[0]??null;setFile(selected);setPreview(null);setMessage('');setError('');if(selected)void run('preview',selected);
-      }}/><strong>{file?.name??'Dra in projektöversikten eller klicka för att välja'}</strong><span>Excel · Max 4 MB</span></label>}
-      {initial&&<p>Identifierat som <strong>Projektöversikt – NeXT</strong> · {file?.name}</p>}
-      {file&&!preview&&!message&&<button type="button" className="secondary" onClick={()=>void run('preview')}>Förhandsgranska</button>}
       {preview&&<>
         <p>{preview.rows} projekt hittades. Här visas fördelningen från filen och de första {preview.preview.length} projekten.</p>
         {!!preview.warnings?.incomplete.count&&<p role="status">
@@ -74,7 +62,7 @@ export function NextProjectImport({initial,onBusyChange}:{initial?:{file:File;pr
           <tbody>{preview.preview.map(project=><tr key={project.project_number}><td>{project.project_number}</td>
             <td>{project.project_name}</td><td>{project.cost_center?`${project.cost_center} – ${project.cost_center_name}`:project.source_cost_center?`Granska: ${project.source_cost_center}`:'–'}</td><td>{project.source_business_groups||'–'}</td></tr>)}</tbody>
         </table></div>
-        <button type="button" className="primary" onClick={()=>void run('import')}>Importera {preview.rows} projekt</button>
+        <button type="button" className="primary" onClick={()=>void save()}>Importera {preview.rows} projekt</button>
       </>}
     </fieldset>
     {busy&&<p role="status">Bearbetar projektfilen…</p>}

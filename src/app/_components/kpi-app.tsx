@@ -188,6 +188,7 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
   const [nextInvoiceImport,setNextInvoiceImport]=useState<{file:File;preview:ReturnType<typeof previewNextInvoiceFile>}|null>(null);
   const [nextProjectImport,setNextProjectImport]=useState<{file:File;preview:NextProjectPreview}|null>(null);
   const [nextArticleBusy, setNextArticleBusy] = useState(false);
+  const [nextImportKind,setNextImportKind]=useState<'next_invoices'|'next_projects'|null>(null);
   const [dataKind, setDataKind] = useState<DataKind>("revenue");
   const [automatic, setAutomatic] = useState(true);
   const [kindConfirmed, setKindConfirmed] = useState(false);
@@ -325,34 +326,33 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
     void analyse(files[0]);
   }
 
-  async function analyse(selectedFile:File|null=file) {
-    const file=selectedFile;
-    if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
+  async function analyse(selectedFile:File|null=file,requestedKind=automatic?'auto':nextImportKind??dataKind) {
+    if (!selectedFile) return;
+    if (selectedFile.size > 4 * 1024 * 1024) {
       setMessage({ type: "error", text: "Filen överstiger 4 MB. Dela upp filen före uppladdning." });
       return;
     }
     setBusy(true);
     setMessage(null);
     const body = new FormData();
-    body.set("file", file);
-    body.set("dataKind", automatic ? "auto" : dataKind);
+    body.set("file", selectedFile);
+    body.set("dataKind", requestedKind);
     try {
       const result = await requestImport("/api/kpi/parse",body,{readOnly:true,timeout:60000});
       setNextInvoiceImport(null);
       if(result.detectedSource==='next_invoices'){
-        setNextProjectImport(null);setNextArticleImport(null);setNextInvoiceImport({file,preview:result.invoicePreview});
+        setNextProjectImport(null);setNextArticleImport(null);setNextInvoiceImport({file:selectedFile,preview:result.invoicePreview});
         setPreview(null);setStenaImport(false);setStenaFile(null);return;
       }
       if(result.detectedSource==='next_projects'){
-        setNextArticleImport(null);setNextProjectImport({file,preview:result.projectPreview});setPreview(null);setStenaImport(false);setStenaFile(null);return;
+        setNextArticleImport(null);setNextProjectImport({file:selectedFile,preview:result.projectPreview});setPreview(null);setStenaImport(false);setStenaFile(null);return;
       }
       if(result.detectedSource==='next_articles'){
         setNextProjectImport(null);
-        setNextArticleImport({file,preview:result.articlePreview});setPreview(null);setStenaImport(false);setStenaFile(null);return;
+        setNextArticleImport({file:selectedFile,preview:result.articlePreview});setPreview(null);setStenaImport(false);setStenaFile(null);return;
       }
       setNextInvoiceImport(null);setNextArticleImport(null);setNextProjectImport(null);
-      if(result.detectedSource==='stena'){setStenaFile(file);setStenaImport(true);setPreview(null);setMessage(null);return;}
+      if(result.detectedSource==='stena'){setStenaFile(selectedFile);setStenaImport(true);setPreview(null);setMessage(null);return;}
       setStenaImport(false);
       setStenaFile(null);
       setPreview(result);
@@ -404,11 +404,22 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
   function chooseKind(next: DataKind) {
     setStenaImport(false);
     setNextInvoiceImport(null);setNextArticleImport(null);setNextProjectImport(null);
+    setNextImportKind(null);
     setDataKind(next);
     setAutomatic(false);
     setKindConfirmed(true);
     setMapping(preview ? suggestMapping(preview.headers, next) : {});
     setMessage(null);
+  }
+
+  function chooseNextImport(kind:'next_invoices'|'next_projects') {
+    setNextImportKind(kind);
+    setAutomatic(false);
+    setKindConfirmed(false);
+    setStenaImport(false);setStenaFile(null);
+    setNextInvoiceImport(null);setNextArticleImport(null);setNextProjectImport(null);
+    setPreview(null);setMessage(null);
+    if(file)void analyse(file,kind);
   }
 
   return <div className={`kpi-app ${view==='kpi'?workspaceStyles.kpiPage:''}`}><KpiWorkspace>
@@ -485,9 +496,9 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
       {view === "import" && <div className="content import-layout">
         {!canManage ? <section className="empty-state"><AlertTriangle size={28}/><div><h2>Du saknar importbehörighet</h2><p>Behörigheten <code>kpi.manage</code> krävs för att lägga in underlag.</p></div></section> : <>
           <Link prefetch={false} className="secondary" href="/kpi?view=importhistorik">Visa importhistorik</Link>
-          <section className="panel"><h2>Släpp filen här</h2><details className="kpi-help"><summary>Så fungerar filimporten</summary><p>Humla läser filen och försöker känna igen Workify, NEXT, Stena och övriga underlag. Du kontrollerar resultatet innan något sparas.</p></details><label className={`dropzone ${file ? "has-file" : ""}`} onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();if(!busy&&!stenaBusy&&!nextArticleBusy)selectFiles(Array.from(event.dataTransfer.files));}}><input type="file" multiple disabled={busy||stenaBusy||nextArticleBusy} accept=".pdf,.xlsx,.xls,.csv" onChange={event=>selectFiles(Array.from(event.target.files??[]))}/><UploadCloud size={30}/><strong>{busy?'Läser filen…':file?file.name:'Dra in filer eller klicka för att välja'}</strong><span>PDF · Excel · CSV. Max 4 MB per fil, Stena max 3 MB.</span></label>{pendingFiles.length>0&&<p>{pendingFiles.length} filer väntar. Filerna granskas och sparas en i taget. <button className="secondary" disabled={busy||stenaBusy||nextArticleBusy} onClick={()=>selectFiles(pendingFiles)}>Hoppa till nästa fil</button></p>}</section>
-          <details className="panel" open={Boolean(file&&!busy&&!stenaImport&&!nextArticleImport&&!nextProjectImport&&!nextInvoiceImport&&!kindConfirmed)}><summary>Ändra underlagstyp / fler importinställningar</summary><p>Vanligtvis känner Humla igen filen automatiskt. Välj manuellt om identifieringen är osäker.</p><label><input type="checkbox" checked={automatic} disabled={busy||stenaBusy||nextArticleBusy} onChange={event=>{setAutomatic(event.target.checked);setKindConfirmed(!event.target.checked);}}/> Identifiera underlag automatiskt</label>
-          <p><label>Underlagstyp <select value={nextInvoiceImport?'next_invoices':nextProjectImport?'next_projects':nextArticleImport?'next_articles':stenaImport?'stena':dataKind} disabled={busy||stenaBusy||nextArticleBusy} onChange={event=>{if(event.target.value==='stena'){setNextInvoiceImport(null);setNextArticleImport(null);setNextProjectImport(null);setStenaFile(file);setStenaImport(true);}else if(event.target.value!=='next_articles'&&event.target.value!=='next_projects'&&event.target.value!=='next_invoices')chooseKind(event.target.value as DataKind);}}><optgroup label="Ekonomi">{nextInvoiceImport&&<option value="next_invoices">Fakturaunderlag – NeXT</option>}<option value="revenue">Intäkter – Workify</option><option value="next_revenue">Intäkter – NeXT</option><option value="cost">Kostnader – NEXT</option><option value="stena">Stena – historik och avräkningar</option></optgroup><optgroup label="Kompletterande underlag">{nextProjectImport&&<option value="next_projects">Projektöversikt – NeXT</option>}{nextArticleImport&&<option value="next_articles">Artiklar – NeXT</option>}{(['fuel','vehicle_activity','driver_time','next_historical_time'] as DataKind[]).map(key=><option key={key} value={key}>{DATA_KINDS[key].label}</option>)}</optgroup></select></label></p>
+          <section className="panel" id="next-fakturaunderlag"><h2>Släpp filen här</h2><details className="kpi-help"><summary>Så fungerar filimporten</summary><p>Humla läser filen och försöker känna igen Workify, NEXT, Stena och övriga underlag. Du kontrollerar resultatet innan något sparas.</p></details><label className={`dropzone ${file ? "has-file" : ""}`} onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();if(!busy&&!stenaBusy&&!nextArticleBusy)selectFiles(Array.from(event.dataTransfer.files));}}><input type="file" multiple disabled={busy||stenaBusy||nextArticleBusy} accept=".pdf,.xlsx,.xls,.csv" onChange={event=>{const selected=Array.from(event.currentTarget.files??[]);event.currentTarget.value="";selectFiles(selected);}}/><UploadCloud size={30}/><strong>{busy?'Läser filen…':file?file.name:'Dra in filer eller klicka för att välja'}</strong><span>PDF · Excel · CSV. Max 4 MB per fil, Stena max 3 MB.</span></label>{pendingFiles.length>0&&<p>{pendingFiles.length} filer väntar. Filerna granskas och sparas en i taget. <button className="secondary" disabled={busy||stenaBusy||nextArticleBusy} onClick={()=>selectFiles(pendingFiles)}>Hoppa till nästa fil</button></p>}</section>
+          <details className="panel" open={Boolean(file&&!busy&&!stenaImport&&!nextArticleImport&&!nextProjectImport&&!nextInvoiceImport&&!kindConfirmed)}><summary>Ändra underlagstyp / fler importinställningar</summary><p>Vanligtvis känner Humla igen filen automatiskt. Välj manuellt om identifieringen är osäker.</p><label><input type="checkbox" checked={automatic} disabled={busy||stenaBusy||nextArticleBusy} onChange={event=>{setAutomatic(event.target.checked);setKindConfirmed(!event.target.checked&&!nextImportKind);if(event.target.checked)setNextImportKind(null);}}/> Identifiera underlag automatiskt</label>
+          <p><label>Underlagstyp <select value={nextInvoiceImport?'next_invoices':nextProjectImport?'next_projects':nextArticleImport?'next_articles':stenaImport?'stena':nextImportKind??dataKind} disabled={busy||stenaBusy||nextArticleBusy} onChange={event=>{if(event.target.value==='next_invoices'||event.target.value==='next_projects'){chooseNextImport(event.target.value);}else if(event.target.value==='stena'){setNextImportKind(null);setNextInvoiceImport(null);setNextArticleImport(null);setNextProjectImport(null);setStenaFile(file);setStenaImport(true);}else if(event.target.value!=='next_articles')chooseKind(event.target.value as DataKind);}}><optgroup label="Ekonomi"><option value="next_invoices">Fakturaunderlag – NeXT</option><option value="revenue">Intäkter – Workify</option><option value="next_revenue">Intäkter – NeXT</option><option value="cost">Kostnader – NEXT</option><option value="stena">Stena – historik och avräkningar</option></optgroup><optgroup label="Kompletterande underlag"><option value="next_projects">Projektöversikt – NeXT</option>{nextArticleImport&&<option value="next_articles">Artiklar – NeXT</option>}{(['fuel','vehicle_activity','driver_time','next_historical_time'] as DataKind[]).map(key=><option key={key} value={key}>{DATA_KINDS[key].label}</option>)}</optgroup></select></label></p>
           </details>
           {nextInvoiceImport ? <NextInvoiceImport key={`${nextInvoiceImport.file.name}:${nextInvoiceImport.file.lastModified}:${nextInvoiceImport.file.size}`} initial={nextInvoiceImport} onBusyChange={setNextArticleBusy}/>
            : nextProjectImport ? <NextProjectImport key={`${nextProjectImport.file.name}:${nextProjectImport.file.lastModified}:${nextProjectImport.file.size}`} initial={nextProjectImport} onBusyChange={setNextArticleBusy}/>
@@ -500,8 +511,6 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
           {preview && <section className="panel"><div className="panel-head"><div><span className="section-kicker">Steg 3</span><h2>Kontrollera kolumnmappningen</h2></div><span className="row-count">{preview.totalRows} rader hittades</span></div><div className="mapping-grid">{selectedDefinition.fields.map((field) => <label key={field.key}><span>{field.label}{field.required && <b>*</b>}</span><select disabled={dataKind === "next_revenue"} value={mapping[field.key] ?? ""} onChange={(event) => setMapping((current) => ({ ...current, [field.key]: event.target.value }))}><option value="">Inte mappad</option>{preview.headers.map((header) => <option value={header} key={header}>{header}</option>)}</select></label>)}</div><div className="preview-table"><table><thead><tr>{preview.headers.slice(0,8).map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{preview.rows.slice(0,6).map((row, index) => <tr key={index}>{preview.headers.slice(0,8).map((header) => <td key={header}>{row[header] || "–"}</td>)}</tr>)}</tbody></table></div><div className="import-confirm"><div><ShieldCheck size={19}/><p><strong>Fail-closed import</strong><span>Ogiltiga eller osäkert mappade rader påverkar inte nyckeltalen.</span></p></div><button className="primary" disabled={!requiredComplete || !kindConfirmed || !!rulePreview.error || busy || (workifyPreview&&workifyComplete&&!workifySourceDate)} onClick={importFile}>{busy ? "Importerar…" : "Importera och spara"}</button></div></section>}
           {message && <div className={`message ${message.type}`}>{message.type === "success" ? <CheckCircle2 size={18}/> : <AlertTriangle size={18}/>} {message.text}{message.reconnect&&<a className="secondary" href="/kpi?view=import" target="_blank" rel="noopener noreferrer">Återanslut i ny flik</a>}</div>}
           </>}
-          {!nextInvoiceImport&&<NextInvoiceImport key="manual-next-invoice" onBusyChange={setNextArticleBusy}/>}
-          {!nextInvoiceImport&&!nextArticleImport&&!nextProjectImport&&<NextProjectImport onBusyChange={setNextArticleBusy}/>}
           {!nextInvoiceImport&&!nextArticleImport&&!nextProjectImport&&<NextArticleImport key="manual-next-articles" onBusyChange={setNextArticleBusy}/>}
         </>}
       </div>}

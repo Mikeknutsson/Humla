@@ -1,4 +1,4 @@
-import {isNextInvoiceExport,previewNextInvoiceFile,readNextInvoiceFile} from '@/lib/kpi/next-invoice-file';
+import {previewNextInvoiceFile,readNextInvoiceFile} from '@/lib/kpi/next-invoice-file';
 import { isNextProjectOverview } from "@/lib/kpi/next-project-mapping";
 import { readNextProjectFile, nextProjectImportPreview } from "@/lib/kpi/next-project-file";
 import { isNextArticleResourceExport, nextArticleImportPreview, readNextArticleFile } from "@/lib/kpi/next-article-file";
@@ -21,14 +21,24 @@ export async function POST(request: Request) {
     const file = formData.get("file");
     const requestedKind = String(formData.get("dataKind") ?? "auto");
     if (!(file instanceof File)) return Response.json({ error: "Ingen fil valdes." }, { status: 400 });
-    if (requestedKind !== "auto" && !Object.hasOwn(DATA_KINDS, requestedKind)) return Response.json({ error: "Ogiltig datatyp." }, { status: 400 });
+    if (!["auto","next_invoices","next_projects"].includes(requestedKind) && !Object.hasOwn(DATA_KINDS, requestedKind)) return Response.json({ error: "Ogiltig datatyp." }, { status: 400 });
     if(file.size>4*1024*1024)return Response.json({error:'Max 4 MB per fil.'},{status:413});
+    if(requestedKind==='next_projects'){
+      if(!/\.xlsx?$/i.test(file.name)||file.size>4_000_000||file.name.length>200)
+        return Response.json({error:'Välj en Excel-fil (.xlsx eller .xls) på högst 4 MB.'},{status:400});
+      return Response.json({detectedSource:'next_projects',projectPreview:nextProjectImportPreview(readNextProjectFile(new Uint8Array(await file.arrayBuffer())))});
+    }
+    if(requestedKind==='next_invoices'||requestedKind==='auto'&&/\.(xlsx?|csv)$/i.test(file.name)){
+      if(!/\.(xlsx?|csv|pdf)$/i.test(file.name))return Response.json({error:'Välj Excel, CSV eller PDF.'},{status:400});
+      const invoices=requestedKind==='auto'?await readNextInvoiceFile(file,{optional:true}):await readNextInvoiceFile(file);
+      if(invoices)return Response.json({detectedSource:'next_invoices',invoicePreview:previewNextInvoiceFile(invoices)});
+    }
     if(requestedKind==='auto'&&/\.xlsx?$/i.test(file.name)){
       const stena=detectStenaWorkbook(new Uint8Array(await file.arrayBuffer()));
       if(stena)return Response.json({detectedSource:'stena',stena});
     }
     const table = await parseImportFile(file);
-    if(isNextInvoiceExport(table.headers)||(table.pageCount&&table.rows.slice(0,12).some(row=>/\bFAKTURAUNDERLAG\b/.test(row.Radtext??'')))){
+    if(table.pageCount&&table.rows.slice(0,12).some(row=>/\bFAKTURAUNDERLAG\b/.test(row.Radtext??''))){
       return Response.json({detectedSource:'next_invoices',invoicePreview:previewNextInvoiceFile(await readNextInvoiceFile(file))});
     }
     if(isNextArticleResourceExport(table.headers)){
