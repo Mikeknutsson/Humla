@@ -7,7 +7,7 @@ import { parseMonthPeriod, monthPeriodFromDates,periodFilters,previousYearDate,u
 import { filterKeys } from "@/lib/kpi/analysis";
 import { KpiLiveReport } from "../_components/kpi-live-report";
 import {featureForRequest,featureVisible} from "@/lib/hub/dashboard-features";
-import {availableWorkspace,navigationForMember} from "@/lib/hub/dashboard-navigation";
+import {availableWorkspace,navigationForMember,readDashboardPermission} from "@/lib/hub/dashboard-navigation";
 import {toolsPath} from "@/lib/kpi/transport-paths";
 import { previousInternalMonth } from "@/lib/kpi/internal-period";
 
@@ -36,8 +36,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   }
   const [{ data: tenant }, { data: canRead, error: readError }, { data: canManage, error: manageError }, { data: settings }, navigationAccess] = await Promise.all([
     supabase.from("hub_tenants").select("name").eq("id", member.tenant_id).maybeSingle(),
-    supabase.rpc("hub_has_permission", { p_tenant_id: member.tenant_id, p_permission: "kpi.read" }),
-    supabase.rpc("hub_has_permission", { p_tenant_id: member.tenant_id, p_permission: "kpi.manage" }),
+    readDashboardPermission(supabase,member.tenant_id,"kpi.read"),
+    readDashboardPermission(supabase,member.tenant_id,"kpi.manage"),
     supabase.from("kpi_settings").select("financial_year_start_month,financial_year_start_day").eq("tenant_id", member.tenant_id).maybeSingle(),
     navigationForMember(supabase,member.tenant_id,member.role),
   ]);
