@@ -15,7 +15,7 @@ import { KpiCostBreakdown } from "./kpi-cost-breakdown";
 import {NextArticleImport} from "./next-article-import";
 import type {NextArticlePreview} from "@/lib/kpi/next-article-file";
 import {NextInvoiceImport} from './next-invoice-import';
-import type {previewNextInvoiceFile} from '@/lib/kpi/next-invoice-file';
+import type {previewNextInvoiceProjects} from '@/lib/kpi/next-invoice-projects';
 import {NextProjectImport} from "./next-project-import";
 import type {NextProjectPreview} from "@/lib/kpi/next-project-file";
 import overviewStyles from './kpi-overview.module.css';
@@ -185,7 +185,7 @@ export function KpiApp({ internalDefaultPeriod, monthPeriod, overviewMonthly, ac
   const [stenaFile, setStenaFile] = useState<File | null>(null);
   const [stenaBusy, setStenaBusy] = useState(false);
   const [nextArticleImport, setNextArticleImport] = useState<{file:File;preview:NextArticlePreview}|null>(null);
-  const [nextInvoiceImport,setNextInvoiceImport]=useState<{file:File;preview:ReturnType<typeof previewNextInvoiceFile>}|null>(null);
+  const [nextInvoiceImport,setNextInvoiceImport]=useState<{file:File;preview:Awaited<ReturnType<typeof previewNextInvoiceProjects>>}|null>(null);
   const [nextProjectImport,setNextProjectImport]=useState<{file:File;preview:NextProjectPreview}|null>(null);
   const [nextArticleBusy, setNextArticleBusy] = useState(false);
   const [nextImportKind,setNextImportKind]=useState<'next_invoices'|'next_projects'|null>(null);

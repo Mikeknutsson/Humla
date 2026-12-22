@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
-import {previewNextInvoiceFile,readNextInvoiceFile} from '@/lib/kpi/next-invoice-file';
+import {readNextInvoiceFile} from '@/lib/kpi/next-invoice-file';
+import {previewNextInvoiceProjects} from '@/lib/kpi/next-invoice-projects';
 import {mimeForFile} from '@/lib/kpi/parser';
 
 export const runtime='nodejs';
@@ -19,9 +20,16 @@ export async function POST(request:Request) {
   const file=form.get('file'),mode=form.get('mode');
   if(!(file instanceof File)||!/\.(xlsx?|csv|pdf)$/i.test(file.name)||file.size>4_000_000||file.name.length>200)
    return Response.json({error:'Välj Excel, CSV eller en PDF på högst 4 MB.'},{status:400});
-  if(mode!=='preview'&&mode!=='import')return Response.json({error:'Ogiltig importåtgärd.'},{status:400});
+  if(mode!=='preview'&&mode!=='import'&&mode!=='add_project')return Response.json({error:'Ogiltig importåtgärd.'},{status:400});
   const rows=await readNextInvoiceFile(file);
-  if(mode==='preview')return Response.json(previewNextInvoiceFile(rows));
+  if(mode==='add_project'){
+   const project=form.get('project'),name=form.get('project_name');
+   if(typeof project!=='string'||typeof name!=='string'||!rows.some(row=>row.project_number===project))
+    return Response.json({error:'Välj projektnumret från fakturafilen och skriv projektnamnet.'},{status:422});
+   const {error}=await db.rpc('hub_next_invoice_add_project_v1',{t:member.tenant_id,p_number:project,p_name:name});
+   if(error)return Response.json({error:error.code==='22023'?error.message:'Projektet kunde inte läggas till.'},{status:422});
+  }
+  if(mode!=='import')return Response.json(await previewNextInvoiceProjects(db,member.tenant_id,rows));
   const bytes=new Uint8Array(await file.arrayBuffer());
   const id=randomUUID(),hash=createHash('sha256').update(bytes).digest('hex');
   const path=`${member.tenant_id}/${id}/${file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-120)}`;

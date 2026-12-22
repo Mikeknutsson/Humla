@@ -3,7 +3,7 @@ import 'server-only';
 import {validGravelDate} from '@/lib/hub/gravel-report/report';
 import * as XLSX from 'xlsx';
 
-type InvoiceRow={
+export type InvoiceRow={
  row_number:number;
  project_number:string;
  reference:string;
