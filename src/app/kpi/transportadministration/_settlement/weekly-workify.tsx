@@ -137,6 +137,8 @@ export default function WeeklyWorkify({data, partner}: {data: WeeklyReport | nul
   <header className={styles.header}>
    <h2 id="weekly-workify-title">Workify vecka för vecka</h2>
    <p>En körning visas som avräknad först när den har verifierats mot en avräknings-PDF från Gmail.</p>
+   {partner === 'bjorklunds-grus' && <p>Kontrollen följer CXS239 och andra fordon med tidigare matchad avräkning. Ordrar med status Fakturerad i Workify undantas.</p>}
+   {partner === 'flexilast' && <p>Kontrollen gäller Workify-ordrar till Flexilast med timartiklar.</p>}
   </header>
   <div className={styles.totals} role="group" aria-label="Avcheckning">
    {([['all', 'Alla körningar', filtered.length], ['remaining', 'Kvar att granska', filtered.length - checked],
