@@ -21,7 +21,8 @@ async function json(response:Response) {
 
 export function VehicleCards({assets,areas,carriers,canManage,initialAsset}:{assets:AssetCard[];areas:string[];carriers:CarrierOption[];canManage:boolean;initialAsset?:string}) {
   const router=useRouter();
-  const initial=assets.find(a=>a.id===initialAsset);
+  const initial=assets.find(a=>a.id===initialAsset&&a.kind==='truck');
+  const [view,setView]=useState<'cards'|'report'>('cards');
   const [selections,setSelections]=useState<Selection[]>(initial?.kind==='truck'?[selectedOf(initial)]:[]);
   const [search,setSearch]=useState('');
   const [area,setArea]=useState('');
@@ -39,6 +40,7 @@ export function VehicleCards({assets,areas,carriers,canManage,initialAsset}:{ass
   const [attachmentVehicle,setAttachmentVehicle]=useState('');
   const [attachmentType,setAttachmentType]=useState<AttachmentType|'photo'>('inspection_protocol');
   const [assetId,setAssetId]=useState(initial?.id??'');
+  const [cardUploadType,setCardUploadType]=useState<AttachmentType>('interlock_certificate');
   const [field,setField]=useState<Field>('year');
   const [rows,setRows]=useState<ReportRow[]>([]);
   const [preview,setPreview]=useState('');
@@ -48,7 +50,8 @@ export function VehicleCards({assets,areas,carriers,canManage,initialAsset}:{ass
   const trucks=assets.filter(a=>a.kind==='truck');
   const trailers=assets.filter(a=>a.kind==='trailer');
   const selectedAssets=assets.filter(a=>selections.some(s=>s.truck===a.id||s.trailer===a.id));
-  const card=assets.find(a=>a.id===assetId);
+  const card=trucks.find(a=>a.id===assetId);
+  const visibleTrucks=trucks.filter(t=>(!area||t.area===area)&&[t.reg,t.facts.internal?.value,t.facts.make?.value,t.facts.model?.value].join(' ').toLocaleLowerCase('sv-SE').includes(search.toLocaleLowerCase('sv-SE')));
 
   useEffect(()=>{
     let active=true;
@@ -109,7 +112,47 @@ export function VehicleCards({assets,areas,carriers,canManage,initialAsset}:{ass
     finally{setBusy(false);}
   }
 
+  async function saveDocument(file:File,id:string,type:AttachmentType){
+    setBusy(true);setError('');setMessage('');
+    try{
+      const form=new FormData();
+      form.set('request',JSON.stringify({action:'document',id,type}));
+      form.set('file',file);
+      const result=await json(await fetch(api,{method:'POST',body:form}));
+      setMessage(result.message);router.refresh();
+    }catch(cause){setError(cause instanceof Error?cause.message:'Dokumentet kunde inte sparas.');}
+    finally{setBusy(false);}
+  }
+  function dueState(a:AssetCard,field:Field){
+    const value=a.facts[field];
+    if(!value||value.state==='review')return {label:'Saknas / granska',tone:'neutral'};
+    const remaining=Math.ceil((new Date(value.value+'T00:00:00Z').getTime()-Date.now())/86400000);
+    if(value.state==='expired'||remaining<0)return {label:'Utgången '+date(value.value),tone:'danger'};
+    if(remaining<=60)return {label:'Förfaller '+date(value.value),tone:'warning'};
+    return {label:date(value.value),tone:'success'};
+  }
+
   return <div className={styles.workspace}>
+    <section className="panel">
+      <div className={styles.heading}><div><h2>Tunga lastbilar</h2><p>{trucks.length} aktiva fordon · {trucks.filter(t=>t.documents.some(d=>d.type==='interlock_certificate')).length} med alkolåsintyg</p></div>
+        <div className={styles.actions}><button type="button" className={view==='cards'?'primary':'secondary'} onClick={()=>setView('cards')}>Fordonskort</button><button type="button" className={view==='report'?'primary':'secondary'} onClick={()=>setView('report')}>Skapa fordonsunderlag</button></div></div>
+    </section>
+    {view==='cards'&&<>
+    <section className="panel">
+      <div className={styles.grid}><label>Sök lastbil<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Regnummer, bilnummer eller märke"/></label>
+      <label>Verksamhetsområde<select value={area} onChange={e=>setArea(e.target.value)}><option value="">Alla områden</option>{areas.map(a=><option key={a}>{a}</option>)}</select></label></div>
+      <div className={styles.cardGrid}>
+      {visibleTrucks.map(t=><button type="button" key={t.id} className={styles.vehicleTile+' '+(assetId===t.id?styles.activeTile:'')} onClick={()=>{setAssetId(t.id);setMessage('');setError('');requestAnimationFrame(()=>document.getElementById('fordonskort')?.scrollIntoView({block:'start',behavior:'smooth'}));}}>
+        <div className={styles.tileHeader}><strong>{t.reg}</strong><span>{t.facts.internal?.value??'—'}</span></div>
+        <span className={styles.muted}>{[t.facts.make?.value,t.facts.model?.value].filter(Boolean).join(' ')}</span><span className={styles.area}>{t.area??'Område saknas'}</span>
+        {([['inspectionDue','Besiktning'],['brakeDue','Bromsprov'],['interlockDue','Alkolås']] as const).map(([field,label])=>{const state=dueState(t,field);return <span key={field} className={styles.statusLine}><span>{label}</span><span data-tone={state.tone}>{state.label}</span></span>;})}
+        <span className={styles.tileFooter}>{t.documents.length} dokument · Öppna fordonskort</span>
+      </button>)}
+      </div>
+      {!visibleTrucks.length&&<p>Inga lastbilar matchar sökningen.</p>}
+    </section>
+    </>}
+    {view==='report'&&<>
     <section className="panel">
       <h2>Välj fordon</h2>
       <div className={styles.grid}>
@@ -118,14 +161,14 @@ export function VehicleCards({assets,areas,carriers,canManage,initialAsset}:{ass
         {area&&<button type="button" className="secondary" onClick={()=>choose([...selections,...trucks.filter(t=>t.area===area&&!selections.some(s=>s.truck===t.id)).map(selectedOf)])}>Lägg till hela området</button>}
       </div>
       <div className={styles.picker}>
-        {trucks.filter(t=>(!area||t.area===area)&&[t.reg,t.facts.internal?.value,t.facts.make?.value].join(' ').toLocaleLowerCase('sv-SE').includes(search.toLocaleLowerCase('sv-SE'))).map(t=>
+        {visibleTrucks.map(t=>
           <label key={t.id}><input type="checkbox" checked={selections.some(s=>s.truck===t.id)} onChange={()=>toggleTruck(t)}/><strong>{t.reg}</strong> {t.facts.internal?.value}</label>)}
       </div>
       {selections.length>0&&<div className="table-wrap"><table><thead><tr><th>Lastbil</th><th>Släp för underlaget</th><th>Lastbärare bil</th><th>Lastbärare släp</th></tr></thead><tbody>
         {selections.map(s=>{
           const t=trucks.find(t=>t.id===s.truck)!;
           const replace=(patch:Partial<Selection>)=>choose(selections.map(other=>other.truck===s.truck?{...other,...patch}:other));
-          return <tr key={s.truck}><th scope="row"><button type="button" className="secondary" onClick={()=>setAssetId(t.id)}>{t.reg}</button>{t.ambiguous&&<small> Kontrollera kopplingen</small>}</th>
+          return <tr key={s.truck}><th scope="row"><button type="button" className="secondary" onClick={()=>{setAssetId(t.id);setView('cards');}}>{t.reg}</button>{t.ambiguous&&<small> Kontrollera kopplingen</small>}</th>
             <td><select aria-label={'Släp till '+t.reg} value={s.trailer??''} onChange={e=>replace({trailer:e.target.value||undefined,trailerCarrier:undefined})}><option value="">Enkelbil</option>
               {trailers.map(x=><option key={x.id} value={x.id}>{x.reg} {x.facts.internal?.value} {t.trailers.includes(x.id)?'· Enhetskoppling':''}</option>)}</select></td>
             {(['truck','trailer'] as const).map(kind=>{
@@ -198,10 +241,17 @@ export function VehicleCards({assets,areas,carriers,canManage,initialAsset}:{ass
       {files&&<ul>{files.names.map((name,i)=><li key={name}><a href={api+'?id='+files.id+'&file='+i}>{name}</a></li>)}</ul>}
     </section>
 
-    <section className="panel">
-      <h2>Fordonskort i registret</h2>
-      <label>Fordon<select value={assetId} onChange={e=>setAssetId(e.target.value)}><option value="">Välj fordon</option>{assets.map(a=><option key={a.id} value={a.id}>{a.reg} {a.facts.internal?.value} {a.facts.type?.value}</option>)}</select></label>
+    <section className="panel"><h2>Dokumenthistorik</h2>
+      {history.length?<div className="table-wrap"><table><thead><tr><th>Beställare / projekt</th><th>Fordon</th><th>Utfärdat</th><th>Version</th><th>Filer</th></tr></thead><tbody>
+        {history.map(h=><tr key={h.id}><td>{[h.customer,h.project,h.reference].filter(Boolean).join(' / ')}</td>
+          <td>{h.vehicles.map(v=>v.truck+(v.trailer?' + '+v.trailer:'')).join(', ')}</td><td>{date(h.issued_at)} · {h.issuer}</td><td>{h.version}</td>
+          <td>{h.file_names.map((name,i)=><div key={name}><a href={api+'?id='+h.id+'&file='+i}>{name}</a></div>)}</td></tr>)}
+      </tbody></table></div>:<p>Inga utfärdade fordonsunderlag.</p>}
+    </section>
+    </>}
+    {view==='cards'&&card&&<section className="panel" id="fordonskort">
       {card&&<>
+        <div className={styles.heading}><div><h2>Fordonskort · {card.reg}</h2><p>{card.facts.internal?.value} · {card.area??'Område saknas'}</p></div><button type="button" className="secondary" onClick={()=>{choose([selectedOf(card)]);setView('report');}}>Skapa underlag för {card.reg}</button></div>
         <p>{card.reg} · Senaste synkronisering {card.syncedAt?date(card.syncedAt):'saknas'}</p>
         {card.trailers.length>0&&<p>Släp enligt Enhetskoppling · {card.trailers.map(id=>trailers.find(t=>t.id===id)?.reg).join(', ')}</p>}
         {canManage&&<button type="button" className="secondary" disabled={busy} onClick={()=>save({action:'sync',id:card.id},true)}>Synkronisera fordon</button>}
@@ -214,7 +264,13 @@ export function VehicleCards({assets,areas,carriers,canManage,initialAsset}:{ass
         </div>
         {card.followUp&&<p>Föreläggande om efterkontroll · {card.followUp}</p>}
         {card.drivingProhibited&&<p role="alert">Registrerat körförbud</p>}
-        <p>Tillhörande dokument · {card.documents.map(d=>d.name).join(', ')||'saknas'}</p>
+        <h3>Dokument och intyg</h3>
+        {card.documents.length?<div className={styles.docList}>{card.documents.map(d=><div key={d.id} className={styles.docRow}><div><strong>{attachmentTypes[d.type]}</strong><span>{d.name}{d.serviceDate?' · Utfört '+d.serviceDate:''}{d.dueDate?' · Nästa '+d.dueDate:''}</span></div><a className="secondary" href={api+'?document='+d.id} target="_blank" rel="noreferrer">Öppna PDF</a></div>)}</div>:<p>Inga dokument sparade.</p>}
+        {canManage&&<div className={styles.grid}>
+          <label>Dokumenttyp<select value={cardUploadType} onChange={e=>setCardUploadType(e.target.value as AttachmentType)}>{Object.entries(attachmentTypes).map(([type,label])=><option key={type} value={type}>{label}</option>)}</select></label>
+          <label className="dropzone" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const file=e.dataTransfer.files[0];if(file&&!busy)void saveDocument(file,card.id,cardUploadType);}}><input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void saveDocument(file,card.id,cardUploadType);e.target.value='';}}/><strong>Släpp PDF här · {card.reg}</strong><span>eller klicka för att välja (max 4 MB)</span></label>
+        </div>}
+        {busy&&<p role="status">Arbetar…</p>}{error&&<p role="alert" className={styles.error}>{error}</p>}{message&&<p role="status">{message}</p>}
         {canManage&&<form key={card.id+'-'+field} className={styles.grid} action={f=>save({action:'correction',id:card.id,field,value:f.get('value'),evidence:f.get('evidence')},true)}>
           <label>Fält att komplettera<select value={field} onChange={e=>setField(e.target.value as Field)}>{Object.entries(fieldLabels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
           <label>Verifierat värde<input name="value" type={dateFields.includes(field)?'date':'text'} required maxLength={140} defaultValue={card.facts[field]?.value}/></label>
@@ -222,14 +278,7 @@ export function VehicleCards({assets,areas,carriers,canManage,initialAsset}:{ass
           <button type="submit" className="secondary" disabled={busy}>Spara verifierad uppgift</button>
         </form>}
       </>}
-    </section>
+    </section>}
 
-    <section className="panel"><h2>Dokumenthistorik</h2>
-      {history.length?<div className="table-wrap"><table><thead><tr><th>Beställare / projekt</th><th>Fordon</th><th>Utfärdat</th><th>Version</th><th>Filer</th></tr></thead><tbody>
-        {history.map(h=><tr key={h.id}><td>{[h.customer,h.project,h.reference].filter(Boolean).join(' / ')}</td>
-          <td>{h.vehicles.map(v=>v.truck+(v.trailer?' + '+v.trailer:'')).join(', ')}</td><td>{date(h.issued_at)} · {h.issuer}</td><td>{h.version}</td>
-          <td>{h.file_names.map((name,i)=><div key={name}><a href={api+'?id='+h.id+'&file='+i}>{name}</a></div>)}</td></tr>)}
-      </tbody></table></div>:<p>Inga utfärdade fordonsunderlag.</p>}
-    </section>
   </div>;
 }

@@ -1,4 +1,5 @@
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
+import {PDFDocument} from 'pdf-lib';
 import {vehicleWeightAccess} from '@/lib/hub/vehicle-weights/data';
 import {correctionValue,optionsOf,readCatalog,reportRows,requestOf,stockholmDay,stringValue,uuid,type Access} from '@/lib/hub/vehicle-cards/data';
 import {buildFiles,renderPdf,validImage,type LinkedPdf,type VehicleImage} from '@/lib/hub/vehicle-cards/export';
@@ -22,6 +23,18 @@ export async function GET(request:Request) {
   if(access.status!=='ready')return invalidAccess(access);
   const {db,tenantId}=access;
   const url=new URL(request.url);
+  const document=url.searchParams.get('document');
+  if(document){
+    if(!uuid(document))return fail('Ogiltigt dokument.');
+    const {data:local,error}=await db.from('hub_vehicle_card_documents').select('filename,pdf_base64').eq('tenant_id',tenantId).eq('id',document).maybeSingle();
+    if(error)return fail('Dokumentet kunde inte läsas.',500);
+    if(local)return fileResponse(Buffer.from(local.pdf_base64,'base64'),pdfMime,local.filename.replace(/[^a-zA-Z0-9._-]/g,'_'),true);
+    const {data:other}=await db.from('hub_documents').select('filename,storage_reference,document_type').eq('tenant_id',tenantId).eq('id',document).eq('mime_type',pdfMime).eq('storage_provider','supabase').maybeSingle();
+    if(!other||!Object.hasOwn(attachmentTypes,other.document_type??''))return fail('Dokumentet hittades inte.',404);
+    const {data:file,error:storageError}=await db.storage.from('hub-documents').download(other.storage_reference);
+    if(storageError||!file)return fail('Dokumentet kunde inte läsas.',422);
+    return fileResponse(new Uint8Array(await file.arrayBuffer()),pdfMime,other.filename.replace(/[^a-zA-Z0-9._-]/g,'_'),true);
+  }
   const id=url.searchParams.get('id');
   if(id) {
     const index=Number(url.searchParams.get('file')??0);
@@ -71,14 +84,27 @@ async function processReport(access:Access,body:unknown,form:FormData|null) {
   if(request.documentIds.length) {
     const allowed=new Set(rows.flatMap(r=>[...r.truck.documents,...(r.trailer?.documents??[])]).map(d=>d.id));
     if(request.documentIds.some(id=>!allowed.has(id)))return fail('En bilaga hör inte till de valda fordonen.');
-    const {data,error}=await access.db.from('hub_documents').select('object_id,filename,storage_reference').eq('tenant_id',access.tenantId).in('id',request.documentIds);
-    if(error||data?.length!==request.documentIds.length)return fail('En fordonsbilaga kunde inte läsas.',422);
-    for(const doc of data) {
-      const {data:file,error}=await access.db.storage.from('hub-documents').download(doc.storage_reference);
-      if(error||!file)return fail('En fordonsbilaga kunde inte hämtas.',422);
-      total+=file.size;
-      if(total>10_000_000)return fail('Valda bilagor får omfatta högst 10 MB.',413);
-      attachments.push({vehicle:doc.object_id,filename:doc.filename,data:new Uint8Array(await file.arrayBuffer())});
+    const localIds=request.documentIds.filter(id=>rows.some(r=>[...r.truck.documents,...(r.trailer?.documents??[])].some(d=>d.id===id&&d.archive==='vehicle_card')));
+    if(localIds.length){
+      const {data,error}=await access.db.from('hub_vehicle_card_documents').select('id,object_id,filename,pdf_base64').eq('tenant_id',access.tenantId).in('id',localIds);
+      if(error||data?.length!==localIds.length)return fail('En fordonsbilaga kunde inte läsas.',422);
+      for(const doc of data){
+        const bytes=Buffer.from(doc.pdf_base64,'base64');total+=bytes.length;
+        if(total>10_000_000)return fail('Valda bilagor får omfatta högst 10 MB.',413);
+        attachments.push({vehicle:doc.object_id,filename:doc.filename,data:bytes});
+      }
+    }
+    const oldIds=request.documentIds.filter(id=>!localIds.includes(id));
+    if(oldIds.length){
+      const {data,error}=await access.db.from('hub_documents').select('object_id,filename,storage_reference').eq('tenant_id',access.tenantId).in('id',oldIds);
+      if(error||data?.length!==oldIds.length)return fail('En fordonsbilaga kunde inte läsas.',422);
+      for(const doc of data) {
+        const {data:file,error}=await access.db.storage.from('hub-documents').download(doc.storage_reference);
+        if(error||!file)return fail('En fordonsbilaga kunde inte hämtas.',422);
+        total+=file.size;
+        if(total>10_000_000)return fail('Valda bilagor får omfatta högst 10 MB.',413);
+        attachments.push({vehicle:doc.object_id,filename:doc.filename,data:new Uint8Array(await file.arrayBuffer())});
+      }
     }
   }
   for(const [key,file] of form?.entries()??[]) {
@@ -118,6 +144,25 @@ export async function POST(request:Request) {
   try{
     const form=request.headers.get('content-type')?.startsWith('multipart/form-data')?await request.formData():null;
     const body=form?JSON.parse(String(form.get('request'))):await request.json();
+    if(body?.action==='document'){
+      if(request.headers.get('origin')!==new URL(request.url).origin)return fail('Ogiltigt ursprung.',403);
+      if(!access.canManage)return fail('KPI-administratör krävs.',403);
+      const file=form?.get('file');
+      if(!uuid(body.id)||typeof body.type!=='string'||!Object.hasOwn(attachmentTypes,body.type)||!(file instanceof File)||file.size<6||file.size>4_000_000)return fail('Välj fordon, dokumenttyp och PDF (max 4 MB).');
+      const catalog=await readCatalog(access,stockholmDay());
+      if(!catalog.assets.some(a=>a.id===body.id&&a.kind==='truck'))return fail('Välj en tung lastbil.');
+      const bytes=Buffer.from(await file.arrayBuffer());
+      if(bytes.subarray(0,5).toString()!=='%PDF-')return fail('Välj en giltig PDF-fil.');
+      try{await PDFDocument.load(bytes);}catch{return fail('PDF-filen kunde inte läsas.');}
+      const filename=file.name.replace(/[\u0000-\u001f\u007f]/g,'').slice(0,180);
+      if(!filename)return fail('Ange ett filnamn.');
+      const {data:{user}}=await db.auth.getUser();
+      if(!user)return invalidAccess({status:'signed-out'});
+      const {error}=await db.from('hub_vehicle_card_documents').insert({tenant_id:tenantId,object_id:body.id,document_type:body.type,filename,pdf_base64:bytes.toString('base64'),source_name:filename,source_sha256:createHash('sha256').update(bytes).digest('hex'),created_by:user.id});
+      if(error?.code==='23505')return Response.json({message:'Dokumentet finns redan på fordonskortet.'});
+      if(error)return fail('Dokumentet kunde inte sparas.',500);
+      return Response.json({message:'Dokumentet har sparats på fordonskortet.'});
+    }
     if(body?.action==='profile'){
       const name=stringValue(body.name,80),options=optionsOf(body.options);
       if(!name)return fail('Ange namn på rapportprofilen.');
