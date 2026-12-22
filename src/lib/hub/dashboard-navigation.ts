@@ -8,9 +8,12 @@ import {dashboardFeatures,featureVisible,type FeatureBases} from './dashboard-fe
 
 type Database = Awaited<ReturnType<typeof createClient>>;
 
+export const readDashboardPermission = cache(async (db:Database,tenantId:string,permission:string) =>
+  db.rpc('hub_has_permission',{p_tenant_id:tenantId,p_permission:permission}));
+
 
 export async function navigationForMember(db: Database, tenantId: string, role: string):Promise<FeatureBases & {owner:boolean;deniedFeatures?:string[]}> {
-  const has = (p_permission: string) => db.rpc('hub_has_permission',{p_tenant_id:tenantId,p_permission}).then(({data})=>data===true);
+  const has = (p_permission: string) => readDashboardPermission(db,tenantId,p_permission).then(({data})=>data===true);
   const [read, manage, fleet, transport, documents, weights, tonPrice, denials] = await Promise.all([
     has('kpi.read'),has('kpi.manage'),has('fleet.read'),has('transport.workspace.manage'),
     has('transport.documents.use'),vehicleWeightsReadAccess(db,tenantId),
