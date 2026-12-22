@@ -77,17 +77,20 @@
 .economyMetrics [data-tone="margin"]{--tone:#7650c5}
 .economyGauge{background:#f5f8fc;border:1px solid #d5e0ec;border-radius:.65rem;padding:.65rem}
 .economyGauge svg{max-width:145px}
-.activityTrend{border:1px solid #d5e0ec;border-radius:.6rem;padding:.65rem .8rem;margin:.5rem 0 1rem}
-.activityTrend h3{margin:0 0 .15rem;font-size:.95rem}
-.activityTrend label{font-size:.82rem}
-.activityTrend select{margin-left:.3rem;max-width:100%}
-.activityCurve{display:block;width:100%;height:auto;color:var(--block-accent,#2463be)}
+.activityCurve{display:block;width:100%;height:auto}
 .activityCurve text{fill:#4d627b;font-size:12px}
-.activityReadout{display:flex;justify-content:space-between;gap:.6rem;font-size:.8rem;margin-top:.3rem;font-variant-numeric:tabular-nums}
-.activityTrend input{width:100%;accent-color:var(--block-accent,#2463be)}
+.activityReadout{font-size:.84rem;margin-top:.3rem;font-variant-numeric:tabular-nums}
+.activitySlider{width:100%;accent-color:#2463be}
+.trendUnit{font-size:.82rem}
+.trendUnit select{margin-left:.3rem}
+.activityLegend{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:.45rem;margin:.5rem 0 0}
+.activityLegend>div{padding:.35rem .5rem;border-left:3px solid;border-radius:.22rem;background:#f6f8fb;display:flex;justify-content:space-between;align-items:start;gap:.45rem}
+.activityLegend dt{font-size:.82rem;font-weight:650}
+.activityLegend small{display:block;color:#475569;font-size:.73rem;font-weight:400}
+.activityLegend dd{margin:0;font-size:.83rem;font-weight:750;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:980px){.economyMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.economyBalance{grid-template-columns:1fr}}
-@media print{.economyBalance,.activityTrend{break-inside:avoid;print-color-adjust:exact}.activityTrend input{display:none}}
+@media print{.economyBalance,.activityLegend{break-inside:avoid;print-color-adjust:exact}.activitySlider,.trendUnit{display:none}}
 
 .billingMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:.65rem;margin-top:.7rem}
 .billingMetrics>div{border:1px solid #d5e0ec;border-left:4px solid #64748b;border-radius:.6rem;padding:.65rem .8rem;display:grid;gap:.22rem}

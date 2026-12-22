@@ -266,6 +266,12 @@ function activityTrends(rows:WeeklyActivity[],scope:ProjectScope) {
 export function ActivityReport({report:fullReport,from,to,economy}:{report:ActivityData;from:string;to:string;economy:Promise<ProjectEconomyData>}){
  const [scope,setScope]=useState<ProjectScope>('all');
  const trends=activityTrends(fullReport.weekly_activity??[],scope);
+ const areas=blocks.flatMap(block=>{
+  const preferredUnit=block.key==='material'||block.key==='waste'?'ton':'tim';
+  const rank=(series:ActivityTrendSeries)=>Number(series.unit!==preferredUnit)+Number(block.key==='time'&&series.label!=='NeXT tid')+Number(block.key==='machines'&&series.label!=='NeXT resurser');
+  const series=[...(trends.get(block.key)?.values()??[])].sort((a,b)=>rank(a)-rank(b)||a.key.localeCompare(b.key,'sv'));
+  return series.length?[{key:block.key,title:block.title,series}]:[];
+ });
  const report=filterActivity(fullReport,scope);
  const allSources=sourcesOf(fullReport);
  const scopeCount=(key:ActivityScope|'all')=>allSources.reduce((sum,{source})=>sum+(key==='all'?source.count:source.scope_counts?.[key]??0),0);
@@ -286,19 +292,16 @@ export function ActivityReport({report:fullReport,from,to,economy}:{report:Activ
  <Suspense fallback={<section className="panel" aria-live="polite"><h2>Projektets ekonomi</h2><p>Hämtar projektutfall…</p></section>}>
   <ProjectEconomy data={economy} scope={scope} label={scope==='all'?'Hela projektet':activityScopes[scope]}/>
  </Suspense>
+ {areas.length>0&&<ActivityTrend key={scope} areas={areas}/>}
  <ActivityOverview report={report}/>
  {blocks.map(block=>{
   const groups=sourcesOf(report).map(({name,source})=>({name,source:blockSource(source,name,block.key)})).filter(({source})=>source.summary.length||source.rows.length);
-  const preferredUnit=block.key==='material'||block.key==='waste'?'ton':'tim';
-  const rank=(series:ActivityTrendSeries)=>Number(series.unit!==preferredUnit)+Number(block.key==='time'&&series.label!=='NeXT tid')+Number(block.key==='machines'&&series.label!=='NeXT resurser');
-  const series=[...(trends.get(block.key)?.values()??[])].sort((a,b)=>rank(a)-rank(b)||a.key.localeCompare(b.key,'sv'));
   if(!groups.length&&block.key!=='material'&&block.key!=='time')return null;
   return <section className={`panel ${styles.activityBlock}`} data-block={block.key} key={block.key}>
    <div className={styles.blockHeader}><div><h2>{block.title}</h2><p>{block.description}</p></div>
     {block.key==='time'&&t&&<strong className={styles.blockMetric}>{fmt(t.hours)} tim <small>rapporterad personaltid</small></strong>}
     {block.key==='material'&&<Link className="secondary" prefetch={false} href={`/kpi/transportadministration/grusrapport?projekt=${encodeURIComponent(report.number)}&fran=${encodeURIComponent(from)}&till=${encodeURIComponent(to)}`}>Grusleveranser / vågkvitton</Link>}
    </div>
-   {series.length>0&&<ActivityTrend key={scope+block.key} series={series} title={block.title}/>}
    {block.key==='time'?<>
     <LaborSummary groups={groups} costs={report.labor_standard_cost?.[scope]??{}}/>
     {groups.filter(({source})=>source.rows.length).map(({name,source})=>
