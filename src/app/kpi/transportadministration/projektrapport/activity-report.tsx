@@ -263,6 +263,90 @@ function activityTrends(rows:WeeklyActivity[],scope:ProjectScope) {
  }
  return grouped;
 }
+
+type PrintGrouping='all'|'ao'|'category'|'order';
+const printGroupings:Record<PrintGrouping,string>={all:'Samlat',ao:'Per NeXT-arbetsorder / ÄTA',category:'Per material, transport och tipp',order:'Per Workify-order'};
+const printCategory=(r:Entry)=>{
+ const block=blockFor('Workify',r);
+ return block==='transport'?'Transport':block==='material'?'Material':block==='waste'?'Tipp / mottagning':'Övrigt';
+};
+function printAo(r:Entry){
+ const marker=(r.title??'').match(/^\s*(AO|ÄTA|Ä)\s*-?\s*(\d+)(?:[\s\p{P}]|$)/iu);
+ if(!marker||!r.task_scope||r.task_scope==='unknown')return 'Saknar säker AO-/ÄTA-koppling';
+ return (r.task_scope==='contract'?'AO ':'ÄTA ')+marker[2].replace(/^0+(?=\d)/,'');
+}
+function printSummary(rows:Entry[]){
+ const grouped=new Map<string,Summary&{category:string}>();
+ for(const row of rows){
+  const category=printCategory(row),unit=normalizedUnit(row.unit),key=JSON.stringify([category,row.code,row.article,unit]),old=grouped.get(key);
+  grouped.set(key,{category,code:row.code,article:row.article,unit,rows:(old?.rows??0)+1,
+   quantity:old?.quantity==null&&row.quantity==null?null:(old?.quantity??0)+(row.quantity??0),
+   amount:old?.amount==null&&row.amount==null?null:(old?.amount??0)+(row.amount??0)});
+ }
+ return [...grouped.values()].sort((a,b)=>a.category.localeCompare(b.category,'sv')||(a.article??'').localeCompare(b.article??'','sv'));
+}
+function WorkifyPrint({report,from,to}:{report:ActivityData;from:string;to:string}){
+ const [grouping,setGrouping]=useState<PrintGrouping>('all');
+ const [selection,setSelection]=useState<'performed'|'invoiced'|'all'>('performed');
+ const [detail,setDetail]=useState(false),[other,setOther]=useState(false),[error,setError]=useState('');
+ const source=report.workify,complete=source.rows.length===source.count;
+ const statusRows=source.rows.filter(r=>selection==='all'||(selection==='performed'?r.performed:r.status?.toLowerCase().trim()==='invoiced'||r.invoiced===true));
+ const otherCount=statusRows.filter(r=>printCategory(r)==='Övrigt').length;
+ const rows=statusRows.filter(r=>other||printCategory(r)!=='Övrigt');
+ const groups=new Map<string,Entry[]>();
+ for(const row of rows){
+  const key=grouping==='ao'?printAo(row):grouping==='category'?printCategory(row):grouping==='order'?'Workify-order '+(row.reference||'saknas'):'Samtliga artiklar';
+  const group=groups.get(key)??[];group.push(row);groups.set(key,group);
+ }
+ const ordered=[...groups.entries()].sort(([a],[b])=>a.localeCompare(b,'sv',{numeric:true}));
+ const amount=(rs:Entry[])=>rs.some(r=>r.amount!=null)?rs.reduce((total,r)=>total+(r.amount??0),0):null;
+ const selectionLabel=selection==='performed'?'Utförda och rapporterade':selection==='invoiced'?'Fakturerade enligt Workify':'Alla statusar';
+ function print(){
+  setError('');
+  const reportElement=document.getElementById('workify-print-underlag');
+  if(!reportElement||!complete||!rows.length)return;
+  const popup=window.open('','_blank','popup,width=1100,height=800');
+  if(!popup){setError('Utskriftsfönstret blockerades. Tillåt popup-fönster och försök igen.');return;}
+  const doc=popup.document;doc.title='Workify-underlag – '+report.number;doc.documentElement.lang='sv';
+  const style=doc.createElement('style');style.textContent='@page{size:A4 landscape;margin:12mm}body{font:12px Arial,sans-serif;color:#111;background:#fff;margin:18px}h2{font-size:20px;margin:0 0 6px}h3{font-size:15px;margin-top:18px;break-after:avoid}p{margin:5px 0}table{width:100%;border-collapse:collapse;margin:8px 0 14px}th,td{text-align:left;padding:5px;border-bottom:1px solid #ccc;vertical-align:top}th{background:#eee}th:last-child,td:last-child{text-align:right}small{display:block;color:#444}thead{display:table-header-group}tr{break-inside:avoid}button{padding:9px 16px;cursor:pointer;margin-bottom:12px}@media print{body{margin:0}button{display:none}}';
+  doc.head.appendChild(style);
+  const button=doc.createElement('button');button.textContent='Skriv ut / Spara PDF';button.onclick=()=>popup.print();doc.body.appendChild(button);
+  doc.body.appendChild(doc.importNode(reportElement,true));
+  popup.focus();popup.requestAnimationFrame(()=>popup.print());
+ }
+ return <section className={'panel '+styles.noPrint} aria-labelledby="workify-print-heading">
+  <div className={styles.header}><div><h2 id="workify-print-heading">Workify – utskriftsunderlag</h2><p>Material, transporter och tipp för valt projekt och datumintervall.</p></div>
+   <button type="button" className="primary" onClick={print} disabled={!complete||!rows.length}><Printer size={16}/>Skriv ut Workify-underlag / PDF</button></div>
+  <div className={styles.filter}>
+   <label>Uppställning<select value={grouping} onChange={e=>setGrouping(e.target.value as PrintGrouping)}>{Object.entries(printGroupings).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+   <label>Orderstatus<select value={selection} onChange={e=>setSelection(e.target.value as typeof selection)}><option value="performed">Utförda och rapporterade</option><option value="invoiced">Fakturerade enligt Workify</option><option value="all">Alla statusar</option></select></label>
+   <label className={styles.check}><input type="checkbox" checked={detail} onChange={e=>setDetail(e.target.checked)}/>Visa orderrader</label>
+   {otherCount>0&&<label className={styles.check}><input type="checkbox" checked={other} onChange={e=>setOther(e.target.checked)}/>Övriga artiklar ({otherCount})</label>}
+  </div>
+  {!complete&&<p role="alert">Utskrift spärrad: endast {fmt(source.rows.length)} av {fmt(source.count)} Workify-rader har hämtats. Begränsa datumintervallet för komplett underlag.</p>}
+  {error&&<p role="alert">{error}</p>}
+  <details><summary>Förhandsgranskning · {fmt(rows.length)} rader · {fmt(amount(rows))} kr</summary>
+   <div id="workify-print-underlag">
+    <h2>Workify-underlag – {report.number} · {report.name}</h2>
+    <p>{report.customer||''} {report.address||''}</p><p>Period: {from||'Alla datum'} – {to||'Senaste underlag'} · {selectionLabel}</p>
+    <p>{fmt(rows.length)} rader · Källbelopp: {fmt(amount(rows))} kr</p>
+    <p>{quantityText(printSummary(rows))}</p>
+    <p className={styles.note}>Workify-källbelopp, ej avstämt mot bokförda internöverföringar. {rows.some(r=>r.verified===false)?'Underlaget innehåller ej verifierade importversioner.':''}</p>
+    {!rows.length&&<p>Inga Workify-rader för urvalet.</p>}
+    {ordered.map(([label,group])=><div key={label}>
+     <h3>{label} · {fmt(amount(group))} kr</h3>
+     <div className={styles.scroll}><table className={styles.table}><thead><tr><th>Typ</th><th>Artikel</th><th>Antal</th><th>Enhet</th><th>Belopp (kr)</th></tr></thead><tbody>
+      {printSummary(group).map((r,i)=><tr key={i}><td>{r.category}</td><td>{r.article||'Artikel saknas'}<small>{r.code}</small></td><td>{fmt(r.quantity)}</td><td>{r.unit||'—'}</td><td>{fmt(r.amount)}</td></tr>)}
+     </tbody></table></div>
+     {detail&&<div className={styles.scroll}><table className={styles.table}><thead><tr><th>Datum</th><th>Workify-order / NeXT AO</th><th>Artikel</th><th>Antal</th><th>Status</th><th>Belopp (kr)</th></tr></thead><tbody>
+      {group.map((r,i)=><tr key={i}><td>{r.date||'—'}</td><td>{r.reference||'—'}<small>{printAo(r)}</small></td><td>{r.article||'—'}<small>{r.comment}</small></td><td>{fmt(r.quantity)} {r.unit}</td><td>{status(r)}</td><td>{fmt(r.amount)}</td></tr>)}
+     </tbody></table></div>}
+    </div>)}
+   </div>
+  </details>
+ </section>;
+}
+
 export function ActivityReport({report:fullReport,from,to,economy}:{report:ActivityData;from:string;to:string;economy:Promise<ProjectEconomyData>}){
  const [scope,setScope]=useState<ProjectScope>('all');
  const trends=activityTrends(fullReport.weekly_activity??[],scope);
@@ -279,6 +363,7 @@ export function ActivityReport({report:fullReport,from,to,economy}:{report:Activ
  return <div className={styles.report}>
  <section className="panel"><div className={styles.header}><div><small>{scope==='all'?'Projektrapport':activityScopes[scope]} · {from||'Alla datum'} – {to||'senaste underlag'}</small><h2>{report.number} · {report.name}</h2><p>{[report.customer,report.address,report.manager&&'Projektledare: '+report.manager,report.center&&'KST '+report.center].filter(Boolean).join(' · ')}</p></div><div className={`${styles.links} ${styles.noPrint}`}><button className="secondary" onClick={()=>exportCsv(report,from,to,scope)}><Download size={16}/>Exportera CSV</button><button className="primary" onClick={()=>window.print()}><Printer size={16}/>Skriv ut / PDF</button></div></div>
  </section>
+ <WorkifyPrint report={fullReport} from={from} to={to}/>
  <section className={`panel ${styles.noPrint}`} aria-labelledby="activity-scope">
   <h2 id="activity-scope">Grundåtagande och ÄTA</h2>
   <div className={styles.activityScopes} role="group" aria-label="Visa åtagande">
