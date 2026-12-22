@@ -32,3 +32,6 @@
 .overviewTable td,.overviewTable th:not(:first-child){font-variant-numeric:tabular-nums;text-align:right}
 .overviewTable th[scope="row"]{text-align:left}
 @media print{.activityChart{break-inside:avoid}}
+.activityScopes{display:flex;flex-wrap:wrap;gap:.45rem}
+.activityScopes button[aria-pressed="true"]{background:#e8f0fb;color:#173c6a;outline:2px solid #366dae;outline-offset:-2px}
+.activityScopes button strong{margin-left:.3rem;font-variant-numeric:tabular-nums}

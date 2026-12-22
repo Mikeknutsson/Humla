@@ -4,9 +4,11 @@ import {useState} from 'react';
 import {Download,Printer} from 'lucide-react';
 import styles from './report.module.css';
 
+const activityScopes={contract:'Grundåtagande',variation:'ÄTA',unknown:'Saknar AO-/ÄTA-koppling'} as const;
+type ActivityScope=keyof typeof activityScopes;
 type Summary={code:string|null;article:string|null;unit:string|null;quantity:number|null;rows:number;amount:number|null};
-type Entry={date:string|null;reference:string|null;title?:string|null;comment?:string|null;machine_match?:string|null;time_code?:string|null;code:string|null;article:string|null;quantity:number|null;unit:string|null;amount:number|null;resource?:string|null;status?:string|null;verified?:boolean;performed?:boolean;invoiced?:boolean};
-type Source={count:number;summary:Summary[];rows:Entry[]};
+type Entry={task_scope?:ActivityScope;date:string|null;reference:string|null;title?:string|null;comment?:string|null;machine_match?:string|null;time_code?:string|null;code:string|null;article:string|null;quantity:number|null;unit:string|null;amount:number|null;resource?:string|null;status?:string|null;verified?:boolean;performed?:boolean;invoiced?:boolean};
+type Source={count:number;summary:Summary[];rows:Entry[];scope_counts?:Partial<Record<ActivityScope,number>>;scoped_summary?:(Summary&{task_scope:ActivityScope})[]};
 type Snapshot={file_name:string;period_start:string|null;period_end:string|null;completed_at:string};
 export type ActivityData={id:string;number:string;name:string;customer:string|null;address:string|null;manager:string|null;center:string|null;workify:Source&{orders:number;performed:number;unverified:number};next:Source&{snapshot:Snapshot|null;excluded_transfers?:number};time?:Source&{snapshot:Snapshot|null;hours:number}};
 const fmt=(n:number|null)=>n==null?'—':new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2}).format(n);
@@ -157,9 +159,9 @@ function ActivityOverview({report}:{report:ActivityData}) {
   </div>
  </section>;
 }
-function exportCsv(report:ActivityData,from:string,to:string){
- const rows:unknown[][]=[['Projektrapport',report.number,report.name],['Period',from||'Alla datum',to||'Alla datum'],['Källorna kan överlappa; summera inte mellan systemen.'],['Block','Källa','Datum','Order/AO','AO-benämning','Artikelnummer/rollkod','Artikel/roll och maskin','ArtikelKommentar','Mängd','Enhet','Resurs','Maskinkoppling','Tidkod','Status','Belopp i källan','Verifierad Workify-version']];
- for(const {name,source} of sourcesOf(report))for(const r of source.rows)rows.push([blocks.find(b=>b.key===blockFor(name,r))?.title,name,r.date,r.reference,r.title,r.code,r.article,r.comment,r.quantity,r.unit,r.resource,r.machine_match?matchLabels[r.machine_match]:'',r.time_code,status(r),r.amount,r.verified===undefined?'':r.verified?'Ja':'Nej']);
+function exportCsv(report:ActivityData,from:string,to:string,scope:ActivityScope|'all'){
+ const rows:unknown[][]=[['Projektrapport',report.number,report.name],['Åtagande',scope==='all'?'Hela projektet':activityScopes[scope]],['Period',from||'Alla datum',to||'Alla datum'],['Källorna kan överlappa; summera inte mellan systemen.'],['Block','Källa','Datum','Order/AO','AO-benämning','Artikelnummer/rollkod','Artikel/roll och maskin','ArtikelKommentar','Mängd','Enhet','Resurs','Maskinkoppling','Tidkod','Status','Belopp i källan','Verifierad Workify-version','Grundåtagande / ÄTA']];
+ for(const {name,source} of sourcesOf(report))for(const r of source.rows)rows.push([blocks.find(b=>b.key===blockFor(name,r))?.title,name,r.date,r.reference,r.title,r.code,r.article,r.comment,r.quantity,r.unit,r.resource,r.machine_match?matchLabels[r.machine_match]:'',r.time_code,status(r),r.amount,r.verified===undefined?'':r.verified?'Ja':'Nej',activityScopes[r.task_scope??'unknown']]);
  const cell=(v:unknown)=>{let s=v==null?'':typeof v==='number'?String(v).replace('.',','):String(v);if(typeof v==='string'&&/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
  const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download='Projektrapport_'+report.number.replace(/[^A-Za-z0-9_-]/g,'-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
@@ -180,10 +182,39 @@ function Details({source,workify,showAmount=true}:{source:Source;workify:boolean
  {source.count>source.rows.length&&<p>Detaljunderlaget är begränsat till {source.rows.length} rader. Begränsa perioden för fullständigt raduttag.</p>}
  <div className={styles.links}><button className="secondary" disabled={index===0} onClick={()=>setPage(index-1)}>Föregående</button><span>{rows.length} träffar · sida {index+1} av {max+1}</span><button className="secondary" disabled={index===max} onClick={()=>setPage(index+1)}>Nästa</button></div></details>;
 }
-export function ActivityReport({report,from,to}:{report:ActivityData;from:string;to:string}){
+function filterActivity(report:ActivityData,scope:ActivityScope|'all'):ActivityData {
+ if(scope==='all')return report;
+ const select=<T extends Source>(source:T):T=>({
+  ...source,count:source.scope_counts?.[scope]??0,
+  rows:source.rows.filter(row=>(row.task_scope??'unknown')===scope),
+  summary:(source.scoped_summary??[]).filter(row=>row.task_scope===scope),
+ });
+ const workify=select(report.workify);
+ const time=report.time&&select(report.time);
+ return {
+  ...report,next:select(report.next),
+  workify:{...workify,performed:workify.summary.reduce((sum,row)=>sum+row.rows,0)},
+  time:time&&{...time,hours:hours(time.summary)??0},
+ };
+}
+export function ActivityReport({report:fullReport,from,to}:{report:ActivityData;from:string;to:string}){
+ const [scope,setScope]=useState<ActivityScope|'all'>('all');
+ const report=filterActivity(fullReport,scope);
+ const allSources=sourcesOf(fullReport);
+ const scopeCount=(key:ActivityScope|'all')=>allSources.reduce((sum,{source})=>sum+(key==='all'?source.count:source.scope_counts?.[key]??0),0);
  const w=report.workify,n=report.next,t=report.time;
  return <div className={styles.report}>
- <section className="panel"><div className={styles.header}><div><small>Projektrapport · {from||'Alla datum'} – {to||'senaste underlag'}</small><h2>{report.number} · {report.name}</h2><p>{[report.customer,report.address,report.manager&&'Projektledare: '+report.manager,report.center&&'KST '+report.center].filter(Boolean).join(' · ')}</p></div><div className={`${styles.links} ${styles.noPrint}`}><button className="secondary" onClick={()=>exportCsv(report,from,to)}><Download size={16}/>Exportera CSV</button><button className="primary" onClick={()=>window.print()}><Printer size={16}/>Skriv ut / PDF</button></div></div>
+ <section className="panel"><div className={styles.header}><div><small>{scope==='all'?'Projektrapport':activityScopes[scope]} · {from||'Alla datum'} – {to||'senaste underlag'}</small><h2>{report.number} · {report.name}</h2><p>{[report.customer,report.address,report.manager&&'Projektledare: '+report.manager,report.center&&'KST '+report.center].filter(Boolean).join(' · ')}</p></div><div className={`${styles.links} ${styles.noPrint}`}><button className="secondary" onClick={()=>exportCsv(report,from,to,scope)}><Download size={16}/>Exportera CSV</button><button className="primary" onClick={()=>window.print()}><Printer size={16}/>Skriv ut / PDF</button></div></div>
+ </section>
+ <section className={`panel ${styles.noPrint}`} aria-labelledby="activity-scope">
+  <h2 id="activity-scope">Grundåtagande och ÄTA</h2>
+  <div className={styles.activityScopes} role="group" aria-label="Visa åtagande">
+   {(['all','contract','variation','unknown'] as const).map(key=><button type="button" className="secondary"
+    key={key} aria-pressed={scope===key} data-scope={key} onClick={()=>setScope(key)}>
+    {key==='all'?'Hela projektet':activityScopes[key]} <strong>{fmt(scopeCount(key))}</strong>
+   </button>)}
+  </div>
+  <p className={styles.note}>Antal källrader. NeXT:s numrerade AO visas under Grundåtagande och Ä-nummer under ÄTA. Workify kopplas via en uttrycklig referens till motsvarande AO eller ÄTA i NeXT.</p>
  </section>
  <ActivityOverview report={report}/>
  {blocks.map(block=>{
@@ -204,7 +235,7 @@ export function ActivityReport({report,from,to}:{report:ActivityData;from:string
   </section>;
  })}
  <section className="panel"><h2>Underlag och avgränsningar</h2>
-  <p className={styles.note}>Workify: {w.count} rader, {w.performed} utförda/rapporterade. {w.unverified} rader från äldre eller ännu ej verifierade importversioner. Övriga statusar visas i detaljunderlaget.</p>
+  <p className={styles.note}>Workify: {w.count} rader, {w.performed} utförda/rapporterade. {scope==='all'&&`${w.unverified} rader från äldre eller ännu ej verifierade importversioner.`} Övriga statusar visas i detaljunderlaget.</p>
   <p className={styles.note}>NeXT resurser: {n.snapshot?`${n.snapshot.file_name} (${n.snapshot.period_start||'—'} – ${n.snapshot.period_end||'—'})`:'Inget komplett sparat resursuttag hittades'}. {n.excluded_transfers||0} HY1007-rader undantagna.</p>
   <p className={styles.note}>NeXT tid: {t?.snapshot?`${t.snapshot.file_name} (${t.snapshot.period_start||'—'} – ${t.snapshot.period_end||'—'})`:'Ingen sparad tidrapport hittades'}. Källor visas separat för att undvika dubbelräkning. Filernas omfattning kan vara kortare än projektets livstid.</p>
   {sourcesOf(report).some(({source})=>source.count>source.rows.length)&&<p role="status">Detaljunderlaget och CSV är begränsade till maximalt 5 000 rader per källa. Begränsa perioden för fullständigt raduttag.</p>}
