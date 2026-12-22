@@ -18,7 +18,7 @@ export const attachmentTypes = {
   technical_vehicle_document:'Tekniskt fordonsunderlag', vehicle_certificate:'Övrigt fordonsintyg',
 } as const;
 export type AttachmentType = keyof typeof attachmentTypes;
-export type Attachment = {id:string;name:string;type:AttachmentType};
+export type Attachment = {id:string;name:string;type:AttachmentType;archive?:'vehicle_card';serviceDate?:string;dueDate?:string};
 export type Fact = {value:string;source:string;at?:string;state:'verified'|'review'|'expired'};
 export type AssetCard = {
   id:string; reg:string; kind:'truck'|'trailer'|'other'; area?:string; trailers:string[];

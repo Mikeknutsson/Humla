@@ -50,8 +50,11 @@ export function correctionValue(field:Field,value:unknown,today:string) {
 }
 
 export async function readCatalog(access:Access,day:string):Promise<Catalog> {
-  const {data,error}=await access.db.rpc('hub_vehicle_card_catalog',{p_tenant:access.tenantId,p_day:day});
-  if(error||!data) throw Error('Fordonsregistret kunde inte läsas.');
+  const [{data,error},archive]=await Promise.all([
+    access.db.rpc('hub_vehicle_card_catalog',{p_tenant:access.tenantId,p_day:day}),
+    access.db.from('hub_vehicle_card_documents').select('id,object_id,filename,document_type,service_date,next_due,source_name,source_page').eq('tenant_id',access.tenantId).order('service_date',{ascending:false,nullsFirst:false}),
+  ]);
+  if(error||!data||archive.error||!archive.data) throw Error('Fordonsregistret kunde inte läsas.');
   const raw=data as RawCatalog;
   raw.weights=withRegistryWeights(raw.weights,Object.fromEntries(raw.assets.map(a=>[a.id,a.registry])));
   const assetsByReg=new Map<string,RawCard[]>();
@@ -59,8 +62,14 @@ export async function readCatalog(access:Access,day:string):Promise<Catalog> {
   const weightsById=new Map(raw.weights.assets.map(a=>[a.id,a]));
   // The card catalog includes active cars without a weight profile. The shared engine still
   // requires a scoped and verified technical setup before it can return any publishable weights.
-  const cards:AssetCard[]=raw.assets.map(a=>{
-    const kind=a.type==='Lastbil'?'truck':a.type==='Släpvagn'?'trailer':'other';
+  const cards:AssetCard[]=raw.assets.map<AssetCard>(a=>{
+    const details=raw.weights.config.vehicles[a.id];
+    const registered=a.registry.registeredKg;
+    const kg=registered&&!registered.review&&typeof registered.value==='number'?registered.value:
+      details?.evidence.registeredKg?.verifiedOn?details.technical.registeredKg:undefined;
+    // Registration weight distinguishes heavy trucks from light vans and pickups that also say Lastbil.
+    const heavy=a.type==='Lastbil'&&kg!==undefined&&kg>3500;
+    const kind=heavy?'truck':a.type==='Släpvagn'?'trailer':'other';
     const units=raw.units.filter(u=>u.truck===a.reg&&Array.isArray(u.registrations));
     const matches=units.flatMap(u=>u.registrations.filter(r=>r!==a.reg));
     const trailers=[...new Set(matches.flatMap(r=>(assetsByReg.get(r)??[]).filter(x=>x.type==='Släpvagn').map(x=>x.id)))];
@@ -75,7 +84,16 @@ export async function readCatalog(access:Access,day:string):Promise<Catalog> {
         basic?{value:basic,source:'Fordonskontroll · fordonsregister',at:a.basicAt}:null;
       if (chosen) facts[field]={...chosen,state:field.endsWith('Due')&&chosen.value<day?'expired':('review' in chosen&&chosen.review?'review':'verified')};
     }
-    const details=raw.weights.config.vehicles[a.id];
+    const local=archive.data.filter(d=>d.object_id===a.id);
+    const latest=local.find(d=>d.document_type==='interlock_certificate'&&d.service_date);
+    if(latest?.service_date&&(!facts.interlock||facts.interlock.value<latest.service_date||facts.interlock.value===latest.service_date&&facts.interlock.state==='review')){
+      const source='Kalibreringsintyg · '+latest.filename;
+      facts.interlock={value:latest.service_date,source,state:'verified'};
+      if(latest.next_due)facts.interlockDue={value:latest.next_due,source,state:latest.next_due<day?'expired':'verified'};
+      else delete facts.interlockDue;
+    }else if(latest?.next_due&&facts.interlock?.value===latest.service_date&&facts.interlockDue?.value!==latest.next_due){
+      facts.interlockDue={value:latest.next_due,source:'Kalibreringsintyg · '+latest.filename,state:latest.next_due<day?'expired':'verified'};
+    }
     const weights:AssetCard['weights']=[];
     for(const [key,label] of [['firstTraffic','Första datum i trafik'],['firstRegistrationInspection','Första registreringsbesiktning']] as const){
       const fact=a.registry[key];if(fact)weights.push({label,value:String(fact.value),source:fact.source,at:fact.at});
@@ -93,11 +111,11 @@ export async function readCatalog(access:Access,day:string):Promise<Catalog> {
       const entry:Asset={id:a.id,reg:a.reg,internal:a.internal??'',kind,status:'active',make:a.make??'',model:a.model??'',vin:'',description:'',suggested:false};
       raw.weights.assets.push(entry);
     }
-    return {id:a.id,reg:a.reg,kind,followUp:a.registry.inspectionFollowUp?.value as string|undefined,drivingProhibited:a.registry.drivingProhibited?.value===true,area:units[0]?.area??undefined,trailers,ambiguous,syncedAt:a.syncedAt??a.basicAt??undefined,facts,documents:a.documents,weights};
+    return {id:a.id,reg:a.reg,kind,followUp:a.registry.inspectionFollowUp?.value as string|undefined,drivingProhibited:a.registry.drivingProhibited?.value===true,area:units[0]?.area??undefined,trailers,ambiguous,syncedAt:a.syncedAt??a.basicAt??undefined,facts,documents:[...local.map(d=>({id:d.id,name:d.filename,type:d.document_type as Attachment['type'],archive:'vehicle_card' as const,serviceDate:d.service_date??undefined,dueDate:d.next_due??undefined})),...a.documents],weights};
   });
   const carriers=raw.weights.config.carriers.map<CarrierOption>(c=>({id:c.id,name:c.name,
     kind:carrierFits(c,'truck')?(carrierFits(c,'trailer')?undefined:'truck'):'trailer',transport:c.transport,assumed:c.assumed}));
-  return {workspace:raw.weights,assets:cards,carriers,areas:[...new Set(cards.filter(a=>a.kind==='truck').map(a=>a.area).filter((a):a is string=>Boolean(a)))].sort((a,b)=>a.localeCompare(b,'sv'))};
+  return {workspace:raw.weights,assets:cards.filter(a=>a.kind!=='other'),carriers,areas:[...new Set(cards.filter(a=>a.kind==='truck').map(a=>a.area).filter((a):a is string=>Boolean(a)))].sort((a,b)=>a.localeCompare(b,'sv'))};
 }
 
 export function reportRows(catalog:Catalog,request:ReportRequest,day:string):ReportRow[] {
