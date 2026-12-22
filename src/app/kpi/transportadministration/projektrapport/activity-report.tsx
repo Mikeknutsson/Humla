@@ -10,7 +10,8 @@ type Summary={code:string|null;article:string|null;unit:string|null;quantity:num
 type Entry={task_scope?:ActivityScope;date:string|null;reference:string|null;title?:string|null;comment?:string|null;machine_match?:string|null;time_code?:string|null;code:string|null;article:string|null;quantity:number|null;unit:string|null;amount:number|null;resource?:string|null;status?:string|null;verified?:boolean;performed?:boolean;invoiced?:boolean};
 type Source={count:number;summary:Summary[];rows:Entry[];scope_counts?:Partial<Record<ActivityScope,number>>;scoped_summary?:(Summary&{task_scope:ActivityScope})[]};
 type Snapshot={file_name:string;period_start:string|null;period_end:string|null;completed_at:string};
-export type ActivityData={id:string;number:string;name:string;customer:string|null;address:string|null;manager:string|null;center:string|null;workify:Source&{orders:number;performed:number;unverified:number};next:Source&{snapshot:Snapshot|null;excluded_transfers?:number};time?:Source&{snapshot:Snapshot|null;hours:number}};
+type LaborCost=Partial<Record<'operator'|'groundworker',{rate:number;cost:number}>>;
+export type ActivityData={labor_standard_cost?:Partial<Record<ActivityScope|'all',LaborCost>>;id:string;number:string;name:string;customer:string|null;address:string|null;manager:string|null;center:string|null;workify:Source&{orders:number;performed:number;unverified:number};next:Source&{snapshot:Snapshot|null;excluded_transfers?:number};time?:Source&{snapshot:Snapshot|null;hours:number}};
 const fmt=(n:number|null)=>n==null?'—':new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2}).format(n);
 const labels:Record<string,string>={invoiced:'Fakturerad',readyforinvoicing:'Klar för fakturering',reported:'Rapporterad',done:'Utförd',assigned:'Tilldelad',confirmed:'Bekräftad',inprogress:'Pågår',unassigned:'Ej tilldelad'};
 const matchLabels:Record<string,string>={exact_ao:'Samma person, datum och AO',possible_day:'Möjlig – samma person och datum',multiple_ao:'Flera maskiner på samma AO',multiple_day:'Flera möjliga maskiner samma dag',unmatched:'Maskin ej identifierad'};
@@ -27,12 +28,13 @@ const blocks:{key:BlockKey;title:string;description:string}[]=[
 ];
 // Presentation-only grouping: never changes ledger classification or underlying rows.
 function blockFor(source:SourceName,r:Pick<Summary,'code'|'article'>):BlockKey {
- if(source==='NeXT tid'||source==='NeXT'&&(siteLaborCode(r)||isOvertimeAndFlex(r)))return 'time';
+ if(source==='NeXT tid')return 'time';
+ if(source==='NeXT')return 'machines';
  const code=(r.code||'').trim().toUpperCase(),name=(r.article||'').toLocaleLowerCase('sv-SE');
  if(/tippavgift|behandlingsavgift|mottagningsavgift|deponi|avfallsmottagning|avfallsbehandling|sorteringsavgift/.test(name))return 'waste';
- if(/^transport\b|^tonkörning|maskinflytt|ekipage|enkelbil|kranbil|lastväxlare|lastbil|följebil|servicebil|personbilsläp|traktor\s*\+|slambåt|slamsug/.test(name)||source==='Workify'&&/^(12|13)-/.test(code)||source==='NeXT'&&/^PB\d/.test(code))return 'transport';
- if(/fraktion |mkm-massor|km-massor|sandlådesand|bergkross|förstärkningslager|slitlager|bärlager|makadam|stenmjöl|matjord|finfyll|grus|krossmaterial|asfaltskross|råberg|ballast|rörisolering|förbrukningsmaterial|inköpt material|stenlim|tigersågsblad|gräsfrö|murblock|rördel|flexböj|markböj|stigarrör|diesel|^salt\b/.test(name)||source==='NeXT'&&/^(VA|LA)\d/.test(code))return 'material';
- if(/maskinhyra|grävmaskin|bandgrävare|hjulgräv|hjullastare|inhyrd maskin|maskin över|maskin under|minigrävare|dumper|trädklipp|padda|rundpadda|rörlaser|tvåfallslaser|enfallslaser|körplåt|skopa|pe-svets|pe-svarv|motorsåg|motorkap|slagborr|\bvibrationsvält\b/.test(name)||source==='NeXT'&&/^(M|PA|RE|IN)\d/.test(code))return 'machines';
+ if(/^transport\b|^tonkörning|maskinflytt|ekipage|enkelbil|kranbil|lastväxlare|lastbil|följebil|servicebil|personbilsläp|traktor\s*\+|slambåt|slamsug/.test(name)||source==='Workify'&&/^(12|13)-/.test(code))return 'transport';
+ if(/fraktion |mkm-massor|km-massor|sandlådesand|bergkross|förstärkningslager|slitlager|bärlager|makadam|stenmjöl|matjord|finfyll|grus|krossmaterial|asfaltskross|råberg|ballast|rörisolering|förbrukningsmaterial|inköpt material|stenlim|tigersågsblad|gräsfrö|murblock|rördel|flexböj|markböj|stigarrör|diesel|^salt\b/.test(name))return 'material';
+ if(/maskinhyra|grävmaskin|bandgrävare|hjulgräv|hjullastare|inhyrd maskin|maskin över|maskin under|minigrävare|dumper|trädklipp|padda|rundpadda|rörlaser|tvåfallslaser|enfallslaser|körplåt|skopa|pe-svets|pe-svarv|motorsåg|motorkap|slagborr|\bvibrationsvält\b/.test(name))return 'machines';
  if(/anläggare|anläggningsarbetare|maskinförare|arbetsledare|projektledare|projektering|lärling|stensättare|svetsare|mekaniker|övertid|^personal\b|^al\/pl\/pc|^pl\/al\/pc/.test(name))return 'time';
  return 'other';
 }
@@ -43,7 +45,8 @@ function blockSource(source:Source,name:SourceName,key:BlockKey):Source {
  const summary=source.summary.filter(r=>blockFor(name,r)===key),rows=source.rows.filter(r=>blockFor(name,r)===key);
  const mapped=name==='Workify'&&key==='transport'
   ? groupedArticles(summary,row=>{const label=transportGroup(name,row);return label==='Övrig transport'?null:label;})
-  : key==='time'?groupedArticles(summary,row=>laborGroup(name,row)):summary;
+  : key==='time'?groupedArticles(summary,row=>laborGroup(name,row))
+  : name==='NeXT'&&key==='machines'?groupedArticles(summary,row=>siteLaborCode(row)?'Anläggare':null):summary;
  return {summary:mapped,rows,count:rows.length};
 }
 const unitLabels:Record<string,string>={tim:'Timmar',ton:'Ton',st:'Styck',lass:'Lass',dag:'Dagar',dygn:'Dygn'};
@@ -113,23 +116,25 @@ function laborGroup(source:SourceName,row:Summary):typeof laborGroups[number] {
  return 'Övrig tid';
 }
 
-function LaborSummary({groups}:{groups:ReturnType<typeof sourcesOf>}){
+function LaborSummary({groups,costs}:{groups:ReturnType<typeof sourcesOf>;costs:LaborCost}){
  const columns=groups.filter(({source})=>source.summary.some(row=>normalizedUnit(row.unit)==='tim'&&row.quantity!==null));
  if(!columns.length)return null;
  return <>
   <div className={styles.scroll}>
    <table className={`${styles.table} ${styles.overviewTable}`}>
-    <thead><tr><th scope="col">Personaltid</th>{columns.map(({name})=><th scope="col" key={name}>{name==='NeXT'?'NeXT resurser':name}</th>)}</tr></thead>
+    <thead><tr><th scope="col">Personaltid</th>{columns.map(({name})=><th scope="col" key={name}>{name}</th>)}<th scope="col">Schablon</th><th scope="col">Beräknad kostnad</th></tr></thead>
     <tbody>{laborGroups.map(label=>{
      const values=columns.map(({source})=>hours(source.summary.filter(row=>row.article===label)));
+     const cost=label==='Maskinförare'?costs.operator:label==='Anläggare'?costs.groundworker:undefined;
      return values.some(value=>value!==undefined)?<tr key={label}>
       <th scope="row">{label}</th>
       {values.map((value,index)=><td key={columns[index].name}>{value===undefined?'—':fmt(value)+' tim'}</td>)}
+      <td>{cost?fmt(cost.rate)+' kr/tim':'—'}</td><td>{cost?<strong>{fmt(cost.cost)} kr</strong>:'—'}</td>
      </tr>:null;
     })}</tbody>
    </table>
   </div>
-  {columns.length>1&&<p className={styles.note}>Källorna visas var för sig eftersom samma arbete kan förekomma i flera underlag.</p>}
+  <p className={styles.note}>Schablonkostnaden bygger på ordinarie rolltimmar i NeXT tid och visas som kalkylunderlag.</p>
  </>;
 }
 
@@ -137,16 +142,15 @@ function ActivityOverview({report}:{report:ActivityData}) {
  const workify=report.workify.summary;
  const next=report.next.summary;
  const time=report.time?.summary??[];
- const timeSource=time.length?'NeXT tid':'NeXT resurser';
+ const timeSource='NeXT tid';
  const workifyTransport=workify.filter(row=>blockFor('Workify',row)==='transport');
- const nextTransport=next.filter(row=>blockFor('NeXT',row)==='transport');
  const byBlock=(source:SourceName,rows:Summary[],block:BlockKey)=>rows.filter(row=>blockFor(source,row)===block);
- const workifyMaterial=byBlock('Workify',workify,'material'),nextMaterial=byBlock('NeXT',next,'material');
- const workifyWaste=byBlock('Workify',workify,'waste'),nextWaste=byBlock('NeXT',next,'waste');
+ const workifyMaterial=byBlock('Workify',workify,'material');
+ const workifyWaste=byBlock('Workify',workify,'waste');
  const metrics=[
   {label:'Maskintimmar',source:'NeXT resurser',tone:'machines',value:hours(next.filter(isMachineHour))},
-  {label:'Anläggartimmar',source:timeSource,tone:'time',value:hours(time.length?time.filter(regularSiteLabor):next.filter(resourceSiteLabor))},
-  {label:'ÖT och flex',source:timeSource,tone:'overtime',value:hours((time.length?time:next).filter(isOvertimeAndFlex))},
+  {label:'Anläggartimmar',source:timeSource,tone:'time',value:hours(time.filter(regularSiteLabor))},
+  {label:'ÖT och flex',source:timeSource,tone:'overtime',value:hours(time.filter(isOvertimeAndFlex))},
  ];
  const chart=new Map<string,{label:string;source:string;tone:string;value:number}[]>();
  function addBar(unit:string,label:string,source:string,tone:string,value:number) {
@@ -156,13 +160,12 @@ function ActivityOverview({report}:{report:ActivityData}) {
  }
  for(const metric of metrics)if(metric.value!==undefined)addBar('tim',metric.label,metric.source,metric.tone,metric.value);
  const series=[
-  ['Transport','transport',workifyTransport,nextTransport],
-  ['Material','material',workifyMaterial,nextMaterial],
-  ['Tipp och mottagning','waste',workifyWaste,nextWaste],
+  ['Transport','transport',workifyTransport],
+  ['Material','material',workifyMaterial],
+  ['Tipp och mottagning','waste',workifyWaste],
  ] as const;
- for(const [label,tone,w,n] of series){
+ for(const [label,tone,w] of series){
   for(const [unit,value] of quantityTotals(w))addBar(unit,label,'Workify',tone,value);
-  for(const [unit,value] of quantityTotals(n))addBar(unit,label,'NeXT resurser',tone,value);
  }
  const unitOrder=['tim','ton','st','lass','dag','dygn'];
  const unitRank=(unit:string)=>unitOrder.includes(unit)?unitOrder.indexOf(unit):unitOrder.length;
@@ -187,13 +190,12 @@ function ActivityOverview({report}:{report:ActivityData}) {
   </div>)}</div>
   <div className={styles.scroll}>
    <table className={`${styles.table} ${styles.overviewTable}`}>
-    <thead><tr><th scope="col">Transport och material</th><th scope="col">Workify</th><th scope="col">NeXT resurser</th></tr></thead>
+    <thead><tr><th scope="col">Transport och material</th><th scope="col">Workify</th></tr></thead>
     <tbody>
      {transportNames.map(label=><tr key={label}><th scope="row">{label}</th>
-      <td>{quantityText(workifyTransport.filter(row=>transportGroup('Workify',row)===label))||'—'}</td>
-      <td>{quantityText(nextTransport.filter(row=>transportGroup('NeXT',row)===label))||'—'}</td></tr>)}
-     {series.slice(1).map(([label,,w,n])=><tr key={label}><th scope="row">{label}</th>
-      <td>{quantityText(w)||'—'}</td><td>{quantityText(n)||'—'}</td></tr>)}
+      <td>{quantityText(workifyTransport.filter(row=>transportGroup('Workify',row)===label))||'—'}</td></tr>)}
+     {series.slice(1).map(([label,,w])=><tr key={label}><th scope="row">{label}</th>
+      <td>{quantityText(w)||'—'}</td></tr>)}
     </tbody>
    </table>
   </div>
@@ -266,7 +268,7 @@ export function ActivityReport({report:fullReport,from,to}:{report:ActivityData;
     {block.key==='material'&&<Link className="secondary" prefetch={false} href={`/kpi/transportadministration/grusrapport?projekt=${encodeURIComponent(report.number)}&fran=${encodeURIComponent(from)}&till=${encodeURIComponent(to)}`}>Grusleveranser / vågkvitton</Link>}
    </div>
    {block.key==='time'?<>
-    <LaborSummary groups={groups}/>
+    <LaborSummary groups={groups} costs={report.labor_standard_cost?.[scope]??{}}/>
     {groups.filter(({source})=>source.rows.length).map(({name,source})=>
      <Details key={name} source={source} workify={name==='Workify'} showAmount={name!=='NeXT tid'}
       label={name==='NeXT'?'Detaljer från NeXT resurser':`Detaljer från ${name}`}/>)}
