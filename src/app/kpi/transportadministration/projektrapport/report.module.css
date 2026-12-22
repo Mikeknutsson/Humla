@@ -64,3 +64,50 @@
 .directProject{margin-top:.65rem}
 .directProject summary{cursor:pointer;font-size:.83rem;font-weight:650}
 .directProject form{margin-top:.45rem}
+
+.economyBalance{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,185px);align-items:center;gap:1rem}
+.economyMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem}
+.economyMetrics>div{display:grid;align-content:center;gap:.22rem;padding:.7rem;border:1px solid #d5e0ec;border-top:3px solid var(--tone);border-radius:.6rem;min-width:0}
+.economyMetrics small{font-weight:700}
+.economyMetrics strong{font-size:clamp(1rem,1.8vw,1.5rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.economyMetrics [data-tone="revenue"]{--tone:#ac7908}
+.economyMetrics [data-tone="cost"]{--tone:#2463be}
+.economyMetrics [data-tone="result"]{--tone:#19865d;color:#16634a;background:#f1faf5}
+.economyBalance[data-negative="true"] [data-tone="result"]{--tone:#c83b42;color:#a52c34;background:#fff3f4}
+.economyMetrics [data-tone="margin"]{--tone:#7650c5}
+.economyGauge{background:#f5f8fc;border:1px solid #d5e0ec;border-radius:.65rem;padding:.65rem}
+.economyGauge svg{max-width:145px}
+.activityTrend{border:1px solid #d5e0ec;border-radius:.6rem;padding:.65rem .8rem;margin:.5rem 0 1rem}
+.activityTrend h3{margin:0 0 .15rem;font-size:.95rem}
+.activityTrend label{font-size:.82rem}
+.activityTrend select{margin-left:.3rem;max-width:100%}
+.activityCurve{display:block;width:100%;height:auto;color:var(--block-accent,#2463be)}
+.activityCurve text{fill:#4d627b;font-size:12px}
+.activityReadout{display:flex;justify-content:space-between;gap:.6rem;font-size:.8rem;margin-top:.3rem;font-variant-numeric:tabular-nums}
+.activityTrend input{width:100%;accent-color:var(--block-accent,#2463be)}
+@media(max-width:980px){.economyMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.economyBalance{grid-template-columns:1fr}}
+@media print{.economyBalance,.activityTrend{break-inside:avoid;print-color-adjust:exact}.activityTrend input{display:none}}
+
+.billingMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:.65rem;margin-top:.7rem}
+.billingMetrics>div{border:1px solid #d5e0ec;border-left:4px solid #64748b;border-radius:.6rem;padding:.65rem .8rem;display:grid;gap:.22rem}
+.billingMetrics>div:first-child{border-left-color:#2463be}
+.billingMetrics small{font-weight:750}
+.billingMetrics strong{font-size:clamp(1rem,1.8vw,1.4rem);font-variant-numeric:tabular-nums}
+.billingMetrics p{margin:0;font-size:.8rem}
+.billingMetrics [data-billing="positive"]{border-left-color:#19865d;color:#16634a;background:#f1faf5}
+.billingMetrics [data-billing="negative"]{border-left-color:#c83b42;color:#a52c34;background:#fff3f4}
+
+.projectCards{display:grid;gap:.55rem;list-style:none;padding:0;margin:0}
+.projectCardSort{display:flex;justify-content:flex-end;margin:0 0 .55rem;font-size:.82rem}
+.projectCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(88px,118px);align-items:center;gap:.3rem .85rem;
+ border:1px solid #d5e0ec;border-left:4px solid #94a3b8;border-radius:.65rem;padding:.65rem .8rem;text-decoration:none;background:#fff;color:#0f172a}
+.projectCard:hover,.projectCard:focus-visible{box-shadow:0 3px 12px #0f172a20;outline:2px solid #366dae;outline-offset:1px}
+.projectCard[data-balance="positive"]{border-left-color:#19865d;background:linear-gradient(100deg,#edfaf3,#fff 66%)}
+.projectCard[data-balance="negative"]{border-left-color:#c83b42;background:linear-gradient(100deg,#fff1f2,#fff 66%)}
+.projectCard h3{margin:0;font-size:1rem}
+.projectCard h3 span{font-size:.77rem;color:#475569;font-weight:600;white-space:nowrap;margin-left:.25rem}
+.projectCardStatus{color:#475569;font-size:.8rem;margin:.25rem 0}
+.projectCardFacts{display:grid;grid-template-columns:auto auto;gap:.16rem 1rem;margin:.4rem 0 0;width:fit-content;font-size:.82rem}
+.projectCardFacts dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.projectCardAction{display:inline-flex;align-items:center;gap:.25rem;color:#245789;font-size:.78rem;font-weight:730}

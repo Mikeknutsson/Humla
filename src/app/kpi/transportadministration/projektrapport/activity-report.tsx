@@ -1,17 +1,22 @@
 'use client';
 import Link from 'next/link';
-import {useState} from 'react';
+import {Suspense,useState} from 'react';
 import {Download,Printer} from 'lucide-react';
 import styles from './report.module.css';
+import {ProjectEconomy,type ProjectEconomyData,type ProjectScope} from './project-economy';
+import {ActivityTrend,type ActivityTrendSeries} from './activity-trend';
 
 const activityScopes={contract:'Grundåtagande',variation:'ÄTA',unknown:'Saknar AO-/ÄTA-koppling'} as const;
-type ActivityScope=keyof typeof activityScopes;
+type ActivityScope=Exclude<ProjectScope,'all'>;
 type Summary={code:string|null;article:string|null;unit:string|null;quantity:number|null;rows:number;amount:number|null};
 type Entry={task_scope?:ActivityScope;date:string|null;reference:string|null;title?:string|null;comment?:string|null;machine_match?:string|null;time_code?:string|null;code:string|null;article:string|null;quantity:number|null;unit:string|null;amount:number|null;resource?:string|null;status?:string|null;verified?:boolean;performed?:boolean;invoiced?:boolean};
 type Source={count:number;summary:Summary[];rows:Entry[];scope_counts?:Partial<Record<ActivityScope,number>>;scoped_summary?:(Summary&{task_scope:ActivityScope})[]};
 type Snapshot={file_name:string;period_start:string|null;period_end:string|null;completed_at:string};
 type LaborCost=Partial<Record<'operator'|'groundworker',{rate:number;cost:number}>>;
-export type ActivityData={labor_standard_cost?:Partial<Record<ActivityScope|'all',LaborCost>>;id:string;number:string;name:string;customer:string|null;address:string|null;manager:string|null;center:string|null;workify:Source&{orders:number;performed:number;unverified:number};next:Source&{snapshot:Snapshot|null;excluded_transfers?:number};time?:Source&{snapshot:Snapshot|null;hours:number}};
+type WeeklyActivity=Pick<Summary,'code'|'article'|'unit'>&{
+ source:'workify'|'next'|'time';task_scope:ActivityScope;week:string;quantity:number;
+};
+export type ActivityData={weekly_activity?:WeeklyActivity[];labor_standard_cost?:Partial<Record<ActivityScope|'all',LaborCost>>;id:string;number:string;name:string;customer:string|null;address:string|null;manager:string|null;center:string|null;workify:Source&{orders:number;performed:number;unverified:number};next:Source&{snapshot:Snapshot|null;excluded_transfers?:number};time?:Source&{snapshot:Snapshot|null;hours:number}};
 const fmt=(n:number|null)=>n==null?'—':new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2}).format(n);
 const labels:Record<string,string>={invoiced:'Fakturerad',readyforinvoicing:'Klar för fakturering',reported:'Rapporterad',done:'Utförd',assigned:'Tilldelad',confirmed:'Bekräftad',inprogress:'Pågår',unassigned:'Ej tilldelad'};
 const matchLabels:Record<string,string>={exact_ao:'Samma person, datum och AO',possible_day:'Möjlig – samma person och datum',multiple_ao:'Flera maskiner på samma AO',multiple_day:'Flera möjliga maskiner samma dag',unmatched:'Maskin ej identifierad'};
@@ -88,7 +93,7 @@ function groupedArticles(rows:Summary[],labelFor:(row:Summary)=>string|null) {
  }
  return [...groups.values(),...unchanged];
 }
-function isMachineHour(row:Summary) {
+function isMachineHour(row:Pick<Summary,'article'|'code'|'unit'>) {
  const name=(row.article??'').trim().toLocaleLowerCase('sv-SE');
  const machine=/^M[0-9]/i.test(row.code??'')||
   /gräv(maskin|are)|hjullastare|dumper|volvo 260|liebherr|bobcat|materialhanterare|inhyrd maskin|^traktor/.test(name);
@@ -239,8 +244,28 @@ function filterActivity(report:ActivityData,scope:ActivityScope|'all'):ActivityD
   time:time&&{...time,hours:hours(time.summary)??0},
  };
 }
-export function ActivityReport({report:fullReport,from,to}:{report:ActivityData;from:string;to:string}){
- const [scope,setScope]=useState<ActivityScope|'all'>('all');
+function activityTrends(rows:WeeklyActivity[],scope:ProjectScope) {
+ const sources={workify:'Workify',next:'NeXT',time:'NeXT tid'} as const;
+ const grouped=new Map<BlockKey,Map<string,ActivityTrendSeries>>();
+ for(const row of rows){
+  if(scope!=='all'&&row.task_scope!==scope)continue;
+  const source=sources[row.source];
+  const block=blockFor(source,row);
+  const unit=normalizedUnit(row.unit);
+  if(!unit||block==='machines'&&unit==='tim'&&!isMachineHour(row))continue;
+  const label=source==='NeXT'?'NeXT resurser':source;
+  const key=label+' · '+unit;
+  const series=grouped.get(block)??new Map<string,ActivityTrendSeries>();
+  const trend=series.get(key)??{key,label,unit,weeks:new Map<string,number>()};
+  trend.weeks.set(row.week,(trend.weeks.get(row.week)??0)+row.quantity);
+  series.set(key,trend);
+  grouped.set(block,series);
+ }
+ return grouped;
+}
+export function ActivityReport({report:fullReport,from,to,economy}:{report:ActivityData;from:string;to:string;economy:Promise<ProjectEconomyData>}){
+ const [scope,setScope]=useState<ProjectScope>('all');
+ const trends=activityTrends(fullReport.weekly_activity??[],scope);
  const report=filterActivity(fullReport,scope);
  const allSources=sourcesOf(fullReport);
  const scopeCount=(key:ActivityScope|'all')=>allSources.reduce((sum,{source})=>sum+(key==='all'?source.count:source.scope_counts?.[key]??0),0);
@@ -258,15 +283,22 @@ export function ActivityReport({report:fullReport,from,to}:{report:ActivityData;
   </div>
   <p className={styles.note}>Antal källrader. NeXT:s numrerade AO visas under Grundåtagande och Ä-nummer under ÄTA. Workify kopplas via en uttrycklig referens till motsvarande AO eller ÄTA i NeXT.</p>
  </section>
+ <Suspense fallback={<section className="panel" aria-live="polite"><h2>Projektets ekonomi</h2><p>Hämtar projektutfall…</p></section>}>
+  <ProjectEconomy data={economy} scope={scope} label={scope==='all'?'Hela projektet':activityScopes[scope]}/>
+ </Suspense>
  <ActivityOverview report={report}/>
  {blocks.map(block=>{
   const groups=sourcesOf(report).map(({name,source})=>({name,source:blockSource(source,name,block.key)})).filter(({source})=>source.summary.length||source.rows.length);
+  const preferredUnit=block.key==='material'||block.key==='waste'?'ton':'tim';
+  const rank=(series:ActivityTrendSeries)=>Number(series.unit!==preferredUnit)+Number(block.key==='time'&&series.label!=='NeXT tid')+Number(block.key==='machines'&&series.label!=='NeXT resurser');
+  const series=[...(trends.get(block.key)?.values()??[])].sort((a,b)=>rank(a)-rank(b)||a.key.localeCompare(b.key,'sv'));
   if(!groups.length&&block.key!=='material'&&block.key!=='time')return null;
   return <section className={`panel ${styles.activityBlock}`} data-block={block.key} key={block.key}>
    <div className={styles.blockHeader}><div><h2>{block.title}</h2><p>{block.description}</p></div>
     {block.key==='time'&&t&&<strong className={styles.blockMetric}>{fmt(t.hours)} tim <small>rapporterad personaltid</small></strong>}
     {block.key==='material'&&<Link className="secondary" prefetch={false} href={`/kpi/transportadministration/grusrapport?projekt=${encodeURIComponent(report.number)}&fran=${encodeURIComponent(from)}&till=${encodeURIComponent(to)}`}>Grusleveranser / vågkvitton</Link>}
    </div>
+   {series.length>0&&<ActivityTrend key={scope+block.key} series={series} title={block.title}/>}
    {block.key==='time'?<>
     <LaborSummary groups={groups} costs={report.labor_standard_cost?.[scope]??{}}/>
     {groups.filter(({source})=>source.rows.length).map(({name,source})=>

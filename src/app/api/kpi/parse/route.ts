@@ -1,3 +1,4 @@
+import {isNextInvoiceExport,previewNextInvoiceFile,readNextInvoiceFile} from '@/lib/kpi/next-invoice-file';
 import { isNextProjectOverview } from "@/lib/kpi/next-project-mapping";
 import { readNextProjectFile, nextProjectImportPreview } from "@/lib/kpi/next-project-file";
 import { isNextArticleResourceExport, nextArticleImportPreview, readNextArticleFile } from "@/lib/kpi/next-article-file";
@@ -27,6 +28,9 @@ export async function POST(request: Request) {
       if(stena)return Response.json({detectedSource:'stena',stena});
     }
     const table = await parseImportFile(file);
+    if(isNextInvoiceExport(table.headers)||(table.pageCount&&table.rows.slice(0,12).some(row=>/\bFAKTURAUNDERLAG\b/.test(row.Radtext??'')))){
+      return Response.json({detectedSource:'next_invoices',invoicePreview:previewNextInvoiceFile(await readNextInvoiceFile(file))});
+    }
     if(isNextArticleResourceExport(table.headers)){
       if(!/\.xlsx?$/i.test(file.name)||file.size>4_000_000||file.name.length>200)
         return Response.json({error:'Välj en Excel-fil (.xlsx eller .xls) på högst 4 MB.'},{status:400});

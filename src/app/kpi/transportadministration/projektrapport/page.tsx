@@ -3,12 +3,14 @@ import {Suspense} from 'react';
 import {redirect} from 'next/navigation';
 import {ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Building2, Tractor} from 'lucide-react';
 import {createClient} from '@/lib/supabase/server';
+import {KpiMarginGauge} from '@/app/_components/kpi-margin-gauge';
 import {KpiDetailShell} from '@/app/_components/kpi-detail-shell';
 import {projectNumberPattern} from '@/lib/hub/waste-report/lookup';
 import {validGravelDate} from '@/lib/hub/gravel-report/report';
 import {projectActivityPath} from '@/lib/kpi/transport-paths';
 import {stockholmToday} from '@/lib/kpi/period';
 import {ActivityReport, type ActivityData} from './activity-report';
+import type {ProjectEconomyData} from './project-economy';
 import styles from './report.module.css';
 
 export const dynamic='force-dynamic';
@@ -29,14 +31,18 @@ const money=new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK',maxim
 const fmt=(value:number)=>numberFormat.format(value);
 const readPage=(value?:string)=>Math.min(1000,Math.max(1,Math.floor(Number(value)||1)));
 
-type FinanceRow={project_number:string;rows:number;revenue:number;cost:number};
-async function ProjectOutcomes({db,tenant,projects,shown,from,to}:{
- db:Awaited<ReturnType<typeof createClient>>;tenant:string;projects:Projects;shown:readonly Department[];from:string;to:string;
-}){
- const [work,finance]=await Promise.all([
+type FinanceRow={project_number:string;rows:number;revenue:number;cost:number;result:number;margin:number|null};
+async function projectOutcomes(db:Awaited<ReturnType<typeof createClient>>,tenant:string,from:string,to:string){
+ return Promise.all([
   db.rpc('hub_project_master_work_hours_v1',{p_tenant:tenant,p_from:from,p_to:to}),
   db.rpc('hub_kpi_project_report_v5',{p_tenant_id:tenant,p_from:from,p_to:to}).abortSignal(AbortSignal.timeout(48_000)),
  ]);
+}
+type Outcomes=ReturnType<typeof projectOutcomes>;
+async function ProjectOutcomes({projects,shown,data}:{
+ data:Outcomes;projects:Projects;shown:readonly Department[];
+}){
+ const [work,finance]=await data;
  const hours=(work.data??{}) as Record<string,number>;
  const financeRows=((finance.data?.projects??[]) as FinanceRow[]).filter(row=>row.rows>0);
  const projectNumbers=new Set(shown.flatMap(d=>projects[d.key].project_numbers));
@@ -73,6 +79,48 @@ async function ProjectOutcomes({db,tenant,projects,shown,from,to}:{
   {finance.error&&<p role="status">Intäkter och kostnader kunde inte hämtas för perioden.</p>}
   <p className={styles.note}>Arbetstid från NeXT omfattar ordinarie tid och rapporterad övertid. Belopp är exklusive moms och summeras före internavräkning mellan projekt.</p>
  </section>;
+}
+
+async function ProjectCards({rows,data,href,pending=false}:{rows:ProjectRow[];data:Outcomes|null;pending?:boolean;href:(project:string)=>string}){
+ const [work,finance]=data?await data:[null,null];
+ const financials=new Map(((finance?.data?.projects??[]) as FinanceRow[]).filter(row=>row.rows>0).map(row=>[row.project_number,row]));
+ const hours=(work?.data??{}) as Record<string,number>;
+ return <ul className={styles.projectCards}>{rows.map(row=>{
+  const outcome=financials.get(row.project_number);
+  const worked=hours[row.project_number];
+  const result=outcome?.result;
+  return <li key={row.project_number}>
+   <Link href={href(row.project_number)} prefetch={false} className={styles.projectCard} data-balance={result===undefined?'unknown':result<0?'negative':result>0?'positive':'even'}>
+    <div>
+     <h3>{row.project_name||'Projekt'} <span>{row.project_number}</span></h3>
+     <p className={styles.projectCardStatus}>{row.project_status||row.cost_center||'Projekt'}{row.last_registered_on&&<> · Senast <time dateTime={row.last_registered_on}>{row.last_registered_on}</time></>}</p>
+     {outcome||worked!=null?<dl className={styles.projectCardFacts}>
+      {outcome&&<><dt>Intäkter</dt><dd>{money.format(outcome.revenue)}</dd><dt>Kostnader</dt><dd>{money.format(outcome.cost)}</dd>
+       <dt>Resultat</dt><dd><strong>{money.format(outcome.result)}</strong></dd></>}
+      {worked!=null&&<><dt>Arbetstid</dt><dd>{fmt(worked)} tim</dd></>}
+     </dl>:<p className={styles.note}>{pending?'Hämtar projektutfall…':'Utfall saknas i perioden.'}</p>}
+    </div>
+    <KpiMarginGauge margin={outcome?.margin} target={null} balance label={'Balans · '+(row.project_name||row.project_number)}/>
+    <span className={styles.projectCardAction}>Öppna projekt <ArrowRight size={14} aria-hidden="true"/></span>
+   </Link>
+  </li>;
+ })}</ul>;
+}
+
+async function loadProjectEconomy(db:Awaited<ReturnType<typeof createClient>>,tenant:string,id:string,from:string,to:string):Promise<ProjectEconomyData>{
+ const base={from,to,trends:{}};
+ if(from>to||Date.parse(to)-Date.parse(from)>1096*86400000){
+  return {...base,error:'Välj en ekonomiperiod på högst tre år.'};
+ }
+ try {
+  const {data,error}=await db.rpc('hub_kpi_project_report_v5',{
+   p_tenant_id:tenant,p_from:from,p_to:to,p_project:id,
+  }).abortSignal(AbortSignal.timeout(24000));
+  if(!error&&data?.balance_trends)return {...base,trends:data.balance_trends as ProjectEconomyData['trends'],billing:data.billing as ProjectEconomyData['billing']};
+ } catch {
+  // The activity report is available independently of the financial request.
+ }
+ return {...base,error:'Projektets ekonomi kunde inte hämtas för perioden.'};
 }
 
 export default async function Page({searchParams}:{searchParams:Promise<{projekt?:string;avdelning?:string;fran?:string;till?:string;sok?:string;sida?:string;uthyrningssida?:string;datumordning?:string}>}){
@@ -132,6 +180,11 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
    else report=result.data as ActivityData;
   }
  }
+ const financeTo=to||currentDate;
+ const financeEndYear=Number(financeTo.slice(0,4)),financeEndMonth=Number(financeTo.slice(5,7));
+ const financeFrom=from||`${financeEndMonth>=9?financeEndYear:financeEndYear-1}-09-01`;
+ const economy=report&&member?loadProjectEconomy(db,member.tenant_id,report.id,financeFrom,financeTo):null;
+ const outcomes=projects&&member&&validOutcomePeriod?projectOutcomes(db,member.tenant_id,outcomeFrom,outcomeTo):null;
  const title=number?'Projektrapport':department?.label??'Projektöversikt';
  return <KpiDetailShell title={title} query="" breadcrumb={`Humla / Projektrapport${department?' / '+department.label:''}`}>
   <div className={`content ${styles.content}`}>
@@ -158,9 +211,9 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
       </form>
       {error&&<p role="alert">{error}</p>}
      </section>
-     {report&&<><ActivityReport key={report.number} report={report} from={from} to={to}/>
+     {report&&economy&&<><ActivityReport key={JSON.stringify([report.number,from,to])} report={report} from={from} to={to} economy={economy}/>
       <section className={`panel ${styles.noPrint}`}><h2>Fördjupning</h2><div className={styles.links}>
-       <Link className="secondary" href={`/kpi/projekt?project=${encodeURIComponent(report.id)}${from&&to?'&from='+from+'&to='+to:''}`}>Projektets ekonomi</Link>
+       <Link className="secondary" href={`/kpi/projekt?project=${encodeURIComponent(report.id)}&from=${financeFrom}&to=${financeTo}`}>Projektets ekonomi</Link>
        <Link className="secondary" href="/kpi/transportadministration/avfallsrapport">Avfallsrapport och kvitton</Link>
       </div></section>
      </>}
@@ -203,9 +256,9 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
          <span>Öppna avdelning <ArrowRight size={15}/></span>
         </Link>)}
        </div>}
-       {validOutcomePeriod&&member?<Suspense key={JSON.stringify([outcomeFrom,outcomeTo,search,department?.key])}
+       {outcomes?<Suspense key={JSON.stringify([outcomeFrom,outcomeTo,search,department?.key])}
         fallback={<section className="panel" aria-live="polite"><h2>Arbetstid och ekonomi</h2><p>Hämtar projektutfall…</p></section>}>
-        <ProjectOutcomes db={db} tenant={member.tenant_id} projects={projects} shown={shown} from={outcomeFrom} to={outcomeTo}/>
+        <ProjectOutcomes data={outcomes} projects={projects} shown={shown}/>
        </Suspense>:<section className="panel" role="alert">Ange en giltig period på högst tre år.</section>}
        {shown.map(d=>{
         const {key,label}=d,{count,rows}=projects[key],page=pages[key];
@@ -214,19 +267,17 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
           <div><h2 id={'projekt-rubrik-'+key}>{department?'Projekt':label} <small>{fmt(count)} {search?'träffar':'projekt'}</small></h2></div>
           {!department&&<Link className="secondary" href={href({area:d})}>Öppna {label.toLocaleLowerCase('sv-SE')} <ArrowRight size={15}/></Link>}
          </div>
-         {!rows.length?<p>{search?'Inga projekt matchar sökningen.':'Inga projekt på den här sidan.'}</p>:<div className={styles.scroll}>
-          <table className={styles.table}><thead><tr><th>Projekt</th><th>Status</th><th>KST</th>
-           <th scope="col" aria-sort={oldestFirst?'ascending':'descending'}><Link className={styles.dateSort}
-            href={href({area:department,oldest:!oldestFirst})} aria-label={`Senast registrerat, ${dateSortLabel.toLowerCase()}. Visa ${oldestFirst?'nyaste':'äldsta'} först`}>
-            Senast registrerat <SortArrow size={14} aria-hidden="true"/></Link></th>
-          </tr></thead><tbody>{rows.map(row=><tr key={row.project_number}>
-           <th scope="row"><Link className={styles.projectLink} prefetch={false} href={projectHref(row.project_number)}>
-            <span>{row.project_name||'Projekt'}</span><small>{row.project_number}</small>
-           </Link></th>
-           <td>{row.project_status||'—'}</td><td>{row.cost_center||'—'}</td>
-           <td>{row.last_registered_on?<time dateTime={row.last_registered_on}>{row.last_registered_on}</time>:'—'}</td>
-          </tr>)}</tbody></table>
-         </div>}
+         {!rows.length?<p>{search?'Inga projekt matchar sökningen.':'Inga projekt på den här sidan.'}</p>:<>
+          <div className={styles.projectCardSort}>
+           <Link className={styles.dateSort} href={href({area:department,oldest:!oldestFirst})}
+            aria-label={`Senast registrerat, ${dateSortLabel.toLowerCase()}. Visa ${oldestFirst?'nyaste':'äldsta'} först`}>
+            Senast registrerat · {dateSortLabel} <SortArrow size={14} aria-hidden="true"/>
+           </Link>
+          </div>
+          <Suspense fallback={<ProjectCards rows={rows} data={null} href={projectHref} pending={!!outcomes}/>}>
+           <ProjectCards rows={rows} data={outcomes} href={projectHref}/>
+          </Suspense>
+         </>}
          {(count>pageSize||page>1)&&<nav className={styles.pagination} aria-label={'Sidor för '+label}>
           {page>1?<Link className="secondary" href={href({area:department,pageBlock:key,page:page-1})}>Föregående</Link>:<span/>}
           <span>Sida {page} av {Math.max(1,Math.ceil(count/pageSize))}</span>

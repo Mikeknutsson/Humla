@@ -9,7 +9,7 @@ const axis=new Intl.NumberFormat('sv-SE',{notation:'compact',maximumFractionDigi
 const date=(s:string)=>new Intl.DateTimeFormat('sv-SE',{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(s+'T00:00:00Z'));
 const pct=(n:number|null)=>n==null?'–':number.format(n)+' %';
 
-export function ForemanResultTrend({trend}:{trend:ForemanTrend}) {
+export function ForemanResultTrend({trend,projectScope}:{trend:ForemanTrend;projectScope?:string}) {
  const [selected,setSelected]=useState(trend.points.length-1);
  if(!trend.latest||!trend.points.length)return <section className="panel"><h2>Resultatets utveckling</h2><p>Underlag saknas för perioden.</p></section>;
  const plot=foremanTrendPlot(trend);
@@ -23,11 +23,11 @@ export function ForemanResultTrend({trend}:{trend:ForemanTrend}) {
   for(let i=1;i<trend.points.length;i++)if(Math.abs(plot.x(trend.points[i].date)-position)<Math.abs(plot.x(trend.points[nearest].date)-position))nearest=i;
   setSelected(nearest);
  };
- return <section className={'panel '+styles.panel} aria-label="Resultatets utveckling för hela området">
- <div className={styles.heading}><div><h2>Resultatets utveckling</h2><p>Hela området · ackumulerat under vald period</p></div>
- <div className={styles.status} data-status={status}>{latest.deviation_amount==null?'Områdets mål är inte komplett':<><strong>{money.format(Math.abs(latest.deviation_amount))} {latest.deviation_amount>=0?'över':'under'} mål</strong><span>{pct(latest.margin_percent)} i resultat · mål {pct(latest.target_margin_percent)}</span></>}</div></div>
+ return <section className={'panel '+styles.panel} aria-label={projectScope?'Resultatets utveckling · '+projectScope:'Resultatets utveckling för hela området'}>
+ <div className={styles.heading}><div><h2>Resultatets utveckling</h2><p>{projectScope??'Hela området'} · ackumulerat under vald period</p></div>
+ <div className={styles.status} data-status={status}>{latest.deviation_amount==null?(projectScope?<strong>{money.format(latest.result)}</strong>:'Områdets mål är inte komplett'):<><strong>{money.format(Math.abs(latest.deviation_amount))} {latest.deviation_amount>=0?'över':'under'} mål</strong><span>{pct(latest.margin_percent)} i resultat · mål {pct(latest.target_margin_percent)}</span></>}</div></div>
  <div className={styles.legend}><span><i className={styles.actualKey}/>Resultat</span>{plot.showTarget&&<span><i className={styles.targetKey}/>Mål för hela området</span>}</div>
- <div className={styles.scroll}><svg className={styles.chart} viewBox="0 0 900 225" role="img" aria-label={'Ackumulerat resultat '+money.format(latest.result)+(plot.showTarget?', mål '+money.format(latest.target_result!):'. Mål saknas för delar av området')} onPointerMove={pointer} onPointerLeave={()=>setSelected(trend.points.length-1)}>
+ <div className={styles.scroll}><svg className={styles.chart} viewBox="0 0 900 225" role="img" aria-label={'Ackumulerat resultat '+money.format(latest.result)+(plot.showTarget?', mål '+money.format(latest.target_result!):projectScope?'':'. Mål saknas för delar av området')} onPointerMove={pointer} onPointerLeave={()=>setSelected(trend.points.length-1)}>
  {plot.ticks.map((value,i)=><g key={i}><line x1="64" x2="856" y1={plot.y(value)} y2={plot.y(value)} stroke="#e8edf2"/><text x="54" y={plot.y(value)+4} textAnchor="end" className={styles.axis}>{axis.format(value)} kr</text></g>)}
  <line x1="64" x2="856" y1={plot.zero} y2={plot.zero} stroke="#96a4b3" strokeDasharray="3 4"/>
  <path d={plot.area} fill="#1769aa" fillOpacity=".07"/>
@@ -40,7 +40,7 @@ export function ForemanResultTrend({trend}:{trend:ForemanTrend}) {
  </svg></div>
  <div className={styles.readout}><strong>{date(point.date)}</strong><span>Resultat <b>{money.format(point.result)}</b></span><span>Resultat % <b>{pct(point.margin_percent)}</b></span>{plot.showTarget&&<span>Mål <b>{point.target_result==null?'–':money.format(point.target_result)}</b></span>}</div>
  <input className={styles.slider} type="range" min="0" max={Math.max(0,trend.points.length-1)} value={Math.max(0,selected)} disabled={trend.points.length<2} onChange={e=>setSelected(Number(e.target.value))} aria-label="Följ resultatet datum för datum" aria-valuetext={date(point.date)+': '+money.format(point.result)}/>
- <p className={styles.caption}>För musen över linjen eller dra reglaget för att följa utvecklingen. {plot.showTarget?(trend.area_target_margin_percent!=null?'Mållinjen visar '+pct(trend.area_target_margin_percent)+' av hela områdets intäkter.':'Mållinjen följer intäkterna och de satta marginalmålen.'):'Mål saknas för en eller flera intäktsposter, därför visas ingen gemensam mållinje.'} Visar inläst underlag, ingen prognos.</p>
- <details className={styles.details}><summary>Visa siffror per datum</summary><div className="monthly-scroll"><table><caption>Ackumulerat från {trend.from}</caption><thead><tr><th>Datum</th><th>Intäkter</th><th>Kostnader</th><th>Resultat</th><th>Resultat %</th><th>Mål kr</th></tr></thead><tbody>{trend.points.map(p=><tr key={p.date}><th scope="row">{p.date}</th><td>{money.format(p.revenue)}</td><td>{money.format(p.cost)}</td><td>{money.format(p.result)}</td><td>{pct(p.margin_percent)}</td><td>{plot.showTarget&&p.target_result!=null?money.format(p.target_result):'Mål saknas'}</td></tr>)}</tbody></table></div></details>
+ <p className={styles.caption}>För musen över linjen eller dra reglaget för att följa utvecklingen. {plot.showTarget?(trend.area_target_margin_percent!=null?'Mållinjen visar '+pct(trend.area_target_margin_percent)+' av hela områdets intäkter.':'Mållinjen följer intäkterna och de satta marginalmålen.'):projectScope?'Den streckade linjen visar nollresultat.':'Mål saknas för en eller flera intäktsposter, därför visas ingen gemensam mållinje.'} Visar inläst underlag, ingen prognos.</p>
+ <details className={styles.details}><summary>Visa siffror per datum</summary><div className="monthly-scroll"><table><caption>Ackumulerat från {trend.from}</caption><thead><tr><th>Datum</th><th>Intäkter</th><th>Kostnader</th><th>Resultat</th><th>Resultat %</th>{(!projectScope||plot.showTarget)&&<th>Mål kr</th>}</tr></thead><tbody>{trend.points.map(p=><tr key={p.date}><th scope="row">{p.date}</th><td>{money.format(p.revenue)}</td><td>{money.format(p.cost)}</td><td>{money.format(p.result)}</td><td>{pct(p.margin_percent)}</td>{(!projectScope||plot.showTarget)&&<td>{plot.showTarget&&p.target_result!=null?money.format(p.target_result):'Mål saknas'}</td>}</tr>)}</tbody></table></div></details>
  </section>;
 }
