@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {Suspense} from 'react';
 import {redirect} from 'next/navigation';
 import {ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Building2, Tractor} from 'lucide-react';
 import {createClient} from '@/lib/supabase/server';
@@ -6,6 +7,7 @@ import {KpiDetailShell} from '@/app/_components/kpi-detail-shell';
 import {projectNumberPattern} from '@/lib/hub/waste-report/lookup';
 import {validGravelDate} from '@/lib/hub/gravel-report/report';
 import {projectActivityPath} from '@/lib/kpi/transport-paths';
+import {stockholmToday} from '@/lib/kpi/period';
 import {ActivityReport, type ActivityData} from './activity-report';
 import styles from './report.module.css';
 
@@ -18,37 +20,58 @@ const departments=[
 ] as const;
 type Department=typeof departments[number];
 type Block=Department['key'];
-type ProjectRow={project_number:string;project_name:string|null;project_status:string|null;cost_center:string|null;last_registered_on:string|null;article_count:number};
-type ProjectBlock={count:number;rows:ProjectRow[];active_projects:number;latest_registration:string|null;weekly:{week:string;rows:number}[]};
+type ProjectRow={project_number:string;project_name:string|null;project_status:string|null;cost_center:string|null;last_registered_on:string|null};
+type ProjectBlock={count:number;rows:ProjectRow[];project_numbers:string[]};
 type Projects=Record<Block,ProjectBlock>;
 const pageSize=20;
 const numberFormat=new Intl.NumberFormat('sv-SE');
-const weekDate=new Intl.DateTimeFormat('sv-SE',{day:'numeric',month:'short',timeZone:'UTC'});
+const money=new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK',maximumFractionDigits:0});
 const fmt=(value:number)=>numberFormat.format(value);
 const readPage=(value?:string)=>Math.min(1000,Math.max(1,Math.floor(Number(value)||1)));
 
-function ActivityChart({projects,shown}:{projects:Projects;shown:readonly Department[]}){
- const weeks=projects[shown[0].key].weekly;
- const max=Math.max(1,...shown.flatMap(({key})=>projects[key].weekly.map(w=>w.rows)));
- return <section className={`panel ${styles.masterChart}`} aria-labelledby="project-trend">
-  <h2 id="project-trend">Artikelregistreringar per vecka</h2>
-  <p className={styles.note}>NeXT · senaste åtta veckorna enligt fältet Skapad.</p>
-  <div className={styles.chartLegend}>{shown.map(({key,label})=><span key={key} data-department={key}>{label}</span>)}</div>
-  <ul className={styles.weekChart}>
-   {weeks.map(({week},index)=>{
-    const date=weekDate.format(new Date(week+'T00:00:00Z'));
-    return <li key={week}>
-     <div className={styles.weekBars}>{shown.map(({key,label})=>{
-      const amount=projects[key].weekly[index].rows;
-      return <div key={key} data-department={key} title={`${label} · ${fmt(amount)} artikelrader · vecka från ${date}`}
-       aria-label={`${label}, ${fmt(amount)} artikelrader`}>
-       <span>{fmt(amount)}</span><i style={{height:amount/max*100+'%'}}/>
-      </div>;
-     })}</div>
-     <time dateTime={week}>{date}</time>
-    </li>;
-   })}
-  </ul>
+type FinanceRow={project_number:string;rows:number;revenue:number;cost:number};
+async function ProjectOutcomes({db,tenant,projects,shown,from,to}:{
+ db:Awaited<ReturnType<typeof createClient>>;tenant:string;projects:Projects;shown:readonly Department[];from:string;to:string;
+}){
+ const [work,finance]=await Promise.all([
+  db.rpc('hub_project_master_work_hours_v1',{p_tenant:tenant,p_from:from,p_to:to}),
+  db.rpc('hub_kpi_project_report_v5',{p_tenant_id:tenant,p_from:from,p_to:to}).abortSignal(AbortSignal.timeout(48_000)),
+ ]);
+ const hours=(work.data??{}) as Record<string,number>;
+ const financeRows=((finance.data?.projects??[]) as FinanceRow[]).filter(row=>row.rows>0);
+ const projectNumbers=new Set(shown.flatMap(d=>projects[d.key].project_numbers));
+ const outcomes=(numbers:Set<string>)=>{
+  const time=Object.entries(hours).filter(([project])=>numbers.has(project));
+  const booked=financeRows.filter(row=>numbers.has(row.project_number));
+  return {
+   hours:time.length?time.reduce((sum,[,value])=>sum+value,0):null,
+   revenue:booked.length?booked.reduce((sum,row)=>sum+row.revenue,0):null,
+   cost:booked.length?booked.reduce((sum,row)=>sum+row.cost,0):null,
+  };
+ };
+ const values=outcomes(projectNumbers);
+ const columns=[
+  {key:'hours',label:'Sammanlagd arbetstid',render:(value:number)=>fmt(value)+' tim'},
+  {key:'revenue',label:'Intäkter',render:(value:number)=>money.format(value)},
+  {key:'cost',label:'Kostnader',render:(value:number)=>money.format(value)},
+ ] as const;
+ return <section className="panel" aria-labelledby="project-outcomes">
+  <h2 id="project-outcomes">Arbetstid och ekonomi</h2>
+  <div className={styles.overviewMetrics}>{columns.map(({key,label,render})=><div key={key} data-tone={key==='hours'?'time':key==='revenue'?'machines':'overtime'}>
+   <small>{label}</small><strong>{values[key]===null?'—':render(values[key])}</strong>
+  </div>)}</div>
+  {shown.length>1&&<div className={styles.scroll}>
+   <table className={`${styles.table} ${styles.overviewTable}`}>
+    <thead><tr><th>Avdelning</th>{columns.map(({key,label})=><th key={key}>{label}</th>)}</tr></thead>
+    <tbody>{shown.map(({key,label})=>{
+     const row=outcomes(new Set(projects[key].project_numbers));
+     return <tr key={key}><th scope="row">{label}</th>{columns.map(({key,render})=><td key={key}>{row[key]===null?'—':render(row[key])}</td>)}</tr>;
+    })}</tbody>
+   </table>
+  </div>}
+  {work.error&&<p role="status">Arbetstiden kunde inte hämtas för perioden.</p>}
+  {finance.error&&<p role="status">Intäkter och kostnader kunde inte hämtas för perioden.</p>}
+  <p className={styles.note}>Arbetstid från NeXT omfattar ordinarie tid och rapporterad övertid. Belopp är exklusive moms och summeras före internavräkning mellan projekt.</p>
  </section>;
 }
 
@@ -59,6 +82,11 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
  const {data:allowed}=member?await db.rpc('hub_has_permission',{p_tenant_id:member.tenant_id,p_permission:'kpi.manage'}):{data:false};
  const query=await searchParams;
  const number=typeof query.projekt==='string'?query.projekt.trim():'',from=typeof query.fran==='string'?query.fran:'',to=typeof query.till==='string'?query.till:'';
+ const today=stockholmToday();
+ const currentDate=`${today.year}-${String(today.month).padStart(2,'0')}-${String(today.day).padStart(2,'0')}`;
+ const outcomeFrom=from||`${today.month>=9?today.year:today.year-1}-09-01`,outcomeTo=to||currentDate;
+ const validOutcomePeriod=validGravelDate(outcomeFrom)&&validGravelDate(outcomeTo)&&outcomeFrom<=outcomeTo
+  && Date.parse(outcomeTo)-Date.parse(outcomeFrom)<=1096*86400000;
  const department=departments.find(d=>d.slug===query.avdelning);
  const shown=department?[department]:departments;
  const search=typeof query.sok==='string'?query.sok.trim().slice(0,100):'';
@@ -153,11 +181,11 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
        <h2 id="project-list-title">{department?.label??'Alla projekt'}</h2>
        <form className={styles.form} action={projectActivityPath}>
         {department&&<input type="hidden" name="avdelning" value={department.slug}/>}
-        {from&&<input type="hidden" name="fran" value={from}/>}
-        {to&&<input type="hidden" name="till" value={to}/>}
+        <label>Från<input type="date" name="fran" defaultValue={outcomeFrom}/></label>
+        <label>Till<input type="date" name="till" defaultValue={outcomeTo}/></label>
         {oldestFirst&&<input type="hidden" name="datumordning" value="aldsta"/>}
         <label>Sök projektnummer eller projektnamn<input name="sok" type="search" defaultValue={search} maxLength={100} placeholder="12664 eller Sturkö"/></label>
-        <button className="primary">Sök projekt</button>{search&&<Link className="secondary" href={href({area:department,term:''})}>Rensa sökning</Link>}
+        <button className="primary">Visa urval</button>{search&&<Link className="secondary" href={href({area:department,term:''})}>Rensa sökning</Link>}
        </form>
        <details className={styles.directProject}><summary>Öppna med projektnummer</summary>
         <form className={styles.form} action={projectActivityPath}>
@@ -172,12 +200,13 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
         {departments.map(d=><Link key={d.key} className={`metric-card ${styles.departmentCard}`} data-department={d.key} href={href({area:d})}>
          <span><d.icon size={19} aria-hidden="true"/>{d.label}</span>
          <strong>{fmt(projects[d.key].count)} <small>{search?'träffar':'projekt'}</small></strong>
-         <small>{fmt(projects[d.key].active_projects)} med artikelregistrering senaste 30 dagarna</small>
-         {projects[d.key].latest_registration&&<small>Senast registrerat {projects[d.key].latest_registration}</small>}
          <span>Öppna avdelning <ArrowRight size={15}/></span>
         </Link>)}
        </div>}
-       <ActivityChart projects={projects} shown={shown}/>
+       {validOutcomePeriod&&member?<Suspense key={JSON.stringify([outcomeFrom,outcomeTo,search,department?.key])}
+        fallback={<section className="panel" aria-live="polite"><h2>Arbetstid och ekonomi</h2><p>Hämtar projektutfall…</p></section>}>
+        <ProjectOutcomes db={db} tenant={member.tenant_id} projects={projects} shown={shown} from={outcomeFrom} to={outcomeTo}/>
+       </Suspense>:<section className="panel" role="alert">Ange en giltig period på högst tre år.</section>}
        {shown.map(d=>{
         const {key,label}=d,{count,rows}=projects[key],page=pages[key];
         return <section key={key} id={'projekt-'+key} className={`panel ${styles.projectBlock} ${styles.projectList}`} data-block={key} aria-labelledby={'projekt-rubrik-'+key}>
@@ -189,13 +218,13 @@ export default async function Page({searchParams}:{searchParams:Promise<{projekt
           <table className={styles.table}><thead><tr><th>Projekt</th><th>Status</th><th>KST</th>
            <th scope="col" aria-sort={oldestFirst?'ascending':'descending'}><Link className={styles.dateSort}
             href={href({area:department,oldest:!oldestFirst})} aria-label={`Senast registrerat, ${dateSortLabel.toLowerCase()}. Visa ${oldestFirst?'nyaste':'äldsta'} först`}>
-            Senast registrerat <SortArrow size={14} aria-hidden="true"/></Link></th><th>Artikelrader</th>
+            Senast registrerat <SortArrow size={14} aria-hidden="true"/></Link></th>
           </tr></thead><tbody>{rows.map(row=><tr key={row.project_number}>
            <th scope="row"><Link className={styles.projectLink} prefetch={false} href={projectHref(row.project_number)}>
             <span>{row.project_name||'Projekt'}</span><small>{row.project_number}</small>
            </Link></th>
            <td>{row.project_status||'—'}</td><td>{row.cost_center||'—'}</td>
-           <td>{row.last_registered_on?<time dateTime={row.last_registered_on}>{row.last_registered_on}</time>:'—'}</td><td><strong>{fmt(row.article_count)}</strong></td>
+           <td>{row.last_registered_on?<time dateTime={row.last_registered_on}>{row.last_registered_on}</time>:'—'}</td>
           </tr>)}</tbody></table>
          </div>}
          {(count>pageSize||page>1)&&<nav className={styles.pagination} aria-label={'Sidor för '+label}>

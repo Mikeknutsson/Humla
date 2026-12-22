@@ -27,7 +27,7 @@ const blocks:{key:BlockKey;title:string;description:string}[]=[
 ];
 // Presentation-only grouping: never changes ledger classification or underlying rows.
 function blockFor(source:SourceName,r:Pick<Summary,'code'|'article'>):BlockKey {
- if(source==='NeXT tid')return 'time';
+ if(source==='NeXT tid'||source==='NeXT'&&(siteLaborCode(r)||isOvertimeAndFlex(r)))return 'time';
  const code=(r.code||'').trim().toUpperCase(),name=(r.article||'').toLocaleLowerCase('sv-SE');
  if(/tippavgift|behandlingsavgift|mottagningsavgift|deponi|avfallsmottagning|avfallsbehandling|sorteringsavgift/.test(name))return 'waste';
  if(/^transport\b|^tonkörning|maskinflytt|ekipage|enkelbil|kranbil|lastväxlare|lastbil|följebil|servicebil|personbilsläp|traktor\s*\+|slambåt|slamsug/.test(name)||source==='Workify'&&/^(12|13)-/.test(code)||source==='NeXT'&&/^PB\d/.test(code))return 'transport';
@@ -41,7 +41,13 @@ function sourcesOf(report:ActivityData):{name:SourceName;source:Source}[]{
 }
 function blockSource(source:Source,name:SourceName,key:BlockKey):Source {
  const summary=source.summary.filter(r=>blockFor(name,r)===key),rows=source.rows.filter(r=>blockFor(name,r)===key);
- return {summary,rows,count:rows.length};
+ const mapped=name==='Workify'&&key==='transport'
+  ? groupedArticles(summary,row=>{const label=transportGroup(name,row);return label==='Övrig transport'?null:label;})
+  : key==='time'&&name!=='Workify'?groupedArticles(summary,row=>{
+   if(isOvertimeAndFlex(row))return 'ÖT och flex';
+   return name==='NeXT'&&siteLaborCode(row)?'Anläggare':null;
+  }):summary;
+ return {summary:mapped,rows,count:rows.length};
 }
 const unitLabels:Record<string,string>={tim:'Timmar',ton:'Ton',st:'Styck',lass:'Lass',dag:'Dagar',dygn:'Dygn'};
 function normalizedUnit(unit:string|null) {
@@ -65,11 +71,12 @@ function transportGroup(source:SourceName,row:Summary) {
  if(source==='Workify'&&/\benkelbil\b/.test(name))return 'Lastbil';
  return 'Övrig transport';
 }
-function groupedWorkifyTransport(rows:Summary[]) {
+function groupedArticles(rows:Summary[],labelFor:(row:Summary)=>string|null) {
  const groups=new Map<string,Summary>();
+ const unchanged:Summary[]=[];
  for(const row of rows){
-  const article=transportGroup('Workify',row);
-  if(article==='Övrig transport')continue;
+  const article=labelFor(row);
+  if(article===null){unchanged.push(row);continue;}
   const unit=normalizedUnit(row.unit);
   const key=JSON.stringify([article,unit]);
   const existing=groups.get(key);
@@ -79,7 +86,7 @@ function groupedWorkifyTransport(rows:Summary[]) {
    amount:existing.amount===null&&row.amount===null?null:(existing.amount??0)+(row.amount??0),
   }:{...row,article,code:null,unit});
  }
- return [...groups.values(),...rows.filter(row=>transportGroup('Workify',row)==='Övrig transport')];
+ return [...groups.values(),...unchanged];
 }
 function isMachineHour(row:Summary) {
  const name=(row.article??'').trim().toLocaleLowerCase('sv-SE');
@@ -87,10 +94,12 @@ function isMachineHour(row:Summary) {
   /gräv(maskin|are)|hjullastare|dumper|volvo 260|liebherr|bobcat|materialhanterare|inhyrd maskin|^traktor/.test(name);
  return normalizedUnit(row.unit)==='tim'&&machine&&!/maskinflytt|redskap|skopa|padda|trädklipp|vagn till/.test(name);
 }
-const isOvertime=(row:Summary)=>/^ÖT-?[1-4]$/i.test(row.code??'')||
- / · tidkod (ÖT-?[1-4]|ÖK-?[12])$/i.test(row.article??'');
+const isOvertimeAndFlex=(row:Pick<Summary,'code'|'article'>)=>
+ /^ÖT-?[1-5]$/i.test((row.code??'').trim())||
+ / · tidkod (ÖT-?[1-5]|ÖK-?[12])$/i.test(row.article??'');
 const regularSiteLabor=(row:Summary)=>/^(AN1|UEA)$/i.test(row.code??'')&&!/ · tidkod /i.test(row.article??'');
-const resourceSiteLabor=(row:Summary)=>/^(PE1003|UEA1003)$/i.test(row.code??'')||/^anläggare\b/i.test(row.article??'');
+const siteLaborCode=(row:Pick<Summary,'code'>)=>/^(PE1003|UEA1003)$/i.test((row.code??'').trim());
+const resourceSiteLabor=(row:Summary)=>siteLaborCode(row)||/^anläggare\b/i.test(row.article??'');
 const hours=(rows:Summary[])=>quantityTotals(rows).get('tim');
 
 function ActivityOverview({report}:{report:ActivityData}) {
@@ -106,7 +115,7 @@ function ActivityOverview({report}:{report:ActivityData}) {
  const metrics=[
   {label:'Maskintimmar',source:'NeXT resurser',tone:'machines',value:hours(next.filter(isMachineHour))},
   {label:'Anläggartimmar',source:timeSource,tone:'time',value:hours(time.length?time.filter(regularSiteLabor):next.filter(resourceSiteLabor))},
-  {label:'Övertid',source:timeSource,tone:'overtime',value:hours((time.length?time:next).filter(isOvertime))},
+  {label:'ÖT och flex',source:timeSource,tone:'overtime',value:hours((time.length?time:next).filter(isOvertimeAndFlex))},
  ];
  const chart=new Map<string,{label:string;source:string;tone:string;value:number}[]>();
  function addBar(unit:string,label:string,source:string,tone:string,value:number) {
@@ -227,8 +236,8 @@ export function ActivityReport({report:fullReport,from,to}:{report:ActivityData;
    </div>
    {groups.map(({name,source})=><div className={styles.sourceGroup} key={name}>
     <div className={styles.header}><h3>{name==='NeXT tid'?'NeXT · tidrapporter':name==='NeXT'?'NeXT · resursuppföljning':'Workify'}</h3><span className={styles.groupQuantity}>{quantityText(source.summary)}</span></div>
-    {name==='NeXT tid'&&<p className={styles.note}>Tidkoder som flex, OB och övertid visas separat. Personaltimmar är inte samma sak som maskintimmar.</p>}
-    {name==='Workify'&&source.summary.length===0?<p>Inga utförda eller rapporterade rader i detta block.</p>:source.summary.length>0&&<SummaryTable source={name==='Workify'&&block.key==='transport'?{...source,summary:groupedWorkifyTransport(source.summary)}:source} showAmount={name!=='NeXT tid'} time={name==='NeXT tid'}/>}
+    {name==='NeXT tid'&&<p className={styles.note}>ÖT1–ÖT5 summeras som ÖT och flex. Tidkoden visas på varje detaljrad.</p>}
+    {name==='Workify'&&source.summary.length===0?<p>Inga utförda eller rapporterade rader i detta block.</p>:source.summary.length>0&&<SummaryTable source={source} showAmount={name!=='NeXT tid'} time={name==='NeXT tid'}/>}
     {!!source.rows.length&&<Details source={source} workify={name==='Workify'} showAmount={name!=='NeXT tid'}/>}
    </div>)}
    {!groups.length&&<p>Inget registrerat underlag i urvalet.</p>}
