@@ -39,7 +39,8 @@ export async function loadKpiPeriod(query:string) {
  const feature=featureForRequest('/kpi',new URLSearchParams({...Object.fromEntries(p),view:p.get('view')==='overview'?'overview':'kpi'}));
  const {data:denied,error:denialError}=await db.rpc('hub_dashboard_my_feature_denials');
  if(denialError||!Array.isArray(denied)||!feature||denied.includes(feature))throw new Error('Rapportbehörigheten kunde inte verifieras.');
- const result=await cachedKpiReport<Report>(userId,member.tenant_id,{useMonths:true,monthPeriod,costCenter,activeFilters,from,to},async()=>db.rpc('hub_kpi_overview_months_v1',{p_tenant_id:member.tenant_id,p_fiscal_year:monthPeriod.fiscalYear,p_selected_months:monthPeriod.months,p_cost_center:costCenter,p_filters:activeFilters}));
+ const reportArgs={p_tenant_id:member.tenant_id,p_fiscal_year:monthPeriod.fiscalYear,p_selected_months:monthPeriod.months,p_cost_center:costCenter,p_filters:activeFilters};
+ const result=await cachedKpiReport<Report>(userId,member.tenant_id,reportArgs,async()=>db.rpc('hub_kpi_overview_months_v1',reportArgs));
  if(result.error||!result.data)throw new Error('Rapporten kunde inte hämtas. Tidigare urval visas fortfarande. Försök igen.');
  const saved=JSON.stringify({version:1,query:selectionFromQuery(p).toString()});
  if(readSavedSelection(saved))(await cookies()).set(selectionCookie(userId),saved,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:31536000});
