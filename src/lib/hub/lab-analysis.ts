@@ -238,3 +238,18 @@ export function labPageText(items: (Glyph | object)[]) {
     return text;
   }).join('\n');
 }
+
+export function savedLabReport(data: LabAnalysis) {
+  return [
+    'Haltklassning: ' + labBadge(data),
+    'Prov: ' + data.sample + ' · ' + data.matrix + ' · ' + data.date,
+    ...labSummary(data),
+    '',
+    labColumns.join(' | '),
+    ...data.rows.map(row => labCells(row).join(' | ')),
+    '',
+    labLimitNote,
+    ...labSources,
+  ].join('\n');
+}
+

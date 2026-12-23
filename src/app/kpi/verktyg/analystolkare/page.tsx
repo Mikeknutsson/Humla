@@ -18,11 +18,18 @@ export default async function Analystolkare({ searchParams }: { searchParams: Pr
     .eq('tenant_id', access.tenantId)
     .or('site_id.is.null,parameters.like.Haltklassning:*')
     .order('created_at', { ascending: false }).order('id').range(offset, offset + pageSize);
+  const mail = access && await access.db.from('hub_gmail_attachments')
+    .select('id,filename,lab_status,lab_error').eq('tenant_id', access.tenantId)
+    .in('lab_status', ['pending', 'review']).order('received_at', { ascending: false }).limit(15);
   return <KpiDetailShell title="Analystolkare" breadcrumb="Humla / Verktyg" query="">
     <div className="content"><section className="panel">
       {!access ? <p>Du saknar behörighet till analysbiblioteket.</p> :
         !result || result.error ? <p role="alert">Analysbiblioteket kunde inte hämtas.</p> : <>
           <LabLibrary tenant={access.tenantId} entries={result.data.slice(0, pageSize)}/>
+          {mail && !!mail.data?.length && <details>
+            <summary>Mejlimport att följa upp ({mail.data.length})</summary>
+            <ul>{mail.data.map(item => <li key={item.id}><strong>{item.filename}</strong> · {item.lab_error || 'Väntar på tolkning'}</li>)}</ul>
+          </details>}
           <nav aria-label="Sidor i analysbiblioteket" style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
             {page > 1 && <Link href={route + '?sida=' + (page - 1)}>Föregående</Link>}
             {result.data.length > pageSize && <Link href={route + '?sida=' + (page + 1)}>Nästa</Link>}

@@ -2,21 +2,9 @@
 
 import { useId, useRef, useState } from 'react';
 import { UploadCloud } from 'lucide-react';
-import { labBadge, labCells, labColumns, labLimitNote, labSources, labSummary, type LabAnalysis } from '@/lib/hub/lab-analysis';
+import { labBadge, labCells, labColumns, labLimitNote, labSources, savedLabReport, labSummary, type LabAnalysis } from '@/lib/hub/lab-analysis';
 
-export function savedLabReport(data: LabAnalysis) {
-  return [
-    'Haltklassning: ' + labBadge(data),
-    'Prov: ' + data.sample + ' · ' + data.matrix + ' · ' + data.date,
-    ...labSummary(data),
-    '',
-    labColumns.join(' | '),
-    ...data.rows.map(row => labCells(row).join(' | ')),
-    '',
-    labLimitNote,
-    ...labSources,
-  ].join('\n');
-}
+export { savedLabReport };
 
 export async function downloadLabReport(report: string, name: string) {
   const { PDFDocument, StandardFonts } = await import('pdf-lib');
