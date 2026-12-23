@@ -138,6 +138,64 @@ async function sync(box:Mailbox) {
   await db.from("hub_gmail_mailboxes").update({lease_id:null,lease_until:null}).eq("connection_id",box.connection_id).eq("lease_id",lease);
  }
 }
+async function syncLab(box:Mailbox, key:string) {
+ const pending=checked(await db.from("hub_gmail_attachments")
+  .select("id,document_id,filename,sha256,byte_size,lab_attempts")
+  .eq("tenant_id",box.tenant_id).eq("connection_id",box.connection_id)
+  .eq("lab_status","pending").order("received_at").limit(1));
+ if(!pending.length)return null;
+ const item=pending[0];
+ const finish=async (status:"stored"|"review",error:string|null=null)=>{
+  checked(await db.from("hub_gmail_attachments").update({lab_status:status,lab_error:error}).eq("id",item.id));
+  return status;
+ };
+ const findAnalysis=async()=>checked(await db.from("hub_fill_analyses").select("id")
+  .eq("tenant_id",box.tenant_id).is("site_id",null).eq("source_sha256",item.sha256).maybeSingle());
+ try{
+  if(!item.sha256||!item.document_id)return await finish("review","Bilagan saknar en verifierad originalfil.");
+  if(await findAnalysis())return await finish("stored");
+  if(Number(item.byte_size)>4*1024*1024)return await finish("review","PDF-filen är större än 4 MB.");
+  const source=checked(await db.from("hub_documents").select("storage_provider,storage_reference")
+   .eq("tenant_id",box.tenant_id).eq("id",item.document_id).single());
+  if(source.storage_provider!=="supabase"||!source.storage_reference)return await finish("review","Originalet kunde inte läsas från dokumentimporten.");
+  const file=checked(await db.storage.from("hub-documents").download(source.storage_reference));
+  if(file.size>4*1024*1024)return await finish("review","PDF-filen är större än 4 MB.");
+  const response=await fetch("https://humla-humla.vercel.app/api/kpi/lab-pdf-worker",{
+   method:"POST",headers:{"Content-Type":"application/pdf","x-humla-worker-key":key,"x-sha256":item.sha256},
+   body:file,signal:AbortSignal.timeout(18000),
+  });
+  if(!response.ok)throw Error("Analystolkningen är tillfälligt otillgänglig.");
+  const data=await response.json();
+  if(data.parseError)return await finish("review",data.parseError);
+  const owner=checked(await db.from("hub_tenant_members").select("user_id")
+   .eq("tenant_id",box.tenant_id).eq("role","owner").eq("status","active").order("user_id").limit(1).single());
+  const id=crypto.randomUUID();
+  const path=box.tenant_id+"/general/"+id+".pdf";
+  const storage=db.storage.from("fill-analyses");
+  checked(await storage.upload(path,file,{contentType:"application/pdf",upsert:false}));
+  const saved=await db.from("hub_fill_analyses").insert({
+   id,tenant_id:box.tenant_id,created_by:owner.user_id,storage_path:path,
+   source_sha256:item.sha256,filename:item.filename.slice(0,255),
+   origin:data.origin.slice(0,500)||"Ursprung saknas i analysrapporten",
+   sample_date:data.date,report_ref:data.sample,material:data.matrix,lot:data.lot,
+   lab:"Eurofins",accredited:false,sampler:"",method:"",parameters:data.report,
+   result:"unreviewed",consultation_ref:"",notes:"Importerad via Humlas importmejl.",
+  });
+  if(saved.error){
+   await storage.remove([path]);
+   if(saved.error.code!=="23505"||!await findAnalysis())throw Error("Analysbiblioteket kunde inte uppdateras.");
+  }
+  return await finish("stored");
+ }catch{
+  const attempts=item.lab_attempts+1;
+  checked(await db.from("hub_gmail_attachments").update({
+   lab_attempts:attempts,lab_status:attempts>=5?"review":"pending",
+   lab_error:attempts>=5?"Analysen kunde inte sparas efter upprepade försök.":"Tillfälligt fel. Humla försöker igen.",
+  }).eq("id",item.id).eq("lab_status","pending").eq("lab_attempts",item.lab_attempts));
+  return attempts>=5?"review":"pending";
+ }
+}
+
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  const url=new URL(req.url);
@@ -169,7 +227,11 @@ Deno.serve(async req=>{
    if(body.action!=="sync")return reply({error:"Invalid worker action"},400);
    const boxes=checked(await db.from("hub_gmail_mailboxes").select("*").eq("enabled",true));
    const results=[];
-   for(const box of boxes)results.push(await sync(box));
+   for(const box of boxes){
+    const imported=await sync(box);
+    const lab=await syncLab(box,worker).catch(()=>"pending");
+    results.push({...imported,lab});
+   }
    return reply({results});
   }
   const bearer=req.headers.get("Authorization")?.replace(/^Bearer /,"");
