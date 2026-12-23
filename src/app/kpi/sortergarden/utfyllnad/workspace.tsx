@@ -54,7 +54,7 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
    const id=crypto.randomUUID(),path=site.tenant_id+'/'+site.id+'/'+id+'.pdf';
    const {error:uploadError}=await db.storage.from('fill-analyses').upload(path,file,{contentType:'application/pdf',upsert:false});
    if(uploadError)throw new Error('PDF kunde inte laddas upp: '+uploadError.message);
-   const {error}=await db.from('hub_fill_analyses').insert({...baseRow,...values,id,storage_path:path,filename:file.name});
+   const {error}=await db.from('hub_fill_analyses').insert({...baseRow,...values,id,storage_path:path,filename:file.name.slice(0,255)});
    if(error){await db.storage.from('fill-analyses').remove([path]);throw new Error('Analysen kunde inte registreras: '+error.message);}
  }
  async function saveInterpretedAnalysis(file:File,data:LabAnalysis){
@@ -64,7 +64,7 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
    .eq('site_id',site.id).eq('report_ref',data.sample).eq('parameters',savedLabReport(data)).limit(1);
   if(error) throw new Error('Biblioteket kunde inte kontrolleras: '+error.message);
   if(!existing.length) await insertAnalysis(file,{
-   origin:data.location, sample_date:data.date, report_ref:data.sample, material:data.matrix,
+   origin:data.location.slice(0,500)||'Ursprung saknas i analysrapporten', sample_date:data.date, report_ref:data.sample, material:data.matrix,
    lot:data.marked, lab:'Eurofins', accredited:false, sampler:'', method:'',
    parameters:savedLabReport(data), result:'unreviewed', consultation_ref:'', notes:'',
   });
