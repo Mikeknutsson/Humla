@@ -327,7 +327,7 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
       data.slice(rowStart, rowStart + rowsPerPage).forEach((row, index) => {
         if (index % 2 === 0) page.drawRectangle({ x: left, y: y - rowHeight, width: tableWidth, height: rowHeight, color: gray });
         let x = left;
-        [...[row.name, ...row.limits], ...row.results.map(result => result?.[1] ?? '–')].forEach((value, column) => {
+        [...[row.name, ...row.limits], ...row.results.map(result => result?.[1].replace(/\s+mg\s*\/\s*kg\s+TS$/i, '') ?? '–')].forEach((value, column) => {
           const result = column >= fixed.length ? row.results[column - fixed.length] : undefined;
           const emphasis = result ? tierColor(displayedLevel(result)) : undefined;
           if (emphasis) page.drawRectangle({ x: x + 1, y: y - rowHeight + 0.5, width: columns[column] - 2, height: rowHeight - 1, color: emphasis });
@@ -337,7 +337,7 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
         y -= rowHeight;
       });
 
-      draw(page, 'Riktvärden i mg/kg TS. Streck visar att riktvärde eller analysresultat saknas.', left, 42, tableWidth, 7.5, false, muted);
+      draw(page, 'Resultat och riktvärden i mg/kg TS om inget annat anges. Streck visar att värde saknas.', left, 42, tableWidth, 7.5, false, muted);
 
     }
   }
