@@ -307,7 +307,8 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
         left, height - 111, tableWidth - 180, 10);
       page.drawRectangle({ x: width - left - 141, y: height - 111, width: 141, height: 30,
         color: tierColor(overall) ?? (overall === 'MRR' ? paleGreen : gray) });
-      draw(page, 'Samlad haltklassning  ' + overall, width - left - 134, height - 99, 130, 9, true);
+      draw(page, 'Samlad haltklassning', width - left - 134, height - 91, 130, 8, true);
+      draw(page, overall, width - left - 134, height - 104, 130, 11, true);
 
       let y = height - 128;
       page.drawRectangle({ x: left, y: y - 45, width: tableWidth, height: 45, color: charcoal });
