@@ -34,18 +34,40 @@ export async function downloadLabReport(report: string, name: string) {
     y -= heading ? 26 : 13;
   };
   draw('Elleholms Maskin AB  |  Analysrapport', true);
-  for (const input of report.split('\n')) {
-    const safeText = input.normalize('NFC').replace(/≥/g, '>=').replace(/≤/g, '<=')
-      .replace(/μ/g, 'µ').replace(/[^\u0020-\u007e\u00a0-\u00ff–—]/g, '?');
+  const width = [148, 88, 42, 42, 42, 49, 49, 44, 25];
+  const clean = (value: string) => value.normalize('NFC').replace(/≥/g, '>=').replace(/≤/g, '<=')
+    .replace(/μ/g, 'µ').replace(/[^\u0020-\u007e\u00a0-\u00ff–—]/g, '?');
+  function wrap(value: string, maxWidth: number, size: number) {
+    const lines: string[] = [];
     let line = '';
-    for (const word of safeText.split(/\s+/)) {
+    for (const word of value.split(/\s+/)) {
       const next = line ? line + ' ' + word : word;
-      if (font.widthOfTextAtSize(next, 9) > 525 && line) {
-        draw(line);
+      if (font.widthOfTextAtSize(next, size) > maxWidth && line) {
+        lines.push(line);
         line = word;
       } else line = next;
     }
-    draw(line);
+    return [...lines, line];
+  }
+  function drawTableRow(cells: string[], header = false) {
+    const wrapped = cells.map((cell, index) => wrap(clean(cell), width[index] - 4, 8));
+    const height = Math.max(...wrapped.map(lines => lines.length)) * 11 + 4;
+    if (y - height < 42) {
+      page = doc.addPage([595, 842]);
+      y = 800;
+      if (!header) drawTableRow(labColumns, true);
+    }
+    let x = 32;
+    wrapped.forEach((lines, index) => {
+      lines.forEach((line, lineIndex) => page.drawText(line, { x, y: y - 11 * lineIndex, size: 8, font: header ? title : font }));
+      x += width[index];
+    });
+    y -= height;
+  }
+  for (const input of report.split('\n')) {
+    const cells = input.split(' | ');
+    if (cells.length === labColumns.length) drawTableRow(cells, cells[0] === labColumns[0]);
+    else for (const line of wrap(clean(input), 525, 9)) draw(line);
   }
   const bytes = await doc.save();
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }));
