@@ -101,7 +101,14 @@ type Row = {
 
 const rowPattern = /^(.+?)\s+([<>≤≥]?\s*(?:\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?))\s*(mg\s*\/\s*kg(?:\s*TS)?|[µμu]g\s*\/\s*kg(?:\s*TS)?|mg\s*\/\s*l|[µμu]g\s*\/\s*l|g\s*\/\s*kg(?:\s*TS)?|%|pH)(?=\s|$)/iu;
 
-export function interpretLabPages(pages: { num: number; text: string }[]) {
+type PageText = { num: number; text: string };
+export type LabAnalysis = {
+  matrix: string; soil: boolean; sample: string; marked: string; location: string; date: string; rows: Row[];
+  missing: string[]; uncertain: string[]; incomplete: boolean; conflicts: boolean; unsupportedRows: boolean;
+  tier: Tier | null; drivers: string[]; lab?: string; dateKind?: 'sampling' | 'arrival'; importNotes?: string[];
+};
+
+export function interpretLabPages(pages: PageText[]): LabAnalysis {
   const identities = new Set<string>();
   const matrices = new Set<string>();
   const rows: Row[] = [];
@@ -149,7 +156,7 @@ export function interpretLabPages(pages: { num: number; text: string }[]) {
   }
 
   if (identities.size !== 1 || matrices.size !== 1 || !rows.length) {
-    throw new Error('Välj en läsbar Eurofinsrapport med ett provnummer och en materialtyp. Skannade eller sammanslagna rapporter behöver hanteras manuellt.');
+    throw new Error('Välj en läsbar laboratorierapport i ett format som stöds. Skannade eller okända rapportformat behöver hanteras manuellt.');
   }
   const matrix = [...matrices][0];
   const soil = /^(?:jord|schaktmassor|matjord|jordmassor)$/i.test(matrix);
@@ -165,6 +172,7 @@ export function interpretLabPages(pages: { num: number; text: string }[]) {
   const incomplete = missing.length > 0 || uncertain.length > 0 || duplicate || unsupportedRows;
   return {
     matrix, soil, sample: [...identities][0], marked, location, date, rows, missing, uncertain, incomplete,
+    lab: pages.some(page => /eurofins/i.test(page.text)) ? 'Eurofins' : 'Okänt laboratorium', dateKind: 'sampling',
     conflicts: duplicate,
     unsupportedRows,
     tier: highest >= 0 ? tiers[highest] : null,
@@ -173,7 +181,81 @@ export function interpretLabPages(pages: { num: number; text: string }[]) {
   };
 }
 
-export type LabAnalysis = ReturnType<typeof interpretLabPages>;
+
+
+
+// TEKOMO uses one column per sample and may continue a sample on another page.
+// Restrict extraction to the results section, never the limit tables or narrative.
+function interpretTekomoPages(pages: PageText[]): LabAnalysis[] {
+  const full = pages.map(p => p.text).join('\n').normalize('NFKC');
+  const location = full.match(/^\s*Objekt:\s*([^\n\t]+)/im)?.[1]?.trim() ?? '';
+  const sampling = full.match(/^\s*Provtagningsdatum:\s*(\d{4}-\d{2}-\d{2})/im)?.[1];
+  const arrival = full.match(/^\s*Ankomstdatum:\s*(\d{4}-\d{2}-\d{2})/im)?.[1];
+  const date = sampling ?? arrival ?? '';
+  const kind = /Analys av dioxin/i.test(full) ? 'Dioxin' : /Analys av PAH och olja/i.test(full) ? 'PAH/olja' : '';
+  if (!location || !date || !kind) throw new Error('TEKOMO: okänd rapporttyp eller saknade provuppgifter.');
+  const samples = new Map<string,{material:string; rows:Row[]}>();
+  let inResults = false;
+  const resultValue = /^[<>≤≥]?\s*\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?$/;
+  for (const page of pages) {
+    let ids: string[] = [], units: string[] = [], reading = false, limitsColumn = false;
+    for (const raw of page.text.normalize('NFKC').split('\n')) {
+      const line = raw.trim();
+      if (/^Resultat\s*:/i.test(line)) { inResults = true; continue; }
+      if (/^Utlåtande\s*:/i.test(line)) { inResults = false; reading = false; continue; }
+      if (!inResults) continue;
+      if (/^Adress\b/i.test(line)) { reading = false; break; }
+      const cells = line.split(/\t+/).map(cell => cell.trim()).filter(Boolean);
+      const headings = cells.map(cell => cell.match(/^(\d+)\.\s*(.+)$/u)).filter(m => m !== null);
+      if (headings.length && headings.length >= cells.length - 1) {
+        ids = headings.map(m => m[1]); units = []; reading = false; limitsColumn = false;
+        for (const m of headings) {
+          const material = m[2].split(',')[0].trim();
+          const prior = samples.get(m[1]);
+          if (prior && prior.material.toLowerCase() !== material.toLowerCase()) throw new Error('TEKOMO: motstridiga provrubriker.');
+          if (!prior) samples.set(m[1], {material, rows:[]});
+        }
+        continue;
+      }
+      if (/^Parameter\b/i.test(line) && ids.length) {
+        units = cells.slice(1,1+ids.length).map(cell => cell.match(/\((ng|mg|[µμu]g)\s*\/\s*kg(?:\s*TS)?\)/i)?.[0].slice(1,-1) ?? '');
+        limitsColumn = cells.length === ids.length + 2 && /KM\s*\/\s*MKM/i.test(cells[cells.length-1]);
+        if (units.length !== ids.length || units.some(unit=>!unit)) throw new Error('TEKOMO: okänd eller saknad enhet.');
+        reading = true; continue;
+      }
+      if (!reading) continue;
+      if (!line || /^Oljeföroreningar$|^PAH$/i.test(line)) { reading = false; continue; }
+      const expected = ids.length + 1 + Number(limitsColumn);
+      if (cells.length !== expected || !cells.slice(1,1+ids.length).every(value => resultValue.test(value))) {
+        throw new Error('TEKOMO: en resultatrad kunde inte delas upp säkert.');
+      }
+      const name = cells[0].replace(/>\s+/g,'>');
+      ids.forEach((id,index) => {
+        const sample = samples.get(id)!;
+        sample.rows.push({name, result: cells[index+1].replace(/\s/g,''), unit: units[index], page: page.num, tier:null, uncertain:false});
+      });
+    }
+  }
+  if (!samples.size || [...samples.values()].some(s=>!s.rows.length)) throw new Error('TEKOMO: inga fullständiga provresultat kunde läsas.');
+  return [...samples].map(([id,s]) => ({
+    lab:'TEKOMO', sample: 'TEKOMO ' + location + ' ' + date + ' ' + kind + ' P' + id,
+    marked:'Prov '+id+' – '+s.material, location, date, dateKind: sampling ? 'sampling' : 'arrival',
+    matrix:s.material, soil:false, rows:s.rows, missing:[], uncertain:[], incomplete:true,
+    conflicts:false, unsupportedRows:false, tier:null, drivers:[],
+    importNotes:[
+      'TEKOMO: provnummer ' + id + ' i originalrapporten; Humla-referensen är sammansatt.',
+      ...(sampling ? [] : ['Datum avser ankomst till laboratoriet; provtagningsdatum saknas.']),
+      'Enheter och resultat återges från resultattabellen. Torrsubstansbas saknas eller är inte verifierad; ingen automatisk mark- eller avfallsklassning görs.',
+      'Kontrollera originalets utlåtande, särskilt om provnummer eller material avviker från resultattabellen.',
+    ],
+  }));
+}
+
+export function interpretLabSamples(pages: PageText[]): LabAnalysis[] {
+  const source = pages.map(page=>page.text).join('\n');
+  if (/\bTEKOMO\s+AB\b|www\.tekomo\.com/i.test(source)) return interpretTekomoPages(pages);
+  return [interpretLabPages(pages)];
+}
 
 function pressure(row: Row) {
   const limits = row.limits;
@@ -190,10 +272,10 @@ export function labBadge(data: LabAnalysis) {
 }
 
 export function labSummary(data: LabAnalysis) {
-  const notes = [];
+  const notes = [...(data.importNotes ?? [])];
   if (data.tier) notes.push('Högsta påvisade jämförelsenivå: ' + data.tier +
     (data.drivers[0] ? ' (' + data.drivers[0] + ')' : '') + '.');
-  if (!data.soil) notes.push('Markvärden visas som referens för ' + data.matrix + '. Bedöm materialet separat.');
+  if (!data.soil && !data.importNotes) notes.push('Markvärden visas som referens för ' + data.matrix + '. Bedöm materialet separat.');
   if (data.missing.length) notes.push('Saknas i MRR-panelen: ' + data.missing.join(', ') + '.');
   if (data.uncertain.length) notes.push('Osäkra resultat eller ofullständiga haltgränser: ' + data.uncertain.join(', ') + '.');
   if (data.conflicts) notes.push('Motstridiga analysrader finns för samma ämne.');
@@ -243,6 +325,7 @@ export function savedLabReport(data: LabAnalysis) {
   return [
     'Haltklassning: ' + labBadge(data),
     'Prov: ' + data.sample + ' · ' + data.matrix + ' · ' + data.date,
+    ...(data.lab ? ['Laboratorium: ' + data.lab] : []),
     ...labSummary(data),
     '',
     labColumns.join(' | '),

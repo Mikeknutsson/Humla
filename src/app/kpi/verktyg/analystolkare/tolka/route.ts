@@ -1,5 +1,5 @@
 import { yardAccess } from '@/lib/hub/sortergard-server';
-import { maxLabPdfBytes, readLabPdf } from '@/lib/hub/lab-pdf';
+import { maxLabPdfBytes, readLabPdfSamples } from '@/lib/hub/lab-pdf';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -14,9 +14,9 @@ export async function POST(request: Request) {
     if (!(file instanceof File) || !file.size || file.size > maxLabPdfBytes) {
       return Response.json({ error: 'Välj en PDF på högst 4 MB.' }, { status: 400 });
     }
-    return Response.json(await readLabPdf(new Uint8Array(await file.arrayBuffer())));
+    return Response.json({ analyses: await readLabPdfSamples(new Uint8Array(await file.arrayBuffer())) });
   } catch (error) {
-    const message = error instanceof Error && /^(Välj|PDF-filen får)/.test(error.message)
+    const message = error instanceof Error && /^(Välj|PDF-filen får|TEKOMO:)/.test(error.message)
       ? error.message : 'PDF-filen kunde inte läsas. Försök med laboratoriets originalfil.';
     return Response.json({ error: message }, { status: 422 });
   }

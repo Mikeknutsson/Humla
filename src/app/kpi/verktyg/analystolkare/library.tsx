@@ -52,7 +52,7 @@ export default function LabLibrary({ tenant, entries, children }: { tenant: stri
     }
   }
 
-  async function save(file: File, data: LabAnalysis) {
+  async function save(file: File, data: LabAnalysis, multi: boolean) {
     if (!data.date) throw new Error('Provdatum kunde inte läsas ur PDF-filen.');
     const db = createClient();
     const parameters = savedLabReport(data);
@@ -70,11 +70,11 @@ export default function LabLibrary({ tenant, entries, children }: { tenant: stri
     const { error: uploadError } = await bucket.upload(path, file, { contentType: 'application/pdf', upsert: false });
     if (uploadError) throw new Error('Originalfilen kunde inte sparas.');
     const { error: saveError } = await db.from('hub_fill_analyses').insert({
-      id, tenant_id: tenant, storage_path: path, source_sha256: hash, filename: file.name.slice(0, 255),
+      id, tenant_id: tenant, storage_path: path, source_sha256: multi ? null : hash, filename: file.name.slice(0, 255),
       origin: data.location.slice(0, 500) || 'Ursprung saknas i analysrapporten',
       sample_date: data.date, report_ref: data.sample, material: data.matrix,
-      lot: data.marked, lab: 'Eurofins', accredited: false, sampler: '', method: '',
-      parameters, result: 'unreviewed', consultation_ref: '', notes: '',
+      lot: data.marked, lab: data.lab ?? 'Okänt laboratorium', accredited: false, sampler: '', method: '',
+      parameters, result: 'unreviewed', consultation_ref: '', notes: (data.dateKind === 'arrival' ? 'Ankomstdatum, ej provtagningsdatum. ' : '') + (multi ? 'Originalfilens SHA-256: ' + hash : ''),
     });
     if (saveError) {
       await bucket.remove([path]);
@@ -85,7 +85,7 @@ export default function LabLibrary({ tenant, entries, children }: { tenant: stri
   }
 
   return <>
-    <p>Släpp en eller flera PDF:er här eller mejla den till <a href="mailto:humlaimport@gmail.com?subject=Analystolkare">humlaimport@gmail.com</a> med ämnet <strong>Analystolkare</strong>.</p>
+    <p>Släpp en eller flera PDF:er här. Eurofins (ett prov per PDF) kan även mejlas till <a href="mailto:humlaimport@gmail.com?subject=Analystolkare">humlaimport@gmail.com</a> med ämnet <strong>Analystolkare</strong>.</p>
     <AnalysisReader endpoint={route + '/tolka'} save={save} onImported={(data, original) => include({
       ref: data.sample, date: data.date, material: data.matrix, label: data.marked, report: savedLabReport(data), original,
     })}/>
@@ -108,7 +108,7 @@ export default function LabLibrary({ tenant, entries, children }: { tenant: stri
       <div style={{ marginTop: '0.75rem' }}>
     {entries.length ? <div style={{ overflowX: 'auto' }}>
       <table>
-        <thead><tr><th>Välj prov</th><th>Provdatum</th><th>Provnummer och material</th><th>Ursprung</th><th>Haltklassning</th><th>Dokument</th></tr></thead>
+        <thead><tr><th>Välj prov</th><th>Datum (prov/ankomst)</th><th>Provnummer och material</th><th>Ursprung</th><th>Haltklassning</th><th>Dokument</th></tr></thead>
         <tbody>{entries.map(entry => <tr key={entry.id}>
           <td><input type="checkbox" aria-label={'Välj prov ' + entry.report_ref} checked={selected.some(item => item.ref === entry.report_ref && item.report === entry.parameters)} onChange={event => {
             if (event.target.checked) include({ ref: entry.report_ref, date: entry.sample_date, material: entry.material, label: entry.lot, report: entry.parameters, original: route + '/original/' + entry.id });

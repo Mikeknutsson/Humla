@@ -53,6 +53,7 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
   const assessment = summary.find(line => line.startsWith('Högsta påvisade jämförelsenivå:')) ?? '';
   const assessmentLine = assessment.replace('Högsta påvisade jämförelsenivå:', 'Högsta jämförelsenivå:');
   const materialNote = summary.find(line => line.startsWith('Markvärden visas som referens'));
+  const externalNotes = summary.filter(line => /^(Laboratorium: TEKOMO|TEKOMO:|Datum avser|Enheter och resultat|Kontrollera originalets utlåtande)/.test(line));
   const incomplete = summary.some(line => /^(Saknas|Osäkra|Motstridiga|Kontrollera)/.test(line));
 
   const results: ResultRow[] = [];
@@ -192,11 +193,12 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
   write(classification, margin + 14, y - 39, 21, true, badgeColor);
   y -= 73;
 
-  if (assessmentLine || materialNote || incomplete) {
+  if (assessmentLine || materialNote || incomplete || externalNotes.length) {
     paragraph('Sammanfattning', 12, true);
     if (assessmentLine) paragraph(assessmentLine, 10, true);
     if (materialNote) paragraph('Jordens riktvärden visas som referens för ' + matrix.toLowerCase() + '.', 9);
     if (incomplete) paragraph('Underlaget behöver kompletteras för en fullständig bedömning.', 9);
+    for (const note of externalNotes) paragraph(note, 9);
     y -= 16;
   }
 
@@ -215,7 +217,7 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
   if (sources.length) {
     if (y < 130) newPage();
     paragraph('Bedömningsgrunder', 10, true);
-    paragraph('MRR avser totalhalter. KM/MKM: Naturvårdsverket v2.3 (2025). FA: Avfall Sverige 2019:01.', 8);
+    paragraph(externalNotes.length ? 'Resultaten återges i originalets enheter. Ingen automatisk klassning av TEKOMO-provet.' : 'MRR avser totalhalter. KM/MKM: Naturvårdsverket v2.3 (2025). FA: Avfall Sverige 2019:01.', 8);
     paragraph('IFA: över MKM och under FA. Streck: värde saknas. Sida: laboratoriets originalrapport.', 8);
   }
 
@@ -337,7 +339,7 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
         y -= rowHeight;
       });
 
-      draw(page, 'Resultat och riktvärden i mg/kg TS om inget annat anges. Streck visar att värde saknas.', left, 42, tableWidth, 7.5, false, muted);
+      draw(page, group.some(sample=>sample.report.includes('Laboratorium: TEKOMO')) ? 'TEKOMO: originalenheter, ej automatisk klassning; datum kan avse ankomst. Streck = värde saknas.' : 'Resultat och riktvärden i mg/kg TS om inget annat anges. Streck visar att värde saknas.', left, 42, tableWidth, 7.5, false, muted);
 
     }
   }
@@ -353,6 +355,7 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
 
 export async function appendLabOriginals(report: Uint8Array, originals: { ref: string; source: Blob | string }[]) {
   const combined = await PDFDocument.load(report);
+  const included = new Set<string>();
   for (const { ref, source } of originals) {
     try {
       let bytes: ArrayBuffer;
@@ -363,6 +366,10 @@ export async function appendLabOriginals(report: Uint8Array, originals: { ref: s
       } else {
         bytes = await source.arrayBuffer();
       }
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      const hash = Array.from(digest, value=>value.toString(16).padStart(2,'0')).join('');
+      if (included.has(hash)) continue;
+      included.add(hash);
       const original = await PDFDocument.load(bytes);
       if (!original.getPageCount()) throw Error('Originalet saknar sidor.');
       const pages = await combined.copyPages(original, original.getPageIndices());

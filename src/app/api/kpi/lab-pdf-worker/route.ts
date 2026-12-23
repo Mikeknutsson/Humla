@@ -25,6 +25,6 @@ export async function POST(request: Request) {
     return Response.json({ sample: data.sample, date: data.date, matrix: data.matrix, lot: data.marked,
       origin: data.location, report: savedLabReport(data) });
   } catch {
-    return Response.json({ parseError: 'Kontrollera att bilagan är ett läsbart Eurofins-original för ett enda prov, med provdatum.' });
+    return Response.json({ parseError: 'Mejlimporten stöder Eurofins med ett prov och provdatum. Importera TEKOMO och andra flerprovsdokument direkt i Analystolkaren.' });
   }
 }
