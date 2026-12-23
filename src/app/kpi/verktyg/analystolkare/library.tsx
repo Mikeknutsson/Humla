@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import type { LabAnalysis } from '@/lib/hub/lab-analysis';
+import type { ComparisonSample } from './lab-report-pdf';
 import AnalysisReader, { downloadLabReport, savedLabReport } from './analysis-reader';
 
 export type LibraryEntry = {
@@ -22,6 +23,32 @@ const route = '/kpi/verktyg/analystolkare';
 export default function LabLibrary({ tenant, entries }: { tenant: string; entries: LibraryEntry[] }) {
   const router = useRouter();
   const [error, setError] = useState('');
+  const [selected, setSelected] = useState<ComparisonSample[]>([]);
+  const [project, setProject] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  function include(sample: ComparisonSample) {
+    setSelected(current => [...current.filter(item => item.ref !== sample.ref), sample]);
+  }
+
+  async function exportComparison() {
+    setError('');
+    setExporting(true);
+    try {
+      const { makeComparisonPdf } = await import('./lab-report-pdf');
+      const bytes = await makeComparisonPdf(selected, project.trim());
+      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Elleholms-samlad-analysrapport.pdf';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Sammanställningen kunde inte hämtas.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function save(file: File, data: LabAnalysis) {
     if (!data.date) throw new Error('Provdatum kunde inte läsas ur PDF-filen.');
@@ -56,14 +83,32 @@ export default function LabLibrary({ tenant, entries }: { tenant: string; entrie
   }
 
   return <>
-    <p>Släpp en PDF här eller mejla den till <a href="mailto:humlaimport@gmail.com?subject=Analystolkare">humlaimport@gmail.com</a> med ämnet <strong>Analystolkare</strong>.</p>
-    <AnalysisReader endpoint={route + '/tolka'} save={save}/>
+    <p>Släpp en eller flera PDF:er här eller mejla den till <a href="mailto:humlaimport@gmail.com?subject=Analystolkare">humlaimport@gmail.com</a> med ämnet <strong>Analystolkare</strong>.</p>
+    <AnalysisReader endpoint={route + '/tolka'} save={save} onImported={data => include({
+      ref: data.sample, date: data.date, material: data.matrix, label: data.marked, report: savedLabReport(data),
+    })}/>
+    <section aria-label="Samlad analysrapport" style={{ margin: '1rem 0', display: 'grid', gap: '0.5rem' }}>
+      <h2>Samlad analysrapport</h2>
+      <p>Välj minst två prov från en import eller från analysbiblioteket.</p>
+      <label>Projekt eller plats <input value={project} onChange={event => setProject(event.target.value)} maxLength={120}/></label>
+      {!!selected.length && <ul>{selected.map(sample => <li key={sample.ref}>
+        {sample.label && sample.label + ' · '}{sample.ref}{' '}
+        <button type="button" className="secondary" onClick={() => setSelected(current => current.filter(item => item.ref !== sample.ref))}>Ta bort</button>
+      </li>)}</ul>}
+      <div><button type="button" disabled={selected.length < 2 || exporting} onClick={() => void exportComparison()}>
+        {exporting ? 'Skapar rapport…' : 'Hämta samlad PDF (' + selected.length + ' prov)'}
+      </button></div>
+    </section>
     <h2>Analysbibliotek</h2>
     {error && <p role="alert">{error}</p>}
     {entries.length ? <div style={{ overflowX: 'auto' }}>
       <table>
-        <thead><tr><th>Provdatum</th><th>Provnummer och material</th><th>Ursprung</th><th>Haltklassning</th><th>Dokument</th></tr></thead>
+        <thead><tr><th>Välj prov</th><th>Provdatum</th><th>Provnummer och material</th><th>Ursprung</th><th>Haltklassning</th><th>Dokument</th></tr></thead>
         <tbody>{entries.map(entry => <tr key={entry.id}>
+          <td><input type="checkbox" aria-label={'Välj prov ' + entry.report_ref} checked={selected.some(item => item.ref === entry.report_ref && item.report === entry.parameters)} onChange={event => {
+            if (event.target.checked) include({ ref: entry.report_ref, date: entry.sample_date, material: entry.material, label: entry.lot, report: entry.parameters });
+            else setSelected(current => current.filter(item => item.ref !== entry.report_ref));
+          }}/></td>
           <td>{entry.sample_date}</td>
           <td><strong>{entry.report_ref}</strong><br/>{entry.material}</td>
           <td>{entry.origin}</td>
