@@ -6,9 +6,10 @@ import { labBadge, labCells, labColumns, labLimitNote, labSources, savedLabRepor
 
 export { savedLabReport };
 
-export async function downloadLabReport(report: string, name: string, context?: { origin?: string; lot?: string }) {
-  const { makeLabReportPdf } = await import('./lab-report-pdf');
-  const bytes = await makeLabReportPdf(report, name, context);
+export async function downloadLabReport(report: string, name: string, original: Blob | string, context?: { origin?: string; lot?: string }) {
+  const { makeLabReportPdf, appendLabOriginals } = await import('./lab-report-pdf');
+  const reportPdf = await makeLabReportPdf(report, name, context);
+  const bytes = await appendLabOriginals(reportPdf, [{ ref: name, source: original }]);
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }));
   const link = document.createElement('a');
   link.href = url;
@@ -20,7 +21,7 @@ export async function downloadLabReport(report: string, name: string, context?: 
 export default function AnalysisReader({ endpoint, save, onImported }: {
   endpoint: string;
   save: (file: File, data: LabAnalysis) => Promise<void>;
-  onImported: (data: LabAnalysis) => void;
+  onImported: (data: LabAnalysis, file: File) => void;
 }) {
   const inputId = useId();
   const running = useRef(false);
@@ -59,10 +60,10 @@ export default function AnalysisReader({ endpoint, save, onImported }: {
             result = await response.json() as LabAnalysis;
           }
           await save(selected, result);
-          onImported(result);
+          onImported(result, selected);
           completed++;
           setAnalysis(result);
-          setFile(null);
+          setFile(selected);
           setSaved(true);
         } catch (failure) {
           errors.push(selected.name + ' · ' + (failure instanceof Error ? failure.message : 'Analysen kunde inte sparas.'));
@@ -110,8 +111,9 @@ export default function AnalysisReader({ endpoint, save, onImported }: {
           color: '#fff', padding: '0.4rem 0.9rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>{badge}</strong>
         <span>{analysis.matrix} · {analysis.sample}{analysis.date && ' · ' + analysis.date}</span>
         {saved && <span>Sparad i analysbiblioteket</span>}
-        <button type="button" className="secondary" onClick={() =>
-          void downloadLabReport(savedLabReport(analysis), analysis.sample, { origin: analysis.location, lot: analysis.marked }).catch(() => setError('Rapporten kunde inte hämtas.'))}>Hämta PDF</button>
+        <button type="button" className="secondary" disabled={!file} onClick={() => {
+          if (file) void downloadLabReport(savedLabReport(analysis), analysis.sample, file, { origin: analysis.location, lot: analysis.marked }).catch(failure => setError(failure instanceof Error ? failure.message : 'Rapporten kunde inte hämtas.'));
+        }}>Hämta PDF med original</button>
       </div>
       {labSummary(analysis).map(note => <div key={note}>{note}</div>)}
       <details>

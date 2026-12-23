@@ -23,11 +23,11 @@ const route = '/kpi/verktyg/analystolkare';
 export default function LabLibrary({ tenant, entries }: { tenant: string; entries: LibraryEntry[] }) {
   const router = useRouter();
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState<ComparisonSample[]>([]);
+  const [selected, setSelected] = useState<(ComparisonSample & { original: Blob | string })[]>([]);
   const [project, setProject] = useState('');
   const [exporting, setExporting] = useState(false);
 
-  function include(sample: ComparisonSample) {
+  function include(sample: ComparisonSample & { original: Blob | string }) {
     setSelected(current => [...current.filter(item => item.ref !== sample.ref), sample]);
   }
 
@@ -35,8 +35,9 @@ export default function LabLibrary({ tenant, entries }: { tenant: string; entrie
     setError('');
     setExporting(true);
     try {
-      const { makeComparisonPdf } = await import('./lab-report-pdf');
-      const bytes = await makeComparisonPdf(selected, project.trim());
+      const { makeComparisonPdf, appendLabOriginals } = await import('./lab-report-pdf');
+      const reportPdf = await makeComparisonPdf(selected, project.trim());
+      const bytes = await appendLabOriginals(reportPdf, selected.map(sample => ({ ref: sample.ref, source: sample.original })));
       const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }));
       const link = document.createElement('a');
       link.href = url;
@@ -84,12 +85,12 @@ export default function LabLibrary({ tenant, entries }: { tenant: string; entrie
 
   return <>
     <p>Släpp en eller flera PDF:er här eller mejla den till <a href="mailto:humlaimport@gmail.com?subject=Analystolkare">humlaimport@gmail.com</a> med ämnet <strong>Analystolkare</strong>.</p>
-    <AnalysisReader endpoint={route + '/tolka'} save={save} onImported={data => include({
-      ref: data.sample, date: data.date, material: data.matrix, label: data.marked, report: savedLabReport(data),
+    <AnalysisReader endpoint={route + '/tolka'} save={save} onImported={(data, original) => include({
+      ref: data.sample, date: data.date, material: data.matrix, label: data.marked, report: savedLabReport(data), original,
     })}/>
     <section aria-label="Samlad analysrapport" style={{ margin: '1rem 0', display: 'grid', gap: '0.5rem' }}>
       <h2>Samlad analysrapport</h2>
-      <p>Välj minst två prov från en import eller från analysbiblioteket.</p>
+      <p>Välj minst två prov. Originalrapporterna bifogas sist i PDF:en.</p>
       <label>Projekt eller plats <input value={project} onChange={event => setProject(event.target.value)} maxLength={120}/></label>
       {!!selected.length && <ul>{selected.map(sample => <li key={sample.ref}>
         {sample.label && sample.label + ' · '}{sample.ref}{' '}
@@ -106,7 +107,7 @@ export default function LabLibrary({ tenant, entries }: { tenant: string; entrie
         <thead><tr><th>Välj prov</th><th>Provdatum</th><th>Provnummer och material</th><th>Ursprung</th><th>Haltklassning</th><th>Dokument</th></tr></thead>
         <tbody>{entries.map(entry => <tr key={entry.id}>
           <td><input type="checkbox" aria-label={'Välj prov ' + entry.report_ref} checked={selected.some(item => item.ref === entry.report_ref && item.report === entry.parameters)} onChange={event => {
-            if (event.target.checked) include({ ref: entry.report_ref, date: entry.sample_date, material: entry.material, label: entry.lot, report: entry.parameters });
+            if (event.target.checked) include({ ref: entry.report_ref, date: entry.sample_date, material: entry.material, label: entry.lot, report: entry.parameters, original: route + '/original/' + entry.id });
             else setSelected(current => current.filter(item => item.ref !== entry.report_ref));
           }}/></td>
           <td>{entry.sample_date}</td>
@@ -117,7 +118,7 @@ export default function LabLibrary({ tenant, entries }: { tenant: string; entrie
             <a href={route + '/original/' + entry.id} target="_blank" rel="noopener noreferrer" aria-label={'Öppna originalfilen ' + entry.filename}>Original</a>{' '}
             <button type="button" className="secondary" onClick={() => {
               setError('');
-              void downloadLabReport(entry.parameters, entry.report_ref, { origin: entry.origin, lot: entry.lot }).catch(() => setError('Rapporten kunde inte hämtas.'));
+              void downloadLabReport(entry.parameters, entry.report_ref, route + '/original/' + entry.id, { origin: entry.origin, lot: entry.lot }).catch(failure => setError(failure instanceof Error ? failure.message : 'Rapporten kunde inte hämtas.'));
             }}>Klassningsrapport</button>
           </td>
         </tr>)}</tbody>

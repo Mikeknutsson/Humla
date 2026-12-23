@@ -353,3 +353,27 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
   });
   return doc.save();
 }
+
+
+export async function appendLabOriginals(report: Uint8Array, originals: { ref: string; source: Blob | string }[]) {
+  const combined = await PDFDocument.load(report);
+  for (const { ref, source } of originals) {
+    try {
+      let bytes: ArrayBuffer;
+      if (typeof source === 'string') {
+        const response = await fetch(source, { cache: 'no-store' });
+        if (!response.ok) throw Error('Originalet kunde inte hämtas.');
+        bytes = await response.arrayBuffer();
+      } else {
+        bytes = await source.arrayBuffer();
+      }
+      const original = await PDFDocument.load(bytes);
+      if (!original.getPageCount()) throw Error('Originalet saknar sidor.');
+      const pages = await combined.copyPages(original, original.getPageIndices());
+      for (const page of pages) combined.addPage(page);
+    } catch {
+      throw Error('Originalrapporten för prov ' + ref + ' kunde inte bifogas.');
+    }
+  }
+  return combined.save();
+}
