@@ -101,7 +101,7 @@ export default function LabLibrary({ tenant, entries, children }: { tenant: stri
       </button></div>
     </section>
     {error && <p role="alert">{error}</p>}
-    <details open>
+    <details>
       <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Analysbibliotek</summary>
       <div style={{ marginTop: '0.75rem' }}>
     {entries.length ? <div style={{ overflowX: 'auto' }}>
