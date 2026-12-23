@@ -10,6 +10,7 @@ export type LibraryEntry = {
   id: string;
   sample_date: string;
   origin: string;
+  lot: string;
   report_ref: string;
   material: string;
   filename: string;
@@ -71,7 +72,7 @@ export default function LabLibrary({ tenant, entries }: { tenant: string; entrie
             <a href={route + '/original/' + entry.id} target="_blank" rel="noopener noreferrer" aria-label={'Öppna originalfilen ' + entry.filename}>Original</a>{' '}
             <button type="button" className="secondary" onClick={() => {
               setError('');
-              void downloadLabReport(entry.parameters, entry.report_ref).catch(() => setError('Rapporten kunde inte hämtas.'));
+              void downloadLabReport(entry.parameters, entry.report_ref, { origin: entry.origin, lot: entry.lot }).catch(() => setError('Rapporten kunde inte hämtas.'));
             }}>Klassningsrapport</button>
           </td>
         </tr>)}</tbody>
