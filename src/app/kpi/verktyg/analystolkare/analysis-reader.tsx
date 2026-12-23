@@ -17,9 +17,10 @@ export async function downloadLabReport(report: string, name: string, context?: 
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function AnalysisReader({ endpoint, save }: {
+export default function AnalysisReader({ endpoint, save, onImported }: {
   endpoint: string;
   save: (file: File, data: LabAnalysis) => Promise<void>;
+  onImported: (data: LabAnalysis) => void;
 }) {
   const inputId = useId();
   const running = useRef(false);
@@ -29,33 +30,50 @@ export default function AnalysisReader({ endpoint, save }: {
   const [file, setFile] = useState<File | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
+  const [progress, setProgress] = useState('');
 
-  async function process(selected: File, retry?: LabAnalysis) {
-    if (running.current) return;
+  async function process(files: File[], retry?: LabAnalysis) {
+    if (running.current || !files.length) return;
     running.current = true;
     setBusy(true);
     setError('');
     setSaved(false);
-    setFile(selected);
-    setAnalysis(retry ?? null);
+    setFile(null);
+    setAnalysis(null);
+    const errors: string[] = [];
+    let completed = 0;
     try {
-      let result = retry;
-      if (!result) {
-        if (selected.size > 4 * 1024 * 1024) throw new Error('Automatisk tolkning tar PDF-filer på högst 4 MB.');
-        const body = new FormData();
-        body.set('file', selected);
-        const response = await fetch(endpoint, { method: 'POST', body });
-        if (!response.ok) {
-          const message = await response.json().catch(() => null);
-          throw new Error(message?.error ?? 'Tolkningen kunde inte slutföras.');
+      for (const [index, selected] of files.entries()) {
+        setProgress('Tolkar ' + (index + 1) + ' av ' + files.length + ' · ' + selected.name);
+        let result = retry;
+        try {
+          if (!result) {
+            if (selected.size > 4 * 1024 * 1024) throw new Error('PDF-filen är större än 4 MB.');
+            const body = new FormData();
+            body.set('file', selected);
+            const response = await fetch(endpoint, { method: 'POST', body });
+            if (!response.ok) {
+              const message = await response.json().catch(() => null);
+              throw new Error(message?.error ?? 'Tolkningen kunde inte slutföras.');
+            }
+            result = await response.json() as LabAnalysis;
+          }
+          await save(selected, result);
+          onImported(result);
+          completed++;
+          setAnalysis(result);
+          setFile(null);
+          setSaved(true);
+        } catch (failure) {
+          errors.push(selected.name + ' · ' + (failure instanceof Error ? failure.message : 'Analysen kunde inte sparas.'));
+          if (files.length === 1 && result) {
+            setAnalysis(result);
+            setFile(selected);
+          }
         }
-        result = await response.json() as LabAnalysis;
-        setAnalysis(result);
       }
-      await save(selected, result);
-      setSaved(true);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Analysen kunde inte sparas.');
+      setError(errors.join('\n'));
+      setProgress(files.length > 1 ? completed + ' av ' + files.length + ' analyser klara.' : '');
     } finally {
       running.current = false;
       setBusy(false);
@@ -70,23 +88,22 @@ export default function AnalysisReader({ endpoint, save }: {
         event.preventDefault();
         setActive(false);
         const files = event.dataTransfer.files;
-        if (files.length === 1) void process(files[0]);
-        else if (!running.current) setError('Släpp en rapport i taget.');
+        void process(Array.from(files));
       }}
       style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem',
         border: '2px dashed #64748b', borderColor: active ? '#0284c7' : undefined,
         padding: '1rem', borderRadius: '0.75rem', cursor: busy ? 'wait' : 'pointer' }}>
       <UploadCloud aria-hidden />
-      <strong>Släpp en Eurofins-PDF här eller välj fil</strong>
-      <input id={inputId} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={event => {
-        const picked = event.currentTarget.files?.[0];
+      <strong>Släpp en eller flera Eurofins-PDF:er här</strong>
+      <input id={inputId} type="file" accept="application/pdf,.pdf" multiple disabled={busy} onChange={event => {
+        const picked = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';
-        if (picked) void process(picked);
+        void process(picked);
       }}/>
     </label>
-    {busy && <div role="status">{analysis ? 'Sparar i analysbiblioteket…' : 'Tolkar analysen…'}</div>}
-    {error && <div role="alert">{error} {analysis && file && !saved &&
-      <button type="button" className="secondary" onClick={() => void process(file, analysis)}>Försök spara igen</button>}</div>}
+    {progress && <div role="status">{progress}</div>}
+    {error && <div role="alert" style={{ whiteSpace: 'pre-line' }}>{error} {analysis && file && !saved &&
+      <button type="button" className="secondary" onClick={() => void process([file], analysis)}>Försök spara igen</button>}</div>}
     {analysis && <div style={{ display: 'grid', gap: '0.5rem' }}>
       <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
         <strong style={{ background: badge === 'FA' ? '#991b1b' : badge === 'MRR' ? '#166534' : '#1e3a8a',
