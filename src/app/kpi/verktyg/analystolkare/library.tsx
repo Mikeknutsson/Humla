@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import type { LabAnalysis } from '@/lib/hub/lab-analysis';
@@ -20,7 +20,7 @@ export type LibraryEntry = {
 
 const route = '/kpi/verktyg/analystolkare';
 
-export default function LabLibrary({ tenant, entries }: { tenant: string; entries: LibraryEntry[] }) {
+export default function LabLibrary({ tenant, entries, children }: { tenant: string; entries: LibraryEntry[]; children?: ReactNode }) {
   const router = useRouter();
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<(ComparisonSample & { original: Blob | string })[]>([]);
@@ -100,8 +100,10 @@ export default function LabLibrary({ tenant, entries }: { tenant: string; entrie
         {exporting ? 'Skapar rapport…' : 'Hämta samlad PDF (' + selected.length + ' prov)'}
       </button></div>
     </section>
-    <h2>Analysbibliotek</h2>
     {error && <p role="alert">{error}</p>}
+    <details open>
+      <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Analysbibliotek</summary>
+      <div style={{ marginTop: '0.75rem' }}>
     {entries.length ? <div style={{ overflowX: 'auto' }}>
       <table>
         <thead><tr><th>Välj prov</th><th>Provdatum</th><th>Provnummer och material</th><th>Ursprung</th><th>Haltklassning</th><th>Dokument</th></tr></thead>
@@ -124,5 +126,8 @@ export default function LabLibrary({ tenant, entries }: { tenant: string; entrie
         </tr>)}</tbody>
       </table>
     </div> : <p>Inga analyser på den här sidan.</p>}
+        {children}
+      </div>
+    </details>
   </>;
 }
