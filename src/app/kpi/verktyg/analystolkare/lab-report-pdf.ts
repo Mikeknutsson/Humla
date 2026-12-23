@@ -318,7 +318,8 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
       });
       group.forEach((sample, index) => {
         draw(page, sample.label || 'Prov ' + (offset + index + 1), x + 5, y - 12, sampleWidth - 10, 8, true, white);
-        draw(page, sample.ref, x + 5, y - 23, sampleWidth - 10, 7.5, false, white);
+        const refSize = Math.min(7.5, (sampleWidth - 10) / normal.widthOfTextAtSize(clean(sample.ref) || ' ', 1));
+        draw(page, sample.ref, x + 5, y - 23, sampleWidth - 9, refSize, false, white);
         draw(page, [sample.level, sample.date].filter(Boolean).join(' · '), x + 5, y - 35, sampleWidth - 10, 8, true, white);
         x += sampleWidth;
       });
