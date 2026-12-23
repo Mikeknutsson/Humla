@@ -20,6 +20,7 @@ export function dashboardToolGroups(access: DashboardAccess) {
       {href:paths.projectActivity,label:'Projektrapport',description:'Sammanställ utförda transporter, material och NeXT-resurser per projektnummer.',icon:FileSpreadsheet,visible:access.manage&&access.read},
     ]},
     {label:'Återvinning',icon:Recycle,links:[
+      {href:'/kpi/verktyg/analystolkare',label:'Analystolkare',description:'Tolka laboratorierapporter, jämför halter och spara analyser.',icon:FileText,visible:access.manage},
       {href:paths.waste,label:'Skapa avfallsrapport',description:'Sammanställ projektets avfall och vågkvitton.',icon:FileSpreadsheet,visible:access.waste},
     ]},
   ].map(group=>({...group,links:group.links.filter(tool=>{const feature=featureForRequest(tool.href,new URLSearchParams());return tool.visible&&(!feature||featureVisible(access,feature));})})).filter(group=>group.links.length>0);

@@ -167,6 +167,14 @@ export const dashboardFeatures = [
     "api": []
   },
   {
+    "id": "lab_analysis",
+    "label": "Analystolkare",
+    "group": "Verktyg",
+    "base": "manage",
+    "href": "/kpi/verktyg/analystolkare",
+    "api": []
+  },
+  {
     "id": "infill",
     "label": "Utfyllnad & analysbibliotek",
     "group": "Rapporter",
