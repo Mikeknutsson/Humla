@@ -245,7 +245,6 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
   const normal = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const logo = await doc.embedJpg(reportLogo);
-  const levels = ['MRR', 'KM', 'MKM', 'IFA', 'FA'];
   const parsed = samples.map(sample => {
     const lines = sample.report.split(/\r?\n/);
     const level = lines[0]?.match(/^Haltklassning: (.+)$/)?.[1] ?? 'Granska';
@@ -255,16 +254,16 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
     if (!rows.length) throw Error('Prov ' + sample.ref + ' saknar jämförbara analysrader.');
     return { ...sample, level, rows };
   });
-  const uncertain = parsed.some(sample => !levels.includes(sample.level));
   const distinctMatrices = new Set(parsed.map(sample => sample.material.trim().toLowerCase()));
-  const highest = levels[Math.max(...parsed.map(sample => levels.indexOf(sample.level)))];
-  const overall = distinctMatrices.size > 1 || uncertain ? 'Granska' : highest ?? 'Granska';
 
   const width = 841.89;
   const height = 595.28;
   const left = 32;
   const tableWidth = width - 2 * left;
   const pages: PDFPage[] = [];
+  const rowHeight = 12;
+  const rowsPerPage = 33;
+  const headersHeight = 45;
 
   function draw(page: PDFPage, value: string, x: number, y: number, maxWidth: number, size = 8, strong = false, color = charcoal) {
     const font = strong ? bold : normal;
@@ -297,52 +296,49 @@ export async function makeComparisonPdf(samples: ComparisonSample[], project: st
     const sampleWidth = (tableWidth - fixed.reduce((sum, cell) => sum + cell, 0)) / group.length;
     const columns = [...fixed, ...group.map(() => sampleWidth)];
 
-    for (let rowStart = 0; rowStart < data.length; rowStart += 22) {
+    for (let rowStart = 0; rowStart < data.length; rowStart += rowsPerPage) {
       const page = doc.addPage([width, height]);
       pages.push(page);
-      page.drawImage(logo, { x: left, y: height - 58, width: 122, height: 32 });
-      page.drawRectangle({ x: left, y: height - 66, width: tableWidth, height: 2, color: gold });
-      draw(page, 'Sammanställning av analyser', left, height - 94, tableWidth - 180, 19, true);
+      page.drawImage(logo, { x: left, y: height - 50, width: 103, height: 27 });
+      page.drawRectangle({ x: left, y: height - 56, width: tableWidth, height: 2, color: gold });
+      draw(page, 'Sammanställning av analyser', left, height - 77, tableWidth, 16, true);
       draw(page, project || (distinctMatrices.size === 1 ? group[0].material : 'Flera materialtyper'),
-        left, height - 111, tableWidth - 180, 10);
-      page.drawRectangle({ x: width - left - 141, y: height - 111, width: 141, height: 30,
-        color: tierColor(overall) ?? (overall === 'MRR' ? paleGreen : gray) });
-      draw(page, 'Samlad haltklassning', width - left - 134, height - 91, 130, 8, true);
-      draw(page, overall, width - left - 134, height - 104, 130, 11, true);
-
-      let y = height - 128;
-      page.drawRectangle({ x: left, y: y - 45, width: tableWidth, height: 45, color: charcoal });
+        left, height - 91, tableWidth, 9);
+      let y = height - 101;
+      page.drawRectangle({ x: left, y: y - headersHeight, width: tableWidth, height: headersHeight, color: charcoal });
       let x = left;
       ['Ämne', 'MRR', 'KM', 'MKM', 'FA'].forEach((label, index) => {
-        draw(page, label, x + 5, y - 26, columns[index] - 10, 8, true, white);
+        draw(page, label, x + 5, y - 25, columns[index] - 10, 8, true, white);
         x += columns[index];
       });
       group.forEach((sample, index) => {
-        draw(page, sample.label || 'Prov ' + (offset + index + 1), x + 5, y - 12, sampleWidth - 10, 8, true, white);
-        const refSize = Math.min(7.5, (sampleWidth - 10) / normal.widthOfTextAtSize(clean(sample.ref) || ' ', 1));
-        draw(page, sample.ref, x + 5, y - 23, sampleWidth - 9, refSize, false, white);
-        draw(page, [sample.level, sample.date].filter(Boolean).join(' · '), x + 5, y - 35, sampleWidth - 10, 8, true, white);
+        const color = tierColor(sample.level) ?? (sample.level === 'MRR' ? paleGreen : gray);
+        page.drawRectangle({ x: x + 0.5, y: y - 14, width: sampleWidth - 1, height: 14, color });
+        const levelWidth = bold.widthOfTextAtSize(clean(sample.level), 9);
+        draw(page, sample.level, x + Math.max(4, (sampleWidth - levelWidth) / 2), y - 10, sampleWidth - 8, 9, true);
+        draw(page, sample.label || 'Prov ' + (offset + index + 1), x + 4, y - 23, sampleWidth - 8, 7.5, true, white);
+        const refSize = Math.min(7.5, (sampleWidth - 8) / normal.widthOfTextAtSize(clean(sample.ref) || ' ', 1));
+        draw(page, sample.ref, x + 4, y - 32, sampleWidth - 7, refSize, false, white);
+        draw(page, distinctMatrices.size > 1 ? sample.material : sample.date, x + 4, y - 41, sampleWidth - 8, 7, false, white);
         x += sampleWidth;
       });
-      y -= 45;
+      y -= headersHeight;
 
-      data.slice(rowStart, rowStart + 22).forEach((row, index) => {
-        if (index % 2 === 0) page.drawRectangle({ x: left, y: y - 16, width: tableWidth, height: 16, color: gray });
+      data.slice(rowStart, rowStart + rowsPerPage).forEach((row, index) => {
+        if (index % 2 === 0) page.drawRectangle({ x: left, y: y - rowHeight, width: tableWidth, height: rowHeight, color: gray });
         let x = left;
         [...[row.name, ...row.limits], ...row.results.map(result => result?.[1] ?? '–')].forEach((value, column) => {
           const result = column >= fixed.length ? row.results[column - fixed.length] : undefined;
           const emphasis = result ? tierColor(displayedLevel(result)) : undefined;
-          if (emphasis) page.drawRectangle({ x: x + 1, y: y - 15, width: columns[column] - 2, height: 14, color: emphasis });
-          draw(page, value.replace(/(\d)\.(?=\d)/g, '$1,'), x + 5, y - 11, columns[column] - 10, 7.5, !!emphasis);
+          if (emphasis) page.drawRectangle({ x: x + 1, y: y - rowHeight + 0.5, width: columns[column] - 2, height: rowHeight - 1, color: emphasis });
+          draw(page, value.replace(/(\d)\.(?=\d)/g, '$1,'), x + 5, y - 8.5, columns[column] - 10, 7.5, !!emphasis);
           x += columns[column];
         });
-        y -= 16;
+        y -= rowHeight;
       });
 
-      const note = overall === 'Granska' ? 'Proverna behöver bedömas separat innan en samlad klassning kan anges.' :
-        'Samlad haltklassning utgår från den högsta klassningen bland valda prov.';
-      draw(page, note, left, 52, tableWidth, 8);
-      draw(page, 'Riktvärden i mg/kg TS. Streck visar att riktvärde eller analysresultat saknas.', left, 40, tableWidth, 8, false, muted);
+      draw(page, 'Riktvärden i mg/kg TS. Streck visar att riktvärde eller analysresultat saknas.', left, 42, tableWidth, 7.5, false, muted);
+
     }
   }
 
