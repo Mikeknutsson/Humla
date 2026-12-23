@@ -111,8 +111,9 @@ export default function AnalysisReader({ endpoint, save, onImported }: {
           color: '#fff', padding: '0.4rem 0.9rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>{badge}</strong>
         <span>{analysis.matrix} · {analysis.sample}{analysis.date && ' · ' + analysis.date}</span>
         {saved && <span>Sparad i analysbiblioteket</span>}
-        <button type="button" className="secondary" onClick={() =>
-          if (file) void downloadLabReport(savedLabReport(analysis), analysis.sample, file, { origin: analysis.location, lot: analysis.marked }).catch(failure => setError(failure instanceof Error ? failure.message : 'Rapporten kunde inte hämtas.'))}>Hämta PDF med original</button>
+        <button type="button" className="secondary" disabled={!file} onClick={() => {
+          if (file) void downloadLabReport(savedLabReport(analysis), analysis.sample, file, { origin: analysis.location, lot: analysis.marked }).catch(failure => setError(failure instanceof Error ? failure.message : 'Rapporten kunde inte hämtas.'));
+        }}>Hämta PDF med original</button>
       </div>
       {labSummary(analysis).map(note => <div key={note}>{note}</div>)}
       <details>
