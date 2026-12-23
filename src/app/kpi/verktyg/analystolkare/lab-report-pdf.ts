@@ -12,7 +12,21 @@ const gray = rgb(0.96, 0.96, 0.95);
 const border = rgb(0.85, 0.85, 0.83);
 const white = rgb(1, 1, 1);
 const red = rgb(0.61, 0.13, 0.13);
-const paleRed = rgb(1, 0.91, 0.89);
+const tierColors = {
+  KM: paleGold,
+  MKM: rgb(0.90, 0.79, 0.67),
+  IFA: rgb(1, 0.72, 0.45),
+  FA: rgb(0.93, 0.42, 0.39),
+} as const;
+
+function tierColor(level: string) {
+  return tierColors[level as keyof typeof tierColors];
+}
+
+function displayedLevel(row: ResultRow) {
+  const level = row[7];
+  return tierColor(level) && (level !== 'KM' || row[2] !== '-') ? level : '';
+}
 const green = rgb(0.13, 0.37, 0.24);
 const paleGreen = rgb(0.9, 0.96, 0.92);
 const margin = 36;
@@ -135,10 +149,11 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
     if (y < 112) newPage();
     section(title);
     rows.forEach((row, index) => {
-      const emphasis = row[7] === 'FA' ? paleRed : row[7] === 'Osäker' || ['MKM', 'IFA'].includes(row[7]) ||
-        (row[7] === 'KM' && row[2] !== '-') ? paleGold : undefined;
-      const wrapped = row.map((cell, index) => wrap(index === 1 ? cell.replace(/(\d)\.(?=\d)/g, '$1,') : cell,
-        columns[index] - 10, 8, !!emphasis && (index === 1 || index === 7)));
+      const level = displayedLevel(row);
+      const emphasis = tierColor(level);
+      const wrapped = row.map((cell, index) => wrap(index === 7 ? level :
+        index === 1 ? cell.replace(/(\d)\.(?=\d)/g, '$1,') : cell,
+      columns[index] - 10, 8, index === 7 && !!emphasis));
       const height = Math.max(...wrapped.map(cells => cells.length)) * 10 + 5;
       if (y - height < 58) {
         newPage();
@@ -147,12 +162,12 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
       if (index % 2 === 0) page.drawRectangle({ x: margin, y: y - height, width: contentWidth, height, color: gray });
       let x = margin;
       wrapped.forEach((cellLines, column) => {
-        const highlight = !!emphasis && (column === 1 || column === 7);
-        if (highlight) page.drawRectangle({ x, y: y - height, width: columns[column], height, color: emphasis });
+        const highlight = column === 7 && !!emphasis;
+        if (highlight) page.drawRectangle({ x: x + 3, y: y - height + 1, width: columns[column] - 6, height: height - 2, color: emphasis });
         cellLines.forEach((line, i) => {
           const font = highlight ? bold : normal;
           const offset = column < 2 ? 6 : (columns[column] - font.widthOfTextAtSize(line, 8)) / 2;
-          write(line, x + offset, y - 10 - 10 * i, 8, highlight, row[7] === 'FA' && highlight ? red : charcoal);
+          write(line, x + offset, y - 10 - 10 * i, 8, highlight, charcoal);
         });
         x += columns[column];
       });
@@ -170,7 +185,7 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
   y -= 12;
 
   const badgeColor = classification === 'FA' ? red : classification === 'MRR' ? green : charcoal;
-  const badgeBg = classification === 'FA' ? paleRed : classification === 'MRR' ? paleGreen : paleGold;
+  const badgeBg = tierColor(classification) ?? (classification === 'MRR' ? paleGreen : gray);
   firstPage.drawRectangle({ x: margin, y: y - 52, width: contentWidth, height: 54, color: badgeBg });
   firstPage.drawRectangle({ x: margin, y: y - 52, width: 4, height: 54, color: badgeColor });
   write('HALTKLASSNING', margin + 14, y - 14, 8, true, badgeColor);
