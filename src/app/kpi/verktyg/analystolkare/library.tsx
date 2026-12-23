@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import type { LabAnalysis } from '@/lib/hub/lab-analysis';
 import type { ComparisonSample } from './lab-report-pdf';
+import ExtendedAnalysis from './extended-analysis';
 import AnalysisReader, { downloadLabReport, savedLabReport } from './analysis-reader';
 
 export type LibraryEntry = {
@@ -88,6 +89,7 @@ export default function LabLibrary({ tenant, entries, children }: { tenant: stri
     <AnalysisReader endpoint={route + '/tolka'} save={save} onImported={(data, original) => include({
       ref: data.sample, date: data.date, material: data.matrix, label: data.marked, report: savedLabReport(data), original,
     })}/>
+    <ExtendedAnalysis/>
     <section aria-label="Samlad analysrapport" style={{ margin: '1rem 0', display: 'grid', gap: '0.5rem' }}>
       <h2>Samlad analysrapport</h2>
       <p>Välj minst två prov. Originalrapporterna bifogas sist i PDF:en.</p>
