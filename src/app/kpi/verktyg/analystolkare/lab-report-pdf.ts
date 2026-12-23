@@ -35,7 +35,12 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
   const details = lines.find(line => line.startsWith('Prov: '))?.slice(6).split(' · ') ?? [];
   const [sample = name, matrix = '', sampleDate = ''] = details;
   const headingIndex = lines.indexOf(labColumns.join(' | '));
-  const summary = headingIndex < 0 ? lines : lines.slice(2, headingIndex).filter(Boolean);
+  const summary = headingIndex < 0 ? [] : lines.slice(2, headingIndex).filter(Boolean);
+  const assessment = summary.find(line => line.startsWith('Högsta påvisade jämförelsenivå:')) ?? '';
+  const assessmentLine = assessment.replace('Högsta påvisade jämförelsenivå:', 'Högsta jämförelsenivå:');
+  const materialNote = summary.find(line => line.startsWith('Markvärden visas som referens'));
+  const incomplete = summary.some(line => /^(Saknas|Osäkra|Motstridiga|Kontrollera)/.test(line));
+
   const results: ResultRow[] = [];
   const sources: string[] = [];
   if (headingIndex >= 0) {
@@ -172,9 +177,13 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
   write(classification, margin + 14, y - 39, 21, true, badgeColor);
   y -= 73;
 
-  paragraph('Sammanfattning', 12, true);
-  summary.forEach((line, index) => paragraph(line, 9.5, index === 0));
-  y -= 18;
+  if (assessmentLine || materialNote || incomplete) {
+    paragraph('Sammanfattning', 12, true);
+    if (assessmentLine) paragraph(assessmentLine, 10, true);
+    if (materialNote) paragraph('Jordens riktvärden visas som referens för ' + matrix.toLowerCase() + '.', 9);
+    if (incomplete) paragraph('Underlaget behöver kompletteras för en fullständig bedömning.', 9);
+    y -= 16;
+  }
 
   const groups = [
     { title: 'Metaller och PAH-grupper', rows: [] as ResultRow[] },
@@ -190,9 +199,9 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
 
   if (sources.length) {
     if (y < 130) newPage();
-    paragraph('Bedömningsgrunder och läsanvisning', 11, true);
-    paragraph('Markerade celler visar överskriden jämförelsenivå eller ett osäkert resultat. Streck visar att riktvärde eller jämförelsenivå saknas. Sida avser laboratoriets originalrapport.');
-    sources.forEach(line => paragraph(line));
+    paragraph('Bedömningsgrunder', 10, true);
+    paragraph('MRR avser totalhalter. KM/MKM: Naturvårdsverket v2.3 (2025). FA: Avfall Sverige 2019:01.', 8);
+    paragraph('IFA: över MKM och under FA. Streck: värde saknas. Sida: laboratoriets originalrapport.', 8);
   }
 
   const pages = pdf.getPages();
