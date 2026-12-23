@@ -14,7 +14,7 @@ export default async function Analystolkare({ searchParams }: { searchParams: Pr
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 100000) : 1;
   const offset = (page - 1) * pageSize;
   const result = access && await access.db.from('hub_fill_analyses')
-    .select('id,sample_date,origin,report_ref,material,filename,parameters')
+    .select('id,sample_date,origin,lot,report_ref,material,filename,parameters')
     .eq('tenant_id', access.tenantId)
     .or('site_id.is.null,parameters.like.Haltklassning:*')
     .order('created_at', { ascending: false }).order('id').range(offset, offset + pageSize);
