@@ -5,6 +5,8 @@ import {useRouter} from 'next/navigation';
 import {createClient} from '@/lib/supabase/client';
 import {analysisLabels,analysisReady,dispositionLabels,fillTotals,materialLabels,numberFormat,quarterDates,quarterRows,type FillSite,type FillStage,type FillAnalysis,type FillDelivery,type FillProject} from '@/lib/hub/fill-report';
 import styles from './workspace.module.css';
+import AnalysisReader, {downloadLabReport,savedLabReport} from './analysis-reader';
+import type {LabAnalysis} from '@/lib/hub/lab-analysis';
 
 type Props={site:FillSite;sites:FillSite[];stages:FillStage[];analyses:FillAnalysis[];deliveries:FillDelivery[];projects:FillProject[]};
 type Tab='Översikt'|'Analysbibliotek'|'Leveranser'|'Etapper'|'Kvartalsrapport';
@@ -46,6 +48,28 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
   catch(e){setMessage(e instanceof Error?e.message:'Åtgärden kunde inte slutföras.');}
   finally{setBusy(false);}
  }
+ async function insertAnalysis(file:FormDataEntryValue|null,values:object){
+  const db=createClient();
+   if(!(file instanceof File)||!file.size||file.size>52428800||await file.slice(0,5).text()!=='%PDF-')throw new Error('Välj en giltig PDF på högst 50 MB.');
+   const id=crypto.randomUUID(),path=site.tenant_id+'/'+site.id+'/'+id+'.pdf';
+   const {error:uploadError}=await db.storage.from('fill-analyses').upload(path,file,{contentType:'application/pdf',upsert:false});
+   if(uploadError)throw new Error('PDF kunde inte laddas upp: '+uploadError.message);
+   const {error}=await db.from('hub_fill_analyses').insert({...baseRow,...values,id,storage_path:path,filename:file.name});
+   if(error){await db.storage.from('fill-analyses').remove([path]);throw new Error('Analysen kunde inte registreras: '+error.message);}
+ }
+ async function saveInterpretedAnalysis(file:File,data:LabAnalysis){
+  if(!data.date) throw new Error('Provdatum kunde inte läsas. Lägg in originalet via Manuell registrering och ange provdatum.');
+  const db=createClient();
+  const {data:existing,error}=await db.from('hub_fill_analyses').select('id').eq('tenant_id',site.tenant_id)
+   .eq('site_id',site.id).eq('report_ref',data.sample).eq('parameters',savedLabReport(data)).limit(1);
+  if(error) throw new Error('Biblioteket kunde inte kontrolleras: '+error.message);
+  if(!existing.length) await insertAnalysis(file,{
+   origin:data.location, sample_date:data.date, report_ref:data.sample, material:data.matrix,
+   lot:data.marked, lab:'Eurofins', accredited:false, sampler:'', method:'',
+   parameters:savedLabReport(data), result:'unreviewed', consultation_ref:'', notes:'',
+  });
+  router.refresh();
+ }
  async function saveAnalysis(fd:FormData){
   const db=createClient();
   const values={project_id:optional(fd,'project_id'),origin:val(fd,'origin'),sample_date:val(fd,'sample_date'),report_ref:val(fd,'report_ref'),material:val(fd,'material'),lot:val(fd,'lot'),lab:val(fd,'lab'),accredited:tick(fd,'accredited'),sampler:val(fd,'sampler'),method:val(fd,'method'),parameters:val(fd,'parameters'),result:val(fd,'result'),consultation_on:optional(fd,'consultation_on'),consultation_ref:val(fd,'consultation_ref'),notes:val(fd,'notes')};
@@ -54,13 +78,7 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
    const {error}=await db.from('hub_fill_analyses').update(values).eq('tenant_id',site.tenant_id).eq('site_id',site.id).eq('id',editAnalysis.id);
    if(error)throw new Error(error.message);
   }else{
-   const file=fd.get('file');
-   if(!(file instanceof File)||!file.size||file.size>52428800||!file.name.toLowerCase().endsWith('.pdf')||await file.slice(0,5).text()!=='%PDF-')throw new Error('Välj en giltig PDF på högst 50 MB.');
-   const id=crypto.randomUUID(),path=site.tenant_id+'/'+site.id+'/'+id+'.pdf';
-   const {error:uploadError}=await db.storage.from('fill-analyses').upload(path,file,{contentType:'application/pdf',upsert:false});
-   if(uploadError)throw new Error('PDF kunde inte laddas upp: '+uploadError.message);
-   const {error}=await db.from('hub_fill_analyses').insert({...baseRow,...values,id,storage_path:path,filename:file.name});
-   if(error){await db.storage.from('fill-analyses').remove([path]);throw new Error('Analysen kunde inte registreras: '+error.message);}
+   await insertAnalysis(fd.get('file'),values);
   }
   setEditAnalysis(null);setAnalysisForm(false);
  }
@@ -108,7 +126,8 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
    </form>
   </section>}
   {tab==='Analysbibliotek'&&<section className="panel">
-   <div className={styles.header}><div><h2>Analysbibliotek</h2><p>Originalrapporter per ursprungsprojekt och massparti. Bedömningen dokumenteras manuellt.</p></div><button type="button" onClick={newAnalysis} disabled={busy}>Ladda upp analys</button></div>
+   <div className={styles.header}><div><h2>Analysbibliotek</h2><p>Originalrapporter och haltklassning per prov.</p></div><button type="button" onClick={newAnalysis} disabled={busy}>Manuell registrering</button></div>
+   <AnalysisReader endpoint={route+'/tolka'} save={saveInterpretedAnalysis}/>
    {analysisForm&&<form key={editAnalysis?.id??'new-analysis'} className={styles.form} onSubmit={e=>void run(e,saveAnalysis,'Analysen sparades i biblioteket.')}>
     {!editAnalysis&&<Field label="Analysrapport (PDF, max 50 MB)" wide><input required name="file" type="file" accept="application/pdf,.pdf"/></Field>}
     <Project projects={projects} value={editAnalysis?.project_id}/><Field label="Ursprung / adress"><input required name="origin" maxLength={500} defaultValue={editAnalysis?.origin}/></Field>
@@ -128,7 +147,7 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
    </form>}
    <div className={styles.filters}><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Sök projekt, provnummer, laboratorium…" aria-label="Sök analyser"/><select aria-label="Filtrera bedömning" value={analysisFilter} onChange={e=>setAnalysisFilter(e.target.value)}><option value="">Alla bedömningar</option><Options items={analysisLabels}/></select><span>{found.length} analyser</span></div>
    <div className={styles.scroll}><table><thead><tr><th>Provdatum / rapport</th><th>Ursprung / projekt</th><th>Material / parti</th><th>Bedömning</th><th>Kopplade lass</th><th>Dokument</th></tr></thead><tbody>
-    {found.map(a=><tr key={a.id}><td>{a.sample_date}<br/>{a.report_ref}</td><td>{a.origin}<br/>{projectLabel(a.project_id)}</td><td>{a.material}<br/>{a.lot}</td><td><span className={styles.pill+' '+(analysisReady(a)?styles.good:a.result==='over_km'?styles.bad:'')}>{analysisLabels[a.result]}</span><br/>{a.consultation_on?'Samråd '+a.consultation_on:'Samråd ej registrerat'}</td><td>{deliveries.filter(d=>d.analysis_id===a.id).length}</td><td><button className="secondary" type="button" onClick={()=>openAnalysis(a)}>Öppna PDF</button> <button type="button" className="secondary" onClick={()=>{setEditAnalysis(a);setAnalysisForm(true);}}>Redigera</button></td></tr>)}
+    {found.map(a=><tr key={a.id}><td>{a.sample_date}<br/>{a.report_ref}</td><td>{a.origin}<br/>{projectLabel(a.project_id)}</td><td>{a.material}<br/>{a.lot}</td><td><span className={styles.pill+' '+(analysisReady(a)?styles.good:a.result==='over_km'?styles.bad:'')}>{analysisLabels[a.result]}</span>{a.parameters.startsWith('Haltklassning: ')&&<><br/><strong>{a.parameters.split('\n')[0]}</strong></>}<br/>{a.consultation_on?'Samråd '+a.consultation_on:'Samråd ej registrerat'}</td><td>{deliveries.filter(d=>d.analysis_id===a.id).length}</td><td><button className="secondary" type="button" onClick={()=>openAnalysis(a)}>Öppna original</button> {a.parameters.startsWith('Haltklassning: ')&&<button type="button" className="secondary" onClick={()=>void downloadLabReport(a.parameters,a.report_ref).catch(()=>setMessage('Rapporten kunde inte hämtas.'))}>Hämta klassning</button>} <button type="button" className="secondary" onClick={()=>{setEditAnalysis(a);setAnalysisForm(true);}}>Redigera</button></td></tr>)}
     {!found.length&&<tr><td colSpan={6}>Inga analyser i urvalet. Ladda upp originalrapporten och koppla den till ursprunget.</td></tr>}
    </tbody></table></div>
   </section>}
