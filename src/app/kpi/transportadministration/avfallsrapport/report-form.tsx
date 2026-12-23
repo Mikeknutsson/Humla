@@ -48,7 +48,8 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
   const [rows,setRows] = useState<InputRow[]>(() => [{...blankRow(),id:1}]);
   const nextId = useRef(2);
   const [busy,setBusy] = useState(false);
-  const [projectNumber,setProjectNumber] = useState('');
+  const [projectQuery,setProjectQuery] = useState('');
+  const [matches,setMatches] = useState<{project_number:string;project_name:string}[]>([]);
   const [searching,setSearching] = useState(false);
   const [project,setProject] = useState<WasteProject>();
   const [lookupError,setLookupError] = useState('');
@@ -65,27 +66,43 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
     setRows(current => [...current,{...blankRow(),date:current.at(-1)?.date ?? '',id}]);
   }
 
-  async function lookup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const number = projectNumber.trim();
-    if (!projectNumberPattern.test(number)) {
-      setLookupError('Ange ett giltigt projektnummer.');
-      return;
-    }
+  function applyProject(data: WasteProject) {
+    const next = {...blankReport(today,profileName),...data.fields};
+    next.author ||= profileName;
+    const items = data.rows.length ? data.rows : [blankRow()];
+    setFields(next);
+    setRows(items.map(row => ({...row,id:nextId.current++})));
+    setProject(data);
+    setEditing(false);
+    setMatches([]);
+    setProjectQuery(data.fields.projectNumber);
+  }
+
+  async function lookup(query: string, selected = false) {
+    const term = query.trim();
+    if (!term) return;
     setSearching(true);
     setLookupError('');
     setMessage(undefined);
+    setMatches([]);
+    setProject(undefined);
+    setEditing(false);
     try {
-      const response = await fetch(`${wasteLookupPath}?${new URLSearchParams({projekt:number})}`,{cache:'no-store'});
-      const data = await response.json() as WasteProject & {error?:string};
-      if (!response.ok) throw new Error(data.error ?? 'Projektet kunde inte hämtas.');
-      const next = {...blankReport(today,profileName),...data.fields};
-      next.author ||= profileName;
-      const items = data.rows.length ? data.rows : [blankRow()];
-      setFields(next);
-      setRows(items.map(row => ({...row,id:nextId.current++})));
-      setProject(data);
-      setEditing(false);
+      if (projectNumberPattern.test(term)) {
+        const response = await fetch(`${wasteLookupPath}?${new URLSearchParams({projekt:term})}`,{cache:'no-store'});
+        const data = await response.json() as WasteProject & {error?:string};
+        if (response.ok) {
+          applyProject(data);
+          return;
+        }
+        if (response.status !== 404 || selected) throw new Error(data.error ?? 'Projektet kunde inte hämtas.');
+      }
+      if (term.length < 2) throw new Error('Ange minst två tecken för att söka på namn.');
+      const response = await fetch(`${wasteLookupPath}?${new URLSearchParams({sok:term})}`,{cache:'no-store'});
+      const data = await response.json() as {matches?:typeof matches;error?:string};
+      if (!response.ok) throw new Error(data.error ?? 'Projektsökningen kunde inte genomföras.');
+      if (!data.matches?.length) throw new Error('Inga matchande projekt hittades.');
+      setMatches(data.matches);
     } catch (error) {
       setLookupError(error instanceof Error ? error.message : 'Projektet kunde inte hämtas.');
     } finally {
@@ -147,19 +164,28 @@ export function WasteReportForm({today,profileName}: {today: string; profileName
         <div className={layout.heading}>
           <div>
             <h2>Hämta avfallsrapport</h2>
-            <p>Ange projektnumret för att hämta projektets avfallsunderlag.</p>
+            <p>Sök på projektnamn eller projektnummer.</p>
           </div>
           <button type="button" className="secondary" disabled={locked} onClick={() => void generate(true)}>
             <Download size={16}/>Hämta tom PDF-mall
           </button>
         </div>
-        <form className={layout.lookup} onSubmit={lookup} aria-busy={searching}>
-          <label>Projektnummer
-            <input required disabled={locked} maxLength={35} value={projectNumber}
-              onChange={event => {setProjectNumber(event.target.value); setLookupError('');}}/>
+        <form className={layout.lookup} onSubmit={(event: FormEvent<HTMLFormElement>) => {event.preventDefault(); void lookup(projectQuery);}} aria-busy={searching}>
+          <label>Projektnamn eller projektnummer
+            <input required disabled={locked} maxLength={110} value={projectQuery}
+              onChange={event => {setProjectQuery(event.target.value); setMatches([]); setLookupError('');}}/>
           </label>
           <button type="submit" className="primary" disabled={locked}><Search size={16}/>{searching ? 'Hämtar projekt…' : 'Hämta avfallsrapport'}</button>
         </form>
+        {!!matches.length && <div className={layout.result}>
+          <h3>Välj projekt</h3>
+          <ul>{matches.map(match => <li key={match.project_number}>
+            <button type="button" className="secondary" disabled={locked} onClick={() => void lookup(match.project_number,true)}>
+              {match.project_number} – {match.project_name}
+            </button>
+          </li>)}</ul>
+          {matches.length === 25 && <p>Visar upp till 25 träffar. Sök mer exakt för att begränsa listan.</p>}
+        </div>}
         {lookupError && <p role="alert" className={layout.error}>{lookupError}</p>}
         {project && <div className={layout.result}>
           <h3>{project.fields.projectNumber} – {project.fields.projectName}</h3>
