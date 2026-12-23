@@ -229,3 +229,125 @@ export async function makeLabReportPdf(report: string, name: string, context: Re
   });
   return pdf.save();
 }
+
+export type ComparisonSample = {
+  ref: string;
+  date: string;
+  material: string;
+  label: string;
+  report: string;
+};
+
+export async function makeComparisonPdf(samples: ComparisonSample[], project: string) {
+  const doc = await PDFDocument.create();
+  doc.setTitle('Sammanställning av analyser' + (project ? ' – ' + project : ''));
+  doc.setAuthor('Elleholms Maskin AB');
+  const normal = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const logo = await doc.embedJpg(reportLogo);
+  const levels = ['MRR', 'KM', 'MKM', 'IFA', 'FA'];
+  const parsed = samples.map(sample => {
+    const lines = sample.report.split(/\r?\n/);
+    const level = lines[0]?.match(/^Haltklassning: (.+)$/)?.[1] ?? 'Granska';
+    const start = lines.indexOf(labColumns.join(' | '));
+    const rows = start < 0 ? [] : lines.slice(start + 1).map(line => line.split(' | '))
+      .filter(cells => cells.length === labColumns.length);
+    if (!rows.length) throw Error('Prov ' + sample.ref + ' saknar jämförbara analysrader.');
+    return { ...sample, level, rows };
+  });
+  const uncertain = parsed.some(sample => !levels.includes(sample.level));
+  const distinctMatrices = new Set(parsed.map(sample => sample.material.trim().toLowerCase()));
+  const highest = levels[Math.max(...parsed.map(sample => levels.indexOf(sample.level)))];
+  const overall = distinctMatrices.size > 1 || uncertain ? 'Granska' : highest ?? 'Granska';
+
+  const width = 841.89;
+  const height = 595.28;
+  const left = 32;
+  const tableWidth = width - 2 * left;
+  const pages: PDFPage[] = [];
+
+  function draw(page: PDFPage, value: string, x: number, y: number, maxWidth: number, size = 8, strong = false, color = charcoal) {
+    const font = strong ? bold : normal;
+    const text = clean(value);
+    const safe = font.widthOfTextAtSize(text, size) <= maxWidth ? text :
+      Array.from(text).reduce((short, char) => font.widthOfTextAtSize(short + char + '...', size) <= maxWidth ? short + char : short, '') + '...';
+    page.drawText(safe, { x, y, size, font, color });
+  }
+
+  for (let offset = 0; offset < parsed.length; offset += 6) {
+    const group = parsed.slice(offset, offset + 6);
+    const compare = new Map<string, { name: string; limits: string[]; results: (ResultRow | undefined)[] }>();
+    group.forEach((sample, index) => {
+      const appearances = new Map<string, number>();
+      for (const row of sample.rows) {
+        const name = row[0];
+        const limits = [row[2], row[3], row[4], row[6]];
+        // Keep distinguishable versions of criteria and repeated laboratory rows separate.
+        const identity = JSON.stringify([name.trim().toLowerCase(), limits]);
+        const occurrence = (appearances.get(identity) ?? 0) + 1;
+        appearances.set(identity, occurrence);
+        const key = identity + ':' + occurrence;
+        const entry = compare.get(key) ?? { name, limits, results: Array<ResultRow | undefined>(group.length).fill(undefined) };
+        entry.results[index] = row;
+        compare.set(key, entry);
+      }
+    });
+    const data = [...compare.values()];
+    const fixed = [175, 43, 43, 43, 49];
+    const sampleWidth = (tableWidth - fixed.reduce((sum, cell) => sum + cell, 0)) / group.length;
+    const columns = [...fixed, ...group.map(() => sampleWidth)];
+
+    for (let rowStart = 0; rowStart < data.length; rowStart += 22) {
+      const page = doc.addPage([width, height]);
+      pages.push(page);
+      page.drawImage(logo, { x: left, y: height - 58, width: 122, height: 32 });
+      page.drawRectangle({ x: left, y: height - 66, width: tableWidth, height: 2, color: gold });
+      draw(page, 'Sammanställning av analyser', left, height - 94, tableWidth - 180, 19, true);
+      draw(page, project || (distinctMatrices.size === 1 ? group[0].material : 'Flera materialtyper'),
+        left, height - 111, tableWidth - 180, 10);
+      page.drawRectangle({ x: width - left - 141, y: height - 111, width: 141, height: 30,
+        color: tierColor(overall) ?? (overall === 'MRR' ? paleGreen : gray) });
+      draw(page, 'Samlad haltklassning  ' + overall, width - left - 134, height - 99, 130, 9, true);
+
+      let y = height - 128;
+      page.drawRectangle({ x: left, y: y - 45, width: tableWidth, height: 45, color: charcoal });
+      let x = left;
+      ['Ämne', 'MRR', 'KM', 'MKM', 'FA'].forEach((label, index) => {
+        draw(page, label, x + 5, y - 26, columns[index] - 10, 8, true, white);
+        x += columns[index];
+      });
+      group.forEach((sample, index) => {
+        draw(page, sample.label || 'Prov ' + (offset + index + 1), x + 5, y - 12, sampleWidth - 10, 8, true, white);
+        draw(page, sample.ref, x + 5, y - 23, sampleWidth - 10, 7.5, false, white);
+        draw(page, [sample.level, sample.date].filter(Boolean).join(' · '), x + 5, y - 35, sampleWidth - 10, 8, true, white);
+        x += sampleWidth;
+      });
+      y -= 45;
+
+      data.slice(rowStart, rowStart + 22).forEach((row, index) => {
+        if (index % 2 === 0) page.drawRectangle({ x: left, y: y - 16, width: tableWidth, height: 16, color: gray });
+        let x = left;
+        [...[row.name, ...row.limits], ...row.results.map(result => result?.[1] ?? '–')].forEach((value, column) => {
+          const result = column >= fixed.length ? row.results[column - fixed.length] : undefined;
+          const emphasis = result ? tierColor(displayedLevel(result)) : undefined;
+          if (emphasis) page.drawRectangle({ x: x + 1, y: y - 15, width: columns[column] - 2, height: 14, color: emphasis });
+          draw(page, value.replace(/(\d)\.(?=\d)/g, '$1,'), x + 5, y - 11, columns[column] - 10, 7.5, !!emphasis);
+          x += columns[column];
+        });
+        y -= 16;
+      });
+
+      const note = overall === 'Granska' ? 'Proverna behöver bedömas separat innan en samlad klassning kan anges.' :
+        'Samlad haltklassning utgår från den högsta klassningen bland valda prov.';
+      draw(page, note, left, 52, tableWidth, 8);
+      draw(page, 'Riktvärden i mg/kg TS. Streck visar att riktvärde eller analysresultat saknas.', left, 40, tableWidth, 8, false, muted);
+    }
+  }
+
+  pages.forEach((page, index) => {
+    page.drawLine({ start: { x: left, y: 30 }, end: { x: width - left, y: 30 }, thickness: 0.5, color: border });
+    draw(page, 'Elleholms Maskin AB', left, 17, 200, 8, false, muted);
+    draw(page, 'Sida ' + (index + 1) + ' av ' + pages.length, width - left - 55, 17, 55, 8, false, muted);
+  });
+  return doc.save();
+}
