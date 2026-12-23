@@ -20,7 +20,7 @@ export async function downloadLabReport(report: string, name: string, original: 
 
 export default function AnalysisReader({ endpoint, save, onImported }: {
   endpoint: string;
-  save: (file: File, data: LabAnalysis) => Promise<void>;
+  save: (file: File, data: LabAnalysis, multi: boolean) => Promise<void>;
   onImported: (data: LabAnalysis, file: File) => void;
 }) {
   const inputId = useId();
@@ -30,10 +30,12 @@ export default function AnalysisReader({ endpoint, save, onImported }: {
   const [analysis, setAnalysis] = useState<LabAnalysis | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [saved, setSaved] = useState(false);
+  const [results, setResults] = useState<{ data: LabAnalysis; file: File; saved: boolean }[]>([]);
+  const [retryFiles, setRetryFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
 
-  async function process(files: File[], retry?: LabAnalysis) {
+  async function process(files: File[]) {
     if (running.current || !files.length) return;
     running.current = true;
     setBusy(true);
@@ -41,40 +43,47 @@ export default function AnalysisReader({ endpoint, save, onImported }: {
     setSaved(false);
     setFile(null);
     setAnalysis(null);
+    setResults([]);
+    setRetryFiles([]);
+    const failures: File[] = [];
+    const parsed: { data: LabAnalysis; file: File; saved: boolean }[] = [];
     const errors: string[] = [];
     let completed = 0;
     try {
       for (const [index, selected] of files.entries()) {
         setProgress('Tolkar ' + (index + 1) + ' av ' + files.length + ' · ' + selected.name);
-        let result = retry;
         try {
-          if (!result) {
-            if (selected.size > 4 * 1024 * 1024) throw new Error('PDF-filen är större än 4 MB.');
-            const body = new FormData();
-            body.set('file', selected);
-            const response = await fetch(endpoint, { method: 'POST', body });
-            if (!response.ok) {
-              const message = await response.json().catch(() => null);
-              throw new Error(message?.error ?? 'Tolkningen kunde inte slutföras.');
-            }
-            result = await response.json() as LabAnalysis;
+          if (selected.size > 4 * 1024 * 1024) throw new Error('PDF-filen är större än 4 MB.');
+          const body = new FormData();
+          body.set('file', selected);
+          const response = await fetch(endpoint, { method: 'POST', body });
+          if (!response.ok) {
+            const message = await response.json().catch(() => null);
+            throw new Error(message?.error ?? 'Tolkningen kunde inte slutföras.');
           }
-          await save(selected, result);
-          onImported(result, selected);
-          completed++;
-          setAnalysis(result);
-          setFile(selected);
-          setSaved(true);
+          const payload = await response.json() as { analyses: LabAnalysis[] };
+          if (!Array.isArray(payload.analyses) || !payload.analyses.length) throw new Error('Ingen analys hittades.');
+          for (const result of payload.analyses) {
+            let success = false;
+            try {
+              await save(selected, result, payload.analyses.length > 1);
+              onImported(result, selected); completed++; success = true;
+            } catch (failure) {
+              errors.push(selected.name + ' · ' + result.marked + ' · ' + (failure instanceof Error ? failure.message : 'Analysen kunde inte sparas.'));
+              if (!failures.includes(selected)) failures.push(selected);
+            }
+            parsed.push({data:result,file:selected,saved:success});
+          }
         } catch (failure) {
           errors.push(selected.name + ' · ' + (failure instanceof Error ? failure.message : 'Analysen kunde inte sparas.'));
-          if (files.length === 1 && result) {
-            setAnalysis(result);
-            setFile(selected);
-          }
+          if (!failures.includes(selected)) failures.push(selected);
         }
       }
+      setResults(parsed);
+      setRetryFiles(failures);
+      if (parsed.length) { setAnalysis(parsed[0].data); setFile(parsed[0].file); setSaved(parsed[0].saved); }
       setError(errors.join('\n'));
-      setProgress(files.length > 1 ? completed + ' av ' + files.length + ' analyser klara.' : '');
+      setProgress(completed + ' prov sparade från ' + files.length + ' PDF-filer.');
     } finally {
       running.current = false;
       setBusy(false);
@@ -95,7 +104,7 @@ export default function AnalysisReader({ endpoint, save, onImported }: {
         border: '2px dashed #64748b', borderColor: active ? '#0284c7' : undefined,
         padding: '1rem', borderRadius: '0.75rem', cursor: busy ? 'wait' : 'pointer' }}>
       <UploadCloud aria-hidden />
-      <strong>Släpp en eller flera Eurofins-PDF:er här</strong>
+      <strong>Släpp en eller flera laboratorierapporter här (Eurofins, TEKOMO)</strong>
       <input id={inputId} type="file" accept="application/pdf,.pdf" multiple disabled={busy} onChange={event => {
         const picked = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';
@@ -103,13 +112,14 @@ export default function AnalysisReader({ endpoint, save, onImported }: {
       }}/>
     </label>
     {progress && <div role="status">{progress}</div>}
-    {error && <div role="alert" style={{ whiteSpace: 'pre-line' }}>{error} {analysis && file && !saved &&
-      <button type="button" className="secondary" onClick={() => void process([file], analysis)}>Försök spara igen</button>}</div>}
+    {error && <div role="alert" style={{ whiteSpace: 'pre-line' }}>{error} {!!retryFiles.length &&
+      <button type="button" className="secondary" disabled={busy} onClick={() => void process(retryFiles)}>Försök igen</button>}</div>}
+    {results.length > 1 && <label>Visa prov <select value={results.findIndex(r=>r.data===analysis)} onChange={event=>{const r=results[Number(event.target.value)];if(r){setAnalysis(r.data);setFile(r.file);setSaved(r.saved);}}}>{results.map((r,i)=><option key={i} value={i}>{r.data.lab} · {r.data.marked || r.data.sample} · {r.saved?'Sparad':'Ej sparad'}</option>)}</select></label>}
     {analysis && <div style={{ display: 'grid', gap: '0.5rem' }}>
       <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
         <strong style={{ background: badge === 'FA' ? '#991b1b' : badge === 'MRR' ? '#166534' : '#1e3a8a',
           color: '#fff', padding: '0.4rem 0.9rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>{badge}</strong>
-        <span>{analysis.matrix} · {analysis.sample}{analysis.date && ' · ' + analysis.date}</span>
+        <span>{analysis.lab} · {analysis.matrix} · {analysis.marked || analysis.sample}{analysis.date && ' · ' + (analysis.dateKind==='arrival'?'Ankomst: ':'') + analysis.date}</span>
         {saved && <span>Sparad i analysbiblioteket</span>}
         <button type="button" className="secondary" disabled={!file} onClick={() => {
           if (file) void downloadLabReport(savedLabReport(analysis), analysis.sample, file, { origin: analysis.location, lot: analysis.marked }).catch(failure => setError(failure instanceof Error ? failure.message : 'Rapporten kunde inte hämtas.'));

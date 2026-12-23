@@ -1,8 +1,8 @@
-import { interpretLabPages, labPageText } from './lab-analysis';
+import { interpretLabSamples, labPageText } from './lab-analysis';
 
 export const maxLabPdfBytes = 4 * 1024 * 1024;
 
-export async function readLabPdf(bytes: Uint8Array) {
+export async function readLabPdfSamples(bytes: Uint8Array) {
   if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') throw new Error('Välj en giltig PDF.');
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: false });
@@ -15,8 +15,16 @@ export async function readLabPdf(bytes: Uint8Array) {
       pages.push({ num, text: labPageText((await page.getTextContent()).items) });
       page.cleanup();
     }
-    return interpretLabPages(pages);
+    return interpretLabSamples(pages);
   } finally {
     await task.destroy();
   }
+}
+
+// The existing email queue stores one sample per attachment. Multi-sample files
+// must be handled through the upload flow until that queue supports multiple records.
+export async function readLabPdf(bytes: Uint8Array) {
+  const samples = await readLabPdfSamples(bytes);
+  if (samples.length !== 1 || samples[0].lab === 'TEKOMO') throw new Error('Använd Analystolkarens filimport för denna rapport.');
+  return samples[0];
 }
