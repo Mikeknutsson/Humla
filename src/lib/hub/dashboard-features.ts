@@ -235,6 +235,14 @@ export const dashboardFeatures = [
     "api": []
   },
   {
+    "id": "overtime",
+    "label": "Övertid",
+    "group": "Verktyg",
+    "base": "transport",
+    "href": "/kpi/transportadministration/overtid",
+    "api": []
+  },
+  {
     "id": "price_bank",
     "label": "Prisbank",
     "group": "Verktyg",

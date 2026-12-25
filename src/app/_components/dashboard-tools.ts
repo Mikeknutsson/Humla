@@ -1,4 +1,4 @@
-import {Calculator, ClipboardCheck, Database, FileSpreadsheet, FileText, PackageCheck, Recycle, Route, Scale, Truck} from 'lucide-react';
+import {Calculator, ClipboardCheck, Clock3, Database, FileSpreadsheet, FileText, PackageCheck, Recycle, Route, Scale, Truck} from 'lucide-react';
 import type {DashboardAccess} from '@/lib/hub/dashboard-navigation';
 import {featureForRequest,featureVisible} from '@/lib/hub/dashboard-features';
 import {settlementsPath} from '@/lib/kpi/settlement-partners';
@@ -7,6 +7,7 @@ import {transportPaths as paths} from '@/lib/kpi/transport-paths';
 export function dashboardToolGroups(access: DashboardAccess) {
   return [
     {label:'Transportledning',icon:Truck,links:[
+      {href:paths.overtime,label:'Övertid',description:'Följ chaufförernas registrerade övertid mot avtalsgränserna.',icon:Clock3,visible:access.transport},
       {href:paths.vehicleCards,label:'Fordonsunderlag',description:'Skapa fordonskort, PDF och Excel med verifierade fordonsuppgifter.',icon:FileText,visible:access.weights},
       {href:paths.weights,label:'Fordonsvikter',description:'Beräkna lastkapacitet för bil och släp på BK1 och BK4.',icon:Scale,visible:access.weights},
       {href:paths.route,label:'Ruttplanerare',description:'Planera körningar och rutter.',icon:Route,visible:access.route},

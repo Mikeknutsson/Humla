@@ -13,7 +13,10 @@ export const vehicleWeightsPath = '/kpi/transportadministration/fordonsvikter';
 
 export const vehicleCardsPath = '/kpi/transportadministration/fordonsunderlag';
 
+export const overtimePath = '/kpi/transportadministration/overtid';
+
 export const transportPaths = {
+  overtime:overtimePath,
   settlement:settlementPath, material:materialPath, tonPrice:tonPricePath, priceBank:materialPriceBankPath,
   delivery:deliveryCheckPath, document:transportDocumentPath, waste:wasteReportPath, projectActivity:projectActivityPath, gravel:gravelReportPath,
   route:routePlanningPath, weights:vehicleWeightsPath, vehicleCards:vehicleCardsPath,
