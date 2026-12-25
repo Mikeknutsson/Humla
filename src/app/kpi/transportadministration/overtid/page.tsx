@@ -5,6 +5,7 @@ import {saveOvertime} from './actions';
 import {overtimeAccess} from './access';
 import styles from './overtime.module.css';
 import {TranspaWeekPanel,type TranspaWeek} from './transpa-week';
+import {TranspaYearPanel,type TranspaYear} from './transpa-year';
 
 export const dynamic='force-dynamic';
 type Rule={agreement:string;year_hours:number;month_hours:number|null;rolling_hours:number|null};
@@ -25,17 +26,20 @@ function status(person:Person,rule:Rule|null){
  return {high,label:'Följ upp underlaget',tone:'neutral'};
 }
 
-export default async function Page({searchParams}:{searchParams:Promise<{until?:string;week?:string;notice?:string;error?:string}>}){
+export default async function Page({searchParams}:{searchParams:Promise<{until?:string;week?:string;year?:string;notice?:string;error?:string}>}){
  const selection=await searchParams;
  const now=stockholmToday();
  const today=`${now.year}-${String(now.month).padStart(2,'0')}-${String(now.day).padStart(2,'0')}`;
  const until=selection.until&&validGravelDate(selection.until)&&selection.until>= '2000-01-01'&&selection.until<=today?selection.until:today;
  const access=await overtimeAccess();
  const week=selection.week&&validGravelDate(selection.week)&&selection.week>='2000-01-03'&&selection.week<=today?selection.week:null;
- const [result,transpa]=access?await Promise.all([
+ const requestedYear=Number(selection.year);
+ const reportingYear=Number.isInteger(requestedYear)&&requestedYear>=2000&&requestedYear<=now.year?requestedYear:now.year;
+ const [result,transpa,annual]=access?await Promise.all([
   access.db.rpc('hub_transport_overtime_report',{t:access.tenant,p_until:until}),
   access.db.rpc('hub_transport_transpa_weekly_hours',{t:access.tenant,p_day:week}),
- ]):[null,null];
+  access.db.rpc('hub_transport_transpa_annual_hours',{t:access.tenant,p_year:reportingYear}),
+ ]):[null,null,null];
  const data=result?.data as {rule:Rule|null;people:Person[]}|null;
  const rule=data?.rule??null;
  const people=(data?.people??[]).map(person=>({person,...status(person,rule)})).sort((a,b)=>b.high-a.high||Number(b.person.active)-Number(a.person.active)||(a.person.name??'').localeCompare(b.person.name??'','sv'));
@@ -46,7 +50,11 @@ export default async function Page({searchParams}:{searchParams:Promise<{until?:
  {!data?<section className="panel"><p>{!access||result?.error?.code==='42501'?'Du saknar behörighet för övertidsuppföljningen.':'Övertidsunderlaget kunde inte hämtas.'}</p></section>:<>
   {selection.notice&&<p role="status">{selection.notice}</p>}
   {selection.error&&<p role="alert">{selection.error}</p>}
-  <TranspaWeekPanel data={transpa?.data as TranspaWeek|null} today={today} until={until}/>
+  <TranspaWeekPanel data={transpa?.data as TranspaWeek|null} today={today} until={until} year={reportingYear}/>
+  <TranspaYearPanel data={annual?.data as TranspaYear|null} year={reportingYear} currentYear={now.year} until={until} week={week}/>
+  <details className={styles.detailSection} open={Boolean(selection.notice||selection.error||selection.until&&selection.until!==today)}>
+   <summary>Registrerad avtalsövertid och avtalsgränser</summary>
+   <div className={styles.content}>
   <section className="panel">
    <div className={styles.heading}>
     <div><h2>Övertid per chaufför</h2><p>{rule?`${rule.agreement} · ${year}`:`Referens för allmän övertid · ${year}`}</p></div>
@@ -101,6 +109,8 @@ export default async function Page({searchParams}:{searchParams:Promise<{until?:
     <label>Tim under 28 dagar<input type="number" name="rolling_hours" min={1} max={672} defaultValue={rule?.rolling_hours??''}/></label><button className="primary">Spara avtalsgränser</button>
    </form>
   </section>
+   </div>
+  </details>
  </>}
  </div></KpiDetailShell>;
 }

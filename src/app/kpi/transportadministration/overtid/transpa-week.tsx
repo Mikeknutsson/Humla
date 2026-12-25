@@ -18,6 +18,7 @@ export type TranspaWeek = {
   through_date: string;
   week_number: number;
   ongoing: boolean;
+  latest_report_date: string | null;
   reference_minutes: number;
   previous_week: string;
   next_week: string | null;
@@ -29,35 +30,39 @@ const firstDate = '2000-01-03';
 const formatHours = new Intl.NumberFormat('sv-SE', {maximumFractionDigits: 2});
 const weekday = new Intl.DateTimeFormat('sv-SE', {weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC'});
 
-function hours(minutes: number) {
+export function hours(minutes: number) {
   return `${formatHours.format(minutes / 60)} tim`;
 }
 
-export function TranspaWeekPanel({data, today, until}: {data: TranspaWeek | null; today: string; until: string}) {
+export function TranspaWeekPanel({data, today, until, year}: {data: TranspaWeek | null; today: string; until: string; year: number}) {
   if (!data) return <section className="panel"><h2>Arbetstid i TransPA</h2><p>Veckans TransPA-underlag kunde inte hämtas.</p></section>;
 
   const reported = data.people.filter(person => person.minutes !== null);
   const above = reported.filter(person => (person.difference_minutes ?? 0) > 0);
   const pending = reported.reduce((sum, person) => sum + person.pending_reports, 0);
-  const weekLink = (date: string) => `?week=${date}&until=${until}#transpa-vecka`;
+  const weekLink = (date: string) => `?week=${date}&until=${until}&year=${year}#transpa-vecka`;
 
   return <section className="panel" id="transpa-vecka">
     <div className={styles.heading}>
       <div>
-        <h2>Arbetstid i TransPA</h2>
-        <p>Vecka {data.week_number} · {data.week_start} till {data.week_end}</p>
+        <h2>{data.ongoing ? 'Denna vecka' : 'Vald vecka'}</h2>
+        <p>TransPA · Vecka {data.week_number} · {data.week_start} till {data.week_end}</p>
       </div>
       <form className={styles.form} action="#transpa-vecka">
         <input type="hidden" name="until" value={until}/>
+        <input type="hidden" name="year" value={year}/>
         <label>Välj datum i veckan<input type="date" name="week" defaultValue={data.week_start} min={firstDate} max={today} required/></label>
         <button className="secondary">Visa vecka</button>
       </form>
     </div>
     <nav className={styles.weeks} aria-label="Bläddra mellan veckor">
       {data.previous_week >= firstDate && <Link href={weekLink(data.previous_week)}>← Föregående vecka</Link>}
-      {data.next_week && <Link href={weekLink(data.next_week)}>Nästa vecka →</Link>}
+      {data.next_week && <>
+        <Link href={weekLink(data.next_week)}>Nästa vecka →</Link>
+        <Link href={`?until=${until}&year=${year}#transpa-vecka`}>Till denna vecka</Link>
+      </>}
     </nav>
-    {data.ongoing && <p className={styles.warning}>Pågående vecka. Visar registrerad tid till och med {data.through_date}.</p>}
+    {data.ongoing && <p className={styles.warning}>Pågående vecka.{data.latest_report_date && ` Senaste registrerade arbetsdag i underlaget är ${data.latest_report_date}.`}</p>}
     <div className={styles.metrics}>
       <div><small>Veckomått</small><strong>{hours(data.reference_minutes)}</strong></div>
       <div><small>Chaufförer med registrerad tid</small><strong>{reported.length} av {data.people.length}</strong></div>
