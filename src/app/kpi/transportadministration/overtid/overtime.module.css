@@ -13,3 +13,5 @@
 .status{padding:3px 7px;border-radius:4px;background:#eef3f8;color:#334155;white-space:nowrap}
 .status[data-tone=red]{background:#fee8e8;color:#8b1919}
 .status[data-tone=amber]{background:#fff0d6;color:#713d07}
+.weeks{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 12px}
+.weeks a{color:inherit;text-decoration:underline;text-underline-offset:3px}
