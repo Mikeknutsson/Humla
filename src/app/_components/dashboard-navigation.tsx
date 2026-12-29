@@ -51,6 +51,7 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
   const shortcuts:Entry[] = [
     {...link(kpi('overview'),'Översikt',LayoutDashboard,access.read,'overview'),overview:true},
     link('/kpi/mina-enheter',access.owner?'Arbetsledarvyer':'Mitt område',Users,access.foreman),
+    link('/kpi/verkstad/arbetsorder/planering','Verkstad & maskin',Wrench,access.read),
   ];
   const groups:Group[] = [
     {label:'Uppföljning',icon:BarChart3,links:[
@@ -126,3 +127,4 @@ export function DashboardNavigation({access,query='',view,costCenter,internalHre
     {groups.map(item=>group(item,item.label==='Uppföljning'&&view==='kpi'))}
   </nav>;
 }
+
