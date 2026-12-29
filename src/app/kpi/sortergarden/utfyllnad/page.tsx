@@ -8,7 +8,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{site?:s
  const access=await yardAccess();
  const params=await searchParams;
  const result=access?await fillWorkspace(access,params.site).catch(()=>null):null;
- return <KpiDetailShell title="Utfyllnad & analysbibliotek" breadcrumb="Humla / Rapporter / Miljö" query="">
+ return <KpiDetailShell title="Utfyllnad" breadcrumb="Humla / Rapporter / Miljö" query="">
  <div className="content">{!access?<section className="panel">Behörighet för miljörapportering krävs.</section>:!result?<section className="panel">Underlaget kunde inte hämtas. Försök igen.</section>:!result.site?<section className="panel">Ingen utfyllnadsplats registrerad.</section>:<Workspace key={result.site.id} {...result} site={result.site}/>}</div>
  </KpiDetailShell>;
 }

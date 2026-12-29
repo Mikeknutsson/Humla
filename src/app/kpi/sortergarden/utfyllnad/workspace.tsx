@@ -1,15 +1,17 @@
 'use client';
 import Link from 'next/link';
-import {useMemo,useState,type FormEvent,type ReactNode} from 'react';
+import {Fragment,useMemo,useState,type FormEvent,type ReactNode} from 'react';
+import {ArrowRight,BookOpen,ClipboardList,FileSpreadsheet,FileCheck2,Layers,Truck} from 'lucide-react';
 import {useRouter} from 'next/navigation';
 import {createClient} from '@/lib/supabase/client';
 import {analysisLabels,analysisReady,dispositionLabels,fillTotals,materialLabels,numberFormat,quarterDates,quarterRows,type FillSite,type FillStage,type FillAnalysis,type FillDelivery,type FillProject} from '@/lib/hub/fill-report';
 import styles from './workspace.module.css';
 
-type Props={site:FillSite;sites:FillSite[];stages:FillStage[];analyses:FillAnalysis[];deliveries:FillDelivery[];projects:FillProject[]};
-type Tab='Översikt'|'Analysbibliotek'|'Leveranser'|'Etapper'|'Kvartalsrapport';
+type Props={site:FillSite;sites:FillSite[];stages:FillStage[];analyses:FillAnalysis[];deliveries:FillDelivery[];projects:FillProject[];mode?:'fill'|'analysis'};
+type Tab='Översikt'|'Analysbibliotek'|'Leveranser'|'Etapper'|'Kvartalsrapport'|'Beslut & villkor';
 const route='/kpi/sortergarden/utfyllnad';
-const tabs:Tab[]=['Översikt','Analysbibliotek','Leveranser','Etapper','Kvartalsrapport'];
+const libraryRoute=route+'/analysbibliotek';
+const tabs:Tab[]=['Översikt','Leveranser','Etapper','Kvartalsrapport','Beslut & villkor'];
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const val=(fd:FormData,key:string)=>String(fd.get(key)??'').trim();
 const optional=(fd:FormData,key:string)=>val(fd,key)||null;
@@ -22,11 +24,12 @@ function Project({projects,value}:{projects:FillProject[];value?:string|null}){r
 function Options({items}:{items:Record<string,string>}){return <>{Object.entries(items).map(([v,label])=><option key={v} value={v}>{label}</option>)}</>}
 function Stat({label,value,detail}:{label:string;value:string;detail?:string}){return <div className={styles.stat}><small>{label}</small><strong>{value}</strong>{detail&&<small>{detail}</small>}</div>}
 
-export default function Workspace({site,sites,stages,analyses,deliveries,projects}:Props){
+export default function Workspace({site,sites,stages,analyses,deliveries,projects,mode='fill'}:Props){
  const router=useRouter();
- const [tab,setTab]=useState<Tab>('Översikt');
+ const [tab,setTab]=useState<Tab>(mode==='analysis'?'Analysbibliotek':'Översikt');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
- const [search,setSearch]=useState(''),[analysisFilter,setAnalysisFilter]=useState('');
+ const [search,setSearch]=useState(''),[analysisFilter,setAnalysisFilter]=useState(''),[projectFilter,setProjectFilter]=useState('');
+ const [deliverySearch,setDeliverySearch]=useState(''),[deliveryFilter,setDeliveryFilter]=useState('');
  const [editAnalysis,setEditAnalysis]=useState<FillAnalysis|null>(null),[editDelivery,setEditDelivery]=useState<FillDelivery|null>(null),[editStage,setEditStage]=useState<FillStage|null>(null);
  const [analysisForm,setAnalysisForm]=useState(false),[deliveryForm,setDeliveryForm]=useState(false),[stageForm,setStageForm]=useState(false);
  const [year,setYear]=useState(Number(today().slice(0,4))),[quarter,setQuarter]=useState(Math.ceil(Number(today().slice(5,7))/3));
@@ -38,7 +41,10 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
  const projectLabel=(id:string|null)=>projects.find(p=>p.id===id)?.label??'';
  const scoped=useMemo(()=>quarterRows(deliveries,year,quarter),[deliveries,year,quarter]);
  const period=quarterDates(year,quarter),quarterTotal=fillTotals(scoped);
- const found=analyses.filter(a=>(!analysisFilter||a.result===analysisFilter)&&[a.origin,a.report_ref,a.filename,a.lot,a.lab,projectLabel(a.project_id)].join(' ').toLocaleLowerCase('sv-SE').includes(search.toLocaleLowerCase('sv-SE'))).sort((a,b)=>b.sample_date.localeCompare(a.sample_date));
+ const found=analyses.filter(a=>(!projectFilter||(projectFilter==='unlinked'?!a.project_id:a.project_id===projectFilter))&&(!analysisFilter||a.result===analysisFilter)&&[a.origin,a.report_ref,a.filename,a.lot,a.lab,projectLabel(a.project_id)].join(' ').toLocaleLowerCase('sv-SE').includes(search.toLocaleLowerCase('sv-SE'))).sort((a,b)=>b.sample_date.localeCompare(a.sample_date));
+ const analysisGroups=Array.from(found.reduce((groups,a)=>{const key=a.project_id??'origin:'+a.origin;const group=groups.get(key)??{label:projectLabel(a.project_id)||a.origin||'Ej kopplat till projekt',rows:[] as FillAnalysis[]};group.rows.push(a);groups.set(key,group);return groups;},new Map<string,{label:string;rows:FillAnalysis[]}>()).entries()).sort(([,a],[,b])=>a.label.localeCompare(b.label,'sv',{numeric:true}));
+ const analysisProjectOptions=projects.filter(p=>analyses.some(a=>a.project_id===p.id));
+ const readyCount=analyses.filter(analysisReady).length;
  const baseRow={tenant_id:site.tenant_id,site_id:site.id};
  async function run(event:FormEvent<HTMLFormElement>,action:(fd:FormData)=>Promise<void>,success:string){
   event.preventDefault();if(busy)return;setBusy(true);setMessage('');
@@ -85,16 +91,34 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
  function openAnalysis(a:FillAnalysis){window.open(route+'/analys/'+a.id,'_blank','noopener,noreferrer');}
  function newAnalysis(){setEditAnalysis(null);setAnalysisForm(true);}
  function changeTab(next:Tab){setTab(next);setMessage('');setPage(0);}
- const filteredDeliveries=deliveries.slice().sort((a,b)=>b.delivered_on.localeCompare(a.delivered_on));
+ const filteredDeliveries=deliveries.filter(d=>(!deliveryFilter||d.disposition===deliveryFilter)&&[d.delivered_on,d.source_ref,d.origin,projectLabel(d.project_id),materialLabels[d.material]].join(' ').toLocaleLowerCase('sv-SE').includes(deliverySearch.toLocaleLowerCase('sv-SE'))).sort((a,b)=>b.delivered_on.localeCompare(a.delivered_on));
  return <>
-  <section className="panel"><div className={styles.header}><div><h2>{site.name}</h2><p>Ärende {site.case_number} · Giltigt till {site.valid_until}</p></div><Link className="secondary" href="/kpi/sortergarden/arsrapport">Miljörapport Sortergården</Link></div>
-  {sites.length>1&&<select aria-label="Utfyllnadsplats" value={site.id} onChange={e=>router.push(route+'?site='+e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>}
-  <div className={styles.stats}><Stat label="Beslutad maxvolym" value={fmt(site.volume_limit_m3)+' m³'}/><Stat label="Registrerat utfyllt" value={fmt(totals.placed)+' m³'}/><Stat label="Återstående" value={remaining===null?'Ej verifierat':fmt(remaining)+' m³'}/><Stat label="Analysrapporter" value={String(analyses.length)} detail={analyses.filter(analysisReady).length+' med dokumenterat samråd'}/></div>
-  {(!site.start_confirmed_on||remaining===null)&&<div className={styles.warning}>Startdatum och/eller volymbas saknar bekräftelse. Registrera gärna historiska underlag, men anta inte att nya massor får läggas ut.</div>}
+  <section className={styles.siteHeader}>
+   <div className={styles.header}><div><h2>{site.name}</h2><p>Ärende {site.case_number} · Giltigt till {site.valid_until}</p></div>
+    <div className={styles.headerActions}>
+      <Link className="secondary" href={(mode==='analysis'?route:libraryRoute)+'?site='+site.id}>{mode==='analysis'?'Till utfyllnad':'Analysbibliotek'}<ArrowRight size={16}/></Link>
+      {sites.length>1&&<select aria-label="Utfyllnadsplats" value={site.id} onChange={e=>router.push((mode==='analysis'?libraryRoute:route)+'?site='+e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+    </div>
+   </div>
+   {mode==='fill'&&<>
+    <div className={styles.stats}><Stat label="Beslutad maxvolym" value={fmt(site.volume_limit_m3)+' m³'}/><Stat label="Registrerat utfyllt" value={fmt(totals.placed)+' m³'}/><Stat label="Återstående" value={remaining===null?'Ej verifierat':fmt(remaining)+' m³'}/><Stat label="Mottaget" value={fmt(totals.tonnes)+' ton'}/></div>
+    {(!site.start_confirmed_on||remaining===null)&&<div className={styles.warning}>Startdatum och/eller volymbas saknar bekräftelse. Registrera gärna historiska underlag, men anta inte att nya massor får läggas ut. <button className={styles.inlineAction} type="button" onClick={()=>changeTab('Beslut & villkor')}>Öppna beslut & villkor <ArrowRight size={14}/></button></div>}
+   </>}
   </section>
-  <div className={styles.tabs}>{tabs.map(t=><button key={t} type="button" className={styles.tab+' '+(t===tab?styles.active:'')} onClick={()=>changeTab(t)}>{t}</button>)}</div>
+  {mode==='fill'&&<nav aria-label="Utfyllnadens avsnitt" className={styles.tabs}>{tabs.map(t=><button key={t} type="button" aria-current={t===tab?'page':undefined} className={styles.tab+' '+(t===tab?styles.active:'')} onClick={()=>changeTab(t)}>{t}</button>)}</nav>}
   {message&&<p role="status" className={styles.message}>{message}</p>}
   {tab==='Översikt'&&<section className="panel">
+    <h2>Att följa upp</h2>
+    <div className={styles.taskGrid}>
+      <button type="button" className={styles.task} onClick={()=>changeTab('Leveranser')}><Truck size={24}/><div><strong>Leveranser</strong><span>{deliveries.length} registrerade · {totals.unverified} ej verifierade</span></div><ArrowRight size={18}/></button>
+      <Link href={libraryRoute+'?site='+site.id} className={styles.task}><BookOpen size={24}/><div><strong>Analysbibliotek</strong><span>{analyses.length} analyser · {readyCount} med dokumenterat samråd</span></div><ArrowRight size={18}/></Link>
+      <button type="button" className={styles.task} onClick={()=>changeTab('Etapper')}><Layers size={24}/><div><strong>Etapper</strong><span>{stages.filter(s=>!s.completed_on).length} pågående · {stages.length} totalt</span></div><ArrowRight size={18}/></button>
+      <button type="button" className={styles.task} onClick={()=>changeTab('Kvartalsrapport')}><FileSpreadsheet size={24}/><div><strong>Kvartalsrapport</strong><span>Q{quarter} {year} · {scoped.length} registrerade lass</span></div><ArrowRight size={18}/></button>
+      <button type="button" className={styles.task} onClick={()=>changeTab('Beslut & villkor')}><FileCheck2 size={24}/><div><strong>Beslut & villkor</strong><span>{site.start_confirmed_on?'Startbekräftelse registrerad':'Startbekräftelse saknas'}</span></div><ArrowRight size={18}/></button>
+    </div>
+    <div className={styles.attention}><ClipboardList size={20}/><span>{totals.missingVolume} lass saknar volym · {totals.missingAnalysis} saknar analyskoppling (inte nödvändigtvis provtagningsplikt) · {totals.held} stoppade · {totals.rejected} avvisade</span></div>
+  </section>}
+  {tab==='Beslut & villkor'&&<section className="panel">
    <h2>Beslut och driftvillkor</h2><p>{site.routine}</p>
    <details className={styles.details}><summary>Samtliga försiktighetsmått</summary><ol>{site.conditions.map(c=><li key={c.number}>{c.text}</li>)}</ol></details>
    <h2>Bekräftelser från Miljöförbundet</h2>
@@ -108,7 +132,8 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
    </form>
   </section>}
   {tab==='Analysbibliotek'&&<section className="panel">
-   <div className={styles.header}><div><h2>Analysbibliotek</h2><p>Originalrapporter per ursprungsprojekt och massparti. Bedömningen dokumenteras manuellt.</p></div><button type="button" onClick={newAnalysis} disabled={busy}>Ladda upp analys</button></div>
+   <div className={styles.header}><h2>Analysrapporter</h2><button type="button" onClick={newAnalysis} disabled={busy}>Ladda upp analys</button></div>
+   <div className={styles.stats}><Stat label="Totalt" value={String(analyses.length)}/><Stat label="Ej bedömda" value={String(analyses.filter(a=>a.result==='unreviewed').length)}/><Stat label="Över KM" value={String(analyses.filter(a=>a.result==='over_km').length)}/><Stat label="Dokumenterat samråd" value={String(readyCount)}/></div>
    {analysisForm&&<form key={editAnalysis?.id??'new-analysis'} className={styles.form} onSubmit={e=>void run(e,saveAnalysis,'Analysen sparades i biblioteket.')}>
     {!editAnalysis&&<Field label="Analysrapport (PDF, max 50 MB)" wide><input required name="file" type="file" accept="application/pdf,.pdf"/></Field>}
     <Project projects={projects} value={editAnalysis?.project_id}/><Field label="Ursprung / adress"><input required name="origin" maxLength={500} defaultValue={editAnalysis?.origin}/></Field>
@@ -126,9 +151,9 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
     <Field label="Bedömningsanteckning" wide><textarea name="notes" defaultValue={editAnalysis?.notes}/></Field>
     <div className={styles.actions}><button disabled={busy}>Spara analys</button><button type="button" className="secondary" onClick={()=>setAnalysisForm(false)} disabled={busy}>Avbryt</button></div>
    </form>}
-   <div className={styles.filters}><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Sök projekt, provnummer, laboratorium…" aria-label="Sök analyser"/><select aria-label="Filtrera bedömning" value={analysisFilter} onChange={e=>setAnalysisFilter(e.target.value)}><option value="">Alla bedömningar</option><Options items={analysisLabels}/></select><span>{found.length} analyser</span></div>
+   <div className={styles.filters}><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Sök projekt, provnummer, laboratorium…" aria-label="Sök analyser"/><select aria-label="Filtrera bedömning" value={analysisFilter} onChange={e=>setAnalysisFilter(e.target.value)}><option value="">Alla bedömningar</option><Options items={analysisLabels}/></select><select aria-label="Filtrera ursprungsprojekt" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="">Alla projekt</option><option value="unlinked">Ej kopplat till projekt</option>{analysisProjectOptions.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select><span>{found.length} analyser</span></div>
    <div className={styles.scroll}><table><thead><tr><th>Provdatum / rapport</th><th>Ursprung / projekt</th><th>Material / parti</th><th>Bedömning</th><th>Kopplade lass</th><th>Dokument</th></tr></thead><tbody>
-    {found.map(a=><tr key={a.id}><td>{a.sample_date}<br/>{a.report_ref}</td><td>{a.origin}<br/>{projectLabel(a.project_id)}</td><td>{a.material}<br/>{a.lot}</td><td><span className={styles.pill+' '+(analysisReady(a)?styles.good:a.result==='over_km'?styles.bad:'')}>{analysisLabels[a.result]}</span><br/>{a.consultation_on?'Samråd '+a.consultation_on:'Samråd ej registrerat'}</td><td>{deliveries.filter(d=>d.analysis_id===a.id).length}</td><td><button className="secondary" type="button" onClick={()=>openAnalysis(a)}>Öppna PDF</button> <button type="button" className="secondary" onClick={()=>{setEditAnalysis(a);setAnalysisForm(true);}}>Redigera</button></td></tr>)}
+    {analysisGroups.map(([key,group])=><Fragment key={key}><tr className={styles.groupRow}><th colSpan={6}>{group.label}<span>{group.rows.length} analyser</span></th></tr>{group.rows.map(a=><tr key={a.id}><td>{a.sample_date}<br/>{a.report_ref}</td><td>{a.origin}<br/>{projectLabel(a.project_id)}</td><td>{a.material}<br/>{a.lot}</td><td><span className={styles.pill+' '+(analysisReady(a)?styles.good:a.result==='over_km'?styles.bad:'')}>{analysisLabels[a.result]}</span><br/>{a.consultation_on?'Samråd '+a.consultation_on:'Samråd ej registrerat'}</td><td>{deliveries.filter(d=>d.analysis_id===a.id).length}</td><td><button className="secondary" type="button" onClick={()=>openAnalysis(a)}>Öppna PDF</button> <button type="button" className="secondary" onClick={()=>{setEditAnalysis(a);setAnalysisForm(true);}}>Redigera</button></td></tr>)}</Fragment>)}
     {!found.length&&<tr><td colSpan={6}>Inga analyser i urvalet. Ladda upp originalrapporten och koppla den till ursprunget.</td></tr>}
    </tbody></table></div>
   </section>}
@@ -151,8 +176,9 @@ export default function Workspace({site,sites,stages,analyses,deliveries,project
     <div className={styles.actions}><button disabled={busy}>Spara lass</button><button type="button" className="secondary" onClick={()=>setDeliveryForm(false)}>Avbryt</button></div>
    </form>}
    <div className={styles.stats}><Stat label="Registrerade lass" value={String(deliveries.length)}/><Stat label="Historisk / ej verifierad" value={String(totals.unverified)}/><Stat label="Utan volym" value={String(totals.missingVolume)}/><Stat label="Utan analyskoppling" value={String(totals.missingAnalysis)} detail="Ej automatiskt provtagningskrav"/></div>
-   <div className={styles.scroll}><table><thead><tr><th>Datum / referens</th><th>Ursprung</th><th>Material</th><th>Ton</th><th>m³</th><th>Analys / etapp</th><th>Status</th></tr></thead><tbody>{filteredDeliveries.slice(page*40,(page+1)*40).map(d=><tr key={d.id}><td>{d.delivered_on}<br/>{d.source_ref}</td><td>{d.origin}<br/>{projectLabel(d.project_id)}</td><td>{materialLabels[d.material]}</td><td>{fmt(d.tonnes)}</td><td>{fmt(d.volume_m3)}</td><td>{analyses.find(a=>a.id===d.analysis_id)?.report_ref??'—'}<br/>{stages.find(s=>s.id===d.stage_id)?.name??'—'}</td><td>{dispositionLabels[d.disposition]}<br/><button type="button" className="secondary" onClick={()=>{setEditDelivery(d);setDeliveryForm(true)}}>Redigera</button></td></tr>)}{!deliveries.length&&<tr><td colSpan={7}>Inga lass registrerade. Historiska körningar behöver verifieras innan de kopplas till platsen.</td></tr>}</tbody></table></div>
-   <div className={styles.actions}><button disabled={page===0} className="secondary" onClick={()=>setPage(p=>p-1)}>Föregående</button><span>{deliveries.length?page*40+1:0}–{Math.min((page+1)*40,deliveries.length)} av {deliveries.length}</span><button disabled={(page+1)*40>=deliveries.length} className="secondary" onClick={()=>setPage(p=>p+1)}>Nästa</button></div>
+   <div className={styles.filters}><input aria-label="Sök leveranser" placeholder="Sök ursprung, projekt, datum eller order…" value={deliverySearch} onChange={e=>{setDeliverySearch(e.target.value);setPage(0)}}/><select aria-label="Filtrera leveransstatus" value={deliveryFilter} onChange={e=>{setDeliveryFilter(e.target.value);setPage(0)}}><option value="">Alla leveranser</option><Options items={dispositionLabels}/></select><span>{filteredDeliveries.length} lass</span></div>
+   <div className={styles.scroll}><table><thead><tr><th>Datum / referens</th><th>Ursprung</th><th>Material</th><th>Ton</th><th>m³</th><th>Analys / etapp</th><th>Status</th></tr></thead><tbody>{filteredDeliveries.slice(page*40,(page+1)*40).map(d=><tr key={d.id}><td>{d.delivered_on}<br/>{d.source_ref}</td><td>{d.origin}<br/>{projectLabel(d.project_id)}</td><td>{materialLabels[d.material]}</td><td>{fmt(d.tonnes)}</td><td>{fmt(d.volume_m3)}</td><td>{analyses.find(a=>a.id===d.analysis_id)?.report_ref??'—'}<br/>{stages.find(s=>s.id===d.stage_id)?.name??'—'}</td><td>{dispositionLabels[d.disposition]}<br/><button type="button" className="secondary" onClick={()=>{setEditDelivery(d);setDeliveryForm(true)}}>Redigera</button></td></tr>)}{!filteredDeliveries.length&&<tr><td colSpan={7}>{deliveries.length?'Inga lass matchar urvalet.':'Inga lass registrerade. Historiska körningar behöver verifieras innan de kopplas till platsen.'}</td></tr>}</tbody></table></div>
+   <div className={styles.actions}><button disabled={page===0} className="secondary" onClick={()=>setPage(p=>p-1)}>Föregående</button><span>{filteredDeliveries.length?page*40+1:0}–{Math.min((page+1)*40,filteredDeliveries.length)} av {filteredDeliveries.length}</span><button disabled={(page+1)*40>=filteredDeliveries.length} className="secondary" onClick={()=>setPage(p=>p+1)}>Nästa</button></div>
   </section>}
   {tab==='Etapper'&&<section className="panel">
    <div className={styles.header}><h2>Etappindelning</h2><button onClick={()=>{setEditStage(null);setStageForm(true)}}>Registrera etapp</button></div>
