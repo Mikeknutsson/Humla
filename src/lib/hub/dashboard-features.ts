@@ -34,7 +34,8 @@ export const basePermissions = [
     "code": "ton_price.use",
     "label": "Tonpriskalkyl",
     "description": "Ger tillgång till kalkyl och egna offerter."
-  }
+  },
+  {"code":"workshop.workspace.manage","label":"Verkstad & maskin – arbetsyta","description":"Skapa och hantera verkstadsärenden samt läsa objektkort. Ingen extra ekonomibehörighet."}
 ] as const;
 export const dashboardFeatures = [
   {
@@ -118,6 +119,14 @@ export const dashboardFeatures = [
     "group": "Uppföljning",
     "base": "read",
     "href": "/kpi/verkstad/arbetsorder",
+    "api": []
+  },
+  {
+    "id": "workshop_workspace",
+    "label": "Verkstad & maskin",
+    "group": "Uppföljning",
+    "base": "workshopOps",
+    "href": "/kpi/verkstad/arbetsorder/planering",
     "api": []
   },
   {
@@ -370,7 +379,7 @@ export const featureCode = (id:FeatureId):FeatureCode => `dashboard.feature.${id
 export type FeatureBases = Record<typeof dashboardFeatures[number]['base'],boolean>;
 export function basesFor(role:string,permissions:Partial<Record<BaseCode,boolean>>,explicit:Partial<Record<BaseCode,boolean>> = {}):FeatureBases {
   const manage=!!permissions['kpi.manage'], transport=!!permissions['transport.workspace.manage'], documents=!!permissions['transport.documents.use'];
-  return {read:!!permissions['kpi.read'],manage,fleet:!!permissions['fleet.read'],transport:manage||transport,documents:manage||documents,waste:manage||(transport&&documents),weights:manage||(explicit['vehicle_weights.use']??(!!permissions['vehicle_weights.use']||transport)),tonPrice:!!permissions['ton_price.use']||transport||(manage&&!!permissions['kpi.read']),route:['owner','supervisor','transport_admin'].includes(role),foreman:['owner','supervisor'].includes(role)};
+  return {workshopOps:!!permissions['workshop.workspace.manage'],read:!!permissions['kpi.read'],manage,fleet:!!permissions['fleet.read'],transport:manage||transport,documents:manage||documents,waste:manage||(transport&&documents),weights:manage||(explicit['vehicle_weights.use']??(!!permissions['vehicle_weights.use']||transport)),tonPrice:!!permissions['ton_price.use']||transport||(manage&&!!permissions['kpi.read']),route:['owner','supervisor','transport_admin'].includes(role),foreman:['owner','supervisor'].includes(role)};
 }
 
 /** Explain effective access separately from the directly stored Hub permission. */
@@ -378,7 +387,7 @@ export function basePermissionState(code:BaseCode,permissions:Partial<Record<Bas
   const bases=basesFor('',permissions,explicit);
   const links:Record<BaseCode,keyof FeatureBases>={
     'kpi.read':'read','kpi.manage':'manage','fleet.read':'fleet','transport.workspace.manage':'transport',
-    'transport.documents.use':'documents','vehicle_weights.use':'weights','ton_price.use':'tonPrice',
+    'transport.documents.use':'documents','vehicle_weights.use':'weights','ton_price.use':'tonPrice','workshop.workspace.manage':'workshopOps',
   };
   const effective=bases[links[code]];
   const direct=!!permissions[code];
@@ -393,7 +402,7 @@ export function basePermissionState(code:BaseCode,permissions:Partial<Record<Bas
   return {effective,direct,inherited,canDenyInheritance,individuallySet:Object.hasOwn(explicit,code)};
 }
 export const featureRequirements:Record<keyof FeatureBases,string>={
-  read:'Ekonomi och KPI – läsa',manage:'KPI-administration – ändra',fleet:'Fordonsdata – läsa',
+  workshopOps:'Verkstad & maskin – arbetsyta',read:'Ekonomi och KPI – läsa',manage:'KPI-administration – ändra',fleet:'Fordonsdata – läsa',
   transport:'Transportadministration',documents:'Transportdokument',weights:'Fordonsvikter',
   tonPrice:'Tonpriskalkyl',waste:'Transportadministration + Transportdokument (eller KPI-administration)',
   route:'Profil: arbetsledare eller transportadministration',foreman:'Profil: arbetsledare',
@@ -423,3 +432,4 @@ export function featureVisible(access:FeatureBases & {deniedFeatures?:readonly s
   const feature=dashboardFeatures.find(f=>f.id===id);
   return !!feature&&access[feature.base]&&!access.deniedFeatures?.includes(id);
 }
+

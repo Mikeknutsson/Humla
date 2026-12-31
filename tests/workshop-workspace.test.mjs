@@ -22,10 +22,21 @@ test('search combines order, unit and work text',()=>{
  assert.equal(matchesWorkshopSearch(row(),'ald61d däck'),false);
 });
 import {featureForRequest,featureVisible,basesFor} from '../src/lib/hub/dashboard-features.ts';
-test('the operational board inherits work order permissions and explicit denials',()=>{
+test('the operational board uses dedicated permission independently of KPI',()=>{
  const feature=featureForRequest('/kpi/verkstad/arbetsorder/planering',new URLSearchParams());
- assert.equal(feature,'workorders');
- assert.equal(featureVisible(basesFor('supervisor',{'kpi.read':true}),feature),true);
- assert.equal(featureVisible({...basesFor('supervisor',{'kpi.read':true}),deniedFeatures:['workorders']},feature),false);
+ assert.equal(feature,'workshop_workspace');
+ assert.equal(featureVisible(basesFor('supervisor',{'kpi.read':true}),feature),false);
+ assert.equal(featureVisible(basesFor('supervisor',{'workshop.workspace.manage':true}),feature),true);
+ assert.equal(featureVisible({...basesFor('supervisor',{'workshop.workspace.manage':true}),deniedFeatures:['workshop_workspace']},feature),false);
  assert.equal(featureVisible(basesFor('transport_admin',{'fleet.read':true}),feature),false);
+});
+import {isClosed,isLate,compareCases,matchesText} from '../src/lib/hub/workshop-workspace.ts';
+test('operational status and priority sorting is independent from imported plan dates',()=>{
+ const critical={priority:'critical',status:'new',due_on:'2027-01-02',updated_at:'2026-12-31',order_id:'b'};
+ const normal={priority:'normal',status:'planned',due_on:'2026-12-30',updated_at:'2026-12-31',order_id:'a'};
+ assert.equal(compareCases(critical,normal)<0,true);
+ assert.equal(isLate(normal,'2026-12-31'),true);
+ assert.equal(isLate({...normal,status:'done'},'2026-12-31'),false);
+ assert.equal(isClosed('cancelled'),true);
+ assert.equal(matchesText(['ALD61D','Hydraulslang','H-125'],'ald61d hydraul'),true);
 });
