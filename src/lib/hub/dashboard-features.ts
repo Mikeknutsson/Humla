@@ -124,9 +124,9 @@ export const dashboardFeatures = [
   {
     "id": "workshop_workspace",
     "label": "Verkstad & maskin",
-    "group": "Uppföljning",
+    "group": "Moduler",
     "base": "workshopOps",
-    "href": "/kpi/verkstad/arbetsorder/planering",
+    "href": "/verkstad",
     "api": []
   },
   {
@@ -409,6 +409,7 @@ export const featureRequirements:Record<keyof FeatureBases,string>={
 };
 
 export function featureForRequest(path:string,query:URLSearchParams):FeatureId|undefined {
+  if(path==='/kpi/verkstad/arbetsorder/planering')return 'workshop_workspace';
   if(path==='/kpi'){
     const view=query.get('view');
     switch(view){

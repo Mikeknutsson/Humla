@@ -25,6 +25,7 @@ import {featureForRequest,featureVisible,basesFor} from '../src/lib/hub/dashboar
 test('the operational board uses dedicated permission independently of KPI',()=>{
  const feature=featureForRequest('/kpi/verkstad/arbetsorder/planering',new URLSearchParams());
  assert.equal(feature,'workshop_workspace');
+ assert.equal(featureForRequest('/verkstad',new URLSearchParams()),feature);
  assert.equal(featureVisible(basesFor('supervisor',{'kpi.read':true}),feature),false);
  assert.equal(featureVisible(basesFor('supervisor',{'workshop.workspace.manage':true}),feature),true);
  assert.equal(featureVisible({...basesFor('supervisor',{'workshop.workspace.manage':true}),deniedFeatures:['workshop_workspace']},feature),false);

@@ -137,3 +137,22 @@
 .adopt p{margin:0;font-size:13px}
 @media(max-width:1100px){.listGrid,.assetGrid,.assetFacts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.tabs button{padding:9px 10px;font-size:12px}.listGrid,.assetGrid{grid-template-columns:1fr}.importNotice{flex-wrap:wrap}.importNotice>div{min-width:160px}.drawer{width:100vw}.drawer>header{padding:15px}.editor,.timeline{padding:15px}.toolbar>select{width:100%}.assetFacts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.moduleTabs{display:flex;gap:7px;flex-wrap:wrap;border-bottom:1px solid #dfe5e6;padding-bottom:10px;margin-bottom:12px}
+.moduleTabs a,.moduleTabs button{display:inline-flex;align-items:center;gap:7px;border:1px solid transparent;background:transparent;color:#52666e;padding:10px 15px;border-radius:8px;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer}
+.moduleTabs .moduleActive{background:#e5efeb;color:#1e4440;border-color:#acc8be}
+.maintenanceRows{display:grid;gap:6px;max-height:620px;overflow:auto}
+.maintenanceRow{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(100px,1fr) minmax(90px,1fr);align-items:center;gap:12px;padding:12px;border:1px solid #e1e7e7;background:#fff;color:#24363d;border-radius:9px;text-align:left;font:inherit;width:100%}
+button.maintenanceRow{cursor:pointer}
+.maintenanceRow[data-selected=true]{border-color:#448577;background:#f0f8f4}
+.maintenanceRow strong,.maintenanceRow small{display:block;overflow-wrap:anywhere}
+.maintenanceRow small{color:#65777b;font-size:12px;margin-top:3px}
+.planStatus{font-size:12px;font-weight:700;padding:5px 8px;border-radius:6px;background:#edf2f2;justify-self:start}
+.planStatus[data-state=due]{background:#fbe7e3;color:#9c3122}.planStatus[data-state=soon]{background:#fff0d6;color:#805000}.planStatus[data-state=unknown]{background:#ece9f4;color:#665388}.planStatus[data-state=scheduled]{background:#e4f2e9;color:#287351}
+.maintenanceForm{display:grid;gap:13px;background:#fff;color:#24363d;padding:18px;border:1px solid #c9d8d5;border-radius:12px}
+.maintenanceForm h3{margin:0}.maintenanceForm label{display:grid;gap:5px;font-size:13px;font-weight:650}.maintenanceForm input,.maintenanceForm select,.maintenanceForm textarea{width:100%;min-width:0;padding:10px;border:1px solid #cbd9d9;border-radius:7px;background:#fff;color:#24363d;font:inherit}
+.formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.fullField{grid-column:1/-1}
+.formButtons{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
+.formButtons button,.maintenanceRow button,.toolbar button{border:1px solid #b9cdca;border-radius:8px;padding:9px 13px;background:#fff;color:#244842;font-weight:700;cursor:pointer}
+.formButtons button.primary{background:#1e4440;color:#fff}.maintenanceForm button:disabled{opacity:.55}
+.help{font-size:13px;color:#627078;margin:6px 0 12px}.formError{font-size:13px;color:#a33022;background:#fbe7e3;padding:10px;border-radius:7px}.historyRow{font-size:12px;color:#627078;border-top:1px solid #e4e9e9;padding-top:8px}
+@media(max-width:680px){.maintenanceRow{grid-template-columns:1fr 1fr}.maintenanceRow>span:first-child{grid-column:1/-1}.formgrid{grid-template-columns:1fr}.moduleTabs a,.moduleTabs button{padding:9px;font-size:12px}.fullField{grid-column:auto}}
