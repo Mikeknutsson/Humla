@@ -51,7 +51,7 @@ export function MemberAccessEditor({userId,role,initial,action}:{userId:string;r
         const showEffective=state.canDenyInheritance&&isInherited;
         const checked=showEffective||state.direct;
         const label=isInherited?'Ingår via '+state.inherited:state.effective?(state.individuallySet?'Individuellt tillåten':'Tillåten via profil'):(state.individuallySet?'Individuellt spärrad':'Ej tilldelad');
-        const kind=p.code==='kpi.manage'||p.code==='transport.workspace.manage'?'Läsa & ändra':p.code==='kpi.read'||p.code==='fleet.read'?'Läsa':'Använda';
+        const kind=p.code==='kpi.manage'||p.code==='transport.workspace.manage'||p.code==='workshop.workspace.manage'?'Läsa & ändra':p.code==='kpi.read'||p.code==='fleet.read'?'Läsa':'Använda';
         return <div key={p.code} className={styles.baseCard} data-active={state.effective}>
           <div className={styles.baseCardMeta}><span>{kind}</span><span className={state.effective?styles.activeStatus:styles.inactiveStatus}>{state.effective?'Aktiv':'Inaktiv'}</span></div>
           <label className={styles.baseOption}>
@@ -82,3 +82,4 @@ export function MemberAccessEditor({userId,role,initial,action}:{userId:string;r
     <footer className={styles.footer}><span>{Object.keys(changes).length?'Du har osparade ändringar.':'Alla ändringar är sparade.'}</span><div><button type="button" className="secondary" disabled={!Object.keys(changes).length} onClick={()=>setChanges({})}>Återställ</button><Save dirty={!!Object.keys(changes).length}/></div></footer>
   </form>;
 }
+

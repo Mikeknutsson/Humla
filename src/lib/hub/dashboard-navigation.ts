@@ -14,14 +14,15 @@ export const readDashboardPermission = cache(async (db:Database,tenantId:string,
 
 export async function navigationForMember(db: Database, tenantId: string, role: string):Promise<FeatureBases & {owner:boolean;deniedFeatures?:string[]}> {
   const has = (p_permission: string) => readDashboardPermission(db,tenantId,p_permission).then(({data})=>data===true);
-  const [read, manage, fleet, transport, documents, weights, tonPrice, denials] = await Promise.all([
+  const [read, manage, fleet, transport, documents, weights, tonPrice, workshopOps, denials] = await Promise.all([
     has('kpi.read'),has('kpi.manage'),has('fleet.read'),has('transport.workspace.manage'),
     has('transport.documents.use'),vehicleWeightsReadAccess(db,tenantId),
     db.rpc('hub_can_use_ton_price',{p_tenant_id:tenantId}).then(({data})=>data===true),
+    has('workshop.workspace.manage'),
     role==='owner'?Promise.resolve({data:[],error:null}):db.rpc('hub_dashboard_my_feature_denials'),
   ]);
   return {
-    read,
+    read,workshopOps,
     deniedFeatures:denials.error?dashboardFeatures.map(f=>f.id):(denials.data??[]) as string[],
     manage, fleet, transport:manage || transport, documents:manage || documents,
     waste:manage || (transport && documents),
@@ -55,3 +56,4 @@ export function availableWorkspace(access: DashboardAccess, fallback?: string) {
   const first=dashboardFeatures.find(f=>featureVisible(access,f.id));
   return first?.href ?? fallback ?? toolsPath;
 }
+
