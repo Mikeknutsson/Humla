@@ -1,0 +1,37 @@
+begin;
+do $test$
+declare t uuid; owner_id uuid; other_id uuid; asset uuid; pid uuid:=gen_random_uuid(); oid uuid; payload jsonb; fields jsonb; caught boolean; today date:=(now() at time zone 'Europe/Stockholm')::date;
+begin
+ select m.tenant_id,m.user_id into t,owner_id from public.hub_tenant_members m where role='owner' and status='active' limit 1;
+ select o.id into asset from public.hub_objects o where o.tenant_id=t and o.object_type='Vehicle' and o.status='active' and o.data?'fordonskontroll' limit 1;
+ select m.user_id into other_id from public.hub_tenant_members m where m.tenant_id=t and m.role<>'owner' and m.status='active' limit 1;
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ payload:=public.hub_workshop_maintenance_v1(t);
+ if jsonb_array_length(payload->'evidence')<1 or jsonb_array_length(payload->'meters')<1 then raise exception 'Missing evidence or meters';end if;
+ fields:=jsonb_build_object('asset_id',asset,'kind','service','title','[ROLLBACK TEST]','due_on',today-1,'interval_months',6,'note','Test');
+ perform public.hub_workshop_maintenance_save_v1(t,pid,'create',null,fields);
+ perform public.hub_workshop_maintenance_save_v1(t,pid,'create',null,fields);
+ payload:=public.hub_workshop_maintenance_v1(t);
+ if not exists(select from jsonb_array_elements(payload->'plans') e where e->>'id'=pid::text and e->>'state'='due') then raise exception 'State wrong';end if;
+ perform public.hub_workshop_maintenance_save_v1(t,pid,'order',1,'{}');
+ select pending_order_id into oid from private.hub_workshop_maintenance where id=pid;
+ if oid is null then raise exception 'Case not created';end if;
+ caught:=false;begin perform public.hub_workshop_maintenance_save_v1(t,pid,'order',2,'{}');exception when invalid_parameter_value then caught:=true;end;
+ if not caught then raise exception 'Duplicate work order allowed';end if;
+ caught:=false;begin perform public.hub_workshop_maintenance_save_v1(t,pid,'complete',2,jsonb_build_object('performed_on',today,'note','Verified'));exception when invalid_parameter_value then caught:=true;end;
+ if not caught then raise exception 'Completion with open case allowed';end if;
+ perform public.hub_workshop_case_save_v1(t,oid,'update',1,jsonb_build_object('asset_id',asset,'kind','service','title','[ROLLBACK TEST]','status','done','priority','normal','resolution','Performed'));
+ perform public.hub_workshop_maintenance_save_v1(t,pid,'complete',2,jsonb_build_object('performed_on',today,'note','Verified'));
+ if not exists(select 1 from private.hub_workshop_maintenance where id=pid and due_on=(today+make_interval(months=>6))::date and last_completed=today and pending_order_id is null and revision=3) then raise exception 'Recurrence failed';end if;
+ caught:=false;begin perform public.hub_workshop_maintenance_save_v1(t,pid,'update',1,fields);exception when serialization_failure then caught:=true;end;
+ if not caught then raise exception 'Concurrent update allowed';end if;
+ caught:=false;begin perform public.hub_workshop_maintenance_v1(gen_random_uuid());exception when insufficient_privilege then caught:=true;end;
+ if not caught then raise exception 'Cross tenant read allowed';end if;
+ perform set_config('request.jwt.claim.sub',other_id::text,true);
+ caught:=false;begin perform public.hub_workshop_maintenance_v1(t);exception when insufficient_privilege then caught:=true;end;
+ if not caught then raise exception 'Unauthorized read allowed';end if;
+ caught:=false;begin perform public.hub_workshop_maintenance_save_v1(t,pid,'pause',3,'{"note":"Test"}');exception when insufficient_privilege then caught:=true;end;
+ if not caught then raise exception 'Unauthorized write allowed';end if;
+ if has_function_privilege('anon','public.hub_workshop_maintenance_v1(uuid)','EXECUTE') or has_function_privilege('anon','public.hub_workshop_maintenance_save_v1(uuid,uuid,text,integer,jsonb)','EXECUTE') then raise exception 'Anonymous grants';end if;
+end $test$;
+rollback;

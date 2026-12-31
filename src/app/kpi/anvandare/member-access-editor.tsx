@@ -5,7 +5,7 @@ import {basePermissions,basesFor,basePermissionState,dashboardFeatures,featureCo
 import styles from './member-access-editor.module.css';
 
 export type MemberAccess={permissions:Partial<Record<BaseCode,boolean>>;overrides:Record<string,boolean>};
-const groups=['Uppföljning','Verktyg','Rapporter','Styrning & ekonomi','Administration'] as const;
+const groups=['Moduler','Uppföljning','Verktyg','Rapporter','Styrning & ekonomi','Administration'] as const;
 function Save({dirty}:{dirty:boolean}){
   const {pending}=useFormStatus();
   return <button type="submit" className="primary" disabled={!dirty||pending}>{pending?'Sparar…':'Spara behörigheter'}</button>;
